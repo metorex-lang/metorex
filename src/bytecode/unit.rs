@@ -337,12 +337,17 @@ pub type SymbolCache = std::cell::RefCell<Option<(Option<String>, Object)>>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Name {
     pub text: String,
+    /// Whether this is a bare name read ahead of the first assignment to the
+    /// local of that name, which makes it a call of the method of that name
+    /// however often the assignment has run.
+    pub read_before_assignment: bool,
 }
 
 impl Name {
     pub fn new(text: &str) -> Name {
         Name {
             text: text.to_string(),
+            read_before_assignment: false,
         }
     }
 }

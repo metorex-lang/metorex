@@ -338,6 +338,7 @@ module Zlib
                    mem_level = DEF_MEM_LEVEL, strategy = DEFAULT_STRATEGY)
       @level = level
       @window_bits = window_bits
+      @mem_level = mem_level
       super()
     end
 
@@ -354,12 +355,12 @@ module Zlib
       @input = @input + Zlib.coerce_text(text) unless text.nil?
       @handed_out ||= 0
       if flush == FINISH
-        written = unframed Zlib.__stream__("deflate", @input, 0, @dictionary.to_s, @level.to_i), nil
+        written = unframed Zlib.__stream__("deflate", @input, 0, @dictionary.to_s, @level.to_i, @mem_level.to_i), nil
         @output = written
         @finished = true
       else
-        reached = Zlib.__stream__ "deflate_handed_on", @input, 0, @dictionary.to_s, @level.to_i
-        written = unframed Zlib.__stream__("deflate", @input, 0, @dictionary.to_s, @level.to_i), reached
+        reached = Zlib.__stream__ "deflate_handed_on", @input, 0, @dictionary.to_s, @level.to_i, @mem_level.to_i
+        written = unframed Zlib.__stream__("deflate", @input, 0, @dictionary.to_s, @level.to_i, @mem_level.to_i), reached
       end
       fresh = written.byteslice(@handed_out, written.bytesize - @handed_out) || "".b
       return hand_over(fresh) if block.nil?

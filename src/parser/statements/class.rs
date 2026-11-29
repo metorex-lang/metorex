@@ -406,6 +406,7 @@ impl Parser<'_> {
             let arguments = self.parse_arguments_without_parens()?;
             return Ok(self.include_call_statement(arguments, start_pos));
         }
+        let name_start = self.stream.current_position();
         let mut module_name = match self.advance().kind {
             TokenKind::Ident(name) => name,
             _ => return Err(self.error_at_previous("Expected module name after 'include'")),
@@ -428,6 +429,11 @@ impl Parser<'_> {
         // expression (e.g. `include Mod.dup`), not a bare constant name.
         // Continue parsing the postfix chain and dispatch through a regular
         // `include(arg)` call so the evaluated module value is mixed in.
+        if self.calls_the_named_method() {
+            self.stream.restore_position(name_start);
+            let arguments = self.parse_arguments_without_parens()?;
+            return Ok(self.include_call_statement(arguments, start_pos));
+        }
         if self.check(&[TokenKind::Dot, TokenKind::LBracket]) {
             let base = self.constant_expression(&module_name, start_pos);
             let argument = self.parse_postfix_calls(base)?;
@@ -447,6 +453,12 @@ impl Parser<'_> {
             module_name,
             position: start_pos,
         })
+    }
+
+    /// Whether a `(` against the capitalized name just read makes it a
+    /// method call, as `Kernel::Integer("12")` is.
+    fn calls_the_named_method(&self) -> bool {
+        self.check(&[TokenKind::LParen]) && !self.peek().had_leading_space
     }
 
     /// Build the expression for a possibly qualified constant name such as
@@ -516,6 +528,7 @@ impl Parser<'_> {
             let arguments = self.parse_arguments_without_parens()?;
             return Ok(mixin_call_statement("extend", arguments, start_pos));
         }
+        let name_start = self.stream.current_position();
         let mut module_name = match self.advance().kind {
             TokenKind::Ident(name) => name,
             _ => return Err(self.error_at_previous("Expected module name after 'extend'")),
@@ -532,6 +545,12 @@ impl Parser<'_> {
                     return Err(self.error_at_previous("Expected constant name after '::'"));
                 }
             }
+        }
+
+        if self.calls_the_named_method() {
+            self.stream.restore_position(name_start);
+            let arguments = self.parse_arguments_without_parens()?;
+            return Ok(mixin_call_statement("extend", arguments, start_pos));
         }
 
         // `extend Mod.dup` and `extend A, B` name modules evaluated where the

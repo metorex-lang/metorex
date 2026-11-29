@@ -203,13 +203,16 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
   - [x] actioncable
   - [x] activestorage
   - [x] railties and rails, with sprockets-rails
-- [ ] The ruby-bench benchmarks that need gems run under `benchmarks/compare.rb`
+- [x] The ruby-bench benchmarks that need gems run under `benchmarks/compare.rb`
   - Acceptance: the table has a row for each, with output matching CRuby's
   - [x] optcarrot and rubykon, which carry Gemfiles for their own development and load none
-  - [ ] Each benchmark's lockfile installs under `target/` with a script, and `benchmarks/compare.rb` runs the benchmarks that load a Gemfile with those gems
-  - [ ] The pure Ruby gems: addressable's nine, chunky-png, erubi, hexapdf, lee, liquid-compile, liquid-il, liquid-render, mail, rack, grape, graphql, tinygql, rubyboy, rubocop, and ruby-lsp
-  - [ ] The gems with C extensions: psych-load, liquid-c, graphql-native, fluentd, sequel, and activerecord
-  - [ ] The Rails applications: erubi-rails, railsbench, lobsters, and shipit
+  - [x] Each benchmark's lockfile installs under `target/` with a script, and `benchmarks/compare.rb` runs the benchmarks that load a Gemfile with those gems
+  - [x] The pure Ruby gems: addressable's nine, chunky-png, erubi, hexapdf, lee, liquid-compile, liquid-il, liquid-render, mail, rack, grape, graphql, tinygql, rubyboy, rubocop, and ruby-lsp
+  - [x] The gems with C extensions: psych-load, liquid-c, graphql-native, fluentd, sequel, and activerecord
+  - [x] The Rails applications: erubi-rails, railsbench, lobsters, and shipit
+    - [x] erubi-rails and shipit
+    - [x] stackprof, which railsbench's and lobsters' bundles hold, builds against Metorex's C API and samples a running program: postponed jobs run at a safe point, `rb_profile_frames` reads the frames, and the allocation event fires for its object mode
+    - [x] railsbench and lobsters
 
 ## Core methods
 

@@ -22,6 +22,15 @@ impl<'a> Lexer<'a> {
         {
             return false;
         }
+        // `Sequel./(a, b)` and `def self./(other)` name the division method
+        // after the dot against it.
+        if matches!(
+            self.prev_significant,
+            Some(TokenKind::Dot | TokenKind::SafeDot)
+        ) && self.prev_significant_end == self.offset
+        {
+            return false;
+        }
         // `p /x/` hands a pattern to a method called without parentheses:
         // a space stands before the slash and none after it, and the name is
         // not one a local variable was bound to.

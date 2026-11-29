@@ -104,6 +104,10 @@ typedef pid_t rb_pid_t;
 #define FIXNUM_MAX RUBY_FIXNUM_MAX
 #define FIXNUM_MIN RUBY_FIXNUM_MIN
 #define INT2NUM(i) INT2FIX(i)
+#define RB_INT2NUM INT2NUM
+/* A pid_t is an int on the platforms metorex builds for. */
+#define PIDT2NUM(v) INT2NUM(v)
+#define NUM2PIDT(v) NUM2INT(v)
 #define UINT2NUM(i) LONG2FIX((unsigned int)(i))
 
 VALUE rb_int2inum(intptr_t number);
@@ -129,6 +133,8 @@ unsigned long rb_fix2uint(VALUE value);
 /* A long long is a long on the platforms metorex builds for. */
 #define NUM2LL(v) ((long long)rb_num2long((VALUE)(v)))
 #define NUM2ULL(v) ((unsigned long long)rb_num2ulong((VALUE)(v)))
+#define RB_NUM2LL NUM2LL
+#define RB_NUM2ULL NUM2ULL
 #define NUM2INT(v) ((int)rb_num2int((VALUE)(v)))
 #define RB_NUM2INT(v) NUM2INT(v)
 #define NUM2UINT(v) ((unsigned int)rb_num2uint((VALUE)(v)))
@@ -156,6 +162,8 @@ int rb_is_instance_id(ID id);
 int rb_is_class_id(ID id);
 #define ID2SYM(id) rb_id2sym((ID)(id))
 #define SYM2ID(v) rb_sym2id((VALUE)(v))
+#define RB_SYM2ID SYM2ID
+#define RB_ID2SYM ID2SYM
 
 RUBY_EXTERN VALUE rb_mKernel;
 RUBY_EXTERN VALUE rb_mComparable;
@@ -178,6 +186,7 @@ RUBY_EXTERN VALUE rb_cEncoding;
 RUBY_EXTERN VALUE rb_cEnumerator;
 RUBY_EXTERN VALUE rb_cFalseClass;
 RUBY_EXTERN VALUE rb_cFile;
+RUBY_EXTERN VALUE rb_cFiber;
 RUBY_EXTERN VALUE rb_cFloat;
 RUBY_EXTERN VALUE rb_cHash;
 RUBY_EXTERN VALUE rb_cIO;
@@ -557,11 +566,19 @@ void rb_free_generic_ivar(VALUE object);
 #define BUILTIN_TYPE(v) rb_type((VALUE)(v))
 #define RB_BUILTIN_TYPE(v) BUILTIN_TYPE(v)
 #define FL_ABLE(v) (!RB_SPECIAL_CONST_P(v))
+VALUE rb_obj_init_copy(VALUE copy, VALUE original);
+#define OBJ_INIT_COPY(copy, original) ((copy) != (original) && (rb_obj_init_copy((copy), (original)), 1))
+#define RB_OBJ_INIT_COPY(copy, original) OBJ_INIT_COPY(copy, original)
 #define RB_OBJ_FROZEN(v) (RB_SPECIAL_CONST_P(v) || RB_FL_TEST((v), RUBY_FL_FREEZE))
 #define RB_OBJ_FROZEN_RAW(v) (RBASIC(v)->flags & RUBY_FL_FREEZE)
 #define OBJ_FROZEN_RAW(v) RB_OBJ_FROZEN_RAW(v)
 #define OBJ_FROZEN(v) RB_OBJ_FROZEN(v)
 VALUE rb_io_write(VALUE io, VALUE string);
+VALUE rb_io_addstr(VALUE io, VALUE string);
+VALUE rb_io_printf(int count, const VALUE *values, VALUE io);
+VALUE rb_io_print(int count, const VALUE *values, VALUE io);
+VALUE rb_io_puts(int count, const VALUE *values, VALUE io);
+void rb_update_max_fd(int fd);
 VALUE rb_io_flush(VALUE io);
 VALUE rb_marshal_dump(VALUE object, VALUE port);
 VALUE rb_marshal_load(VALUE port);
@@ -587,6 +604,7 @@ VALUE rb_str_new_frozen(VALUE string);
 VALUE rb_str_new_with_class(VALUE string, const char *text, long length);
 #define rb_str_new3 rb_str_new_shared
 #define rb_str_new4 rb_str_new_frozen
+#define rb_str_dup_frozen rb_str_new_frozen
 #define rb_str_new5 rb_str_new_with_class
 VALUE rb_str_buf_new(long capacity);
 VALUE rb_str_buf_new_cstr(const char *text);
@@ -608,6 +626,9 @@ VALUE rb_usascii_str_new(const char *text, long length);
 VALUE rb_usascii_str_new_cstr(const char *text);
 VALUE rb_usascii_str_new_static(const char *text, long length);
 #define rb_usascii_str_new_lit(text) rb_usascii_str_new_static((text), (long)(sizeof(text) - 1))
+#define rb_utf8_str_new_lit(text) rb_utf8_str_new_static((text), (long)(sizeof(text) - 1))
+#define rb_utf8_str_new_literal(text) rb_utf8_str_new_lit(text)
+#define rb_usascii_str_new_literal(text) rb_usascii_str_new_lit(text)
 VALUE rb_utf8_str_new(const char *text, long length);
 VALUE rb_utf8_str_new_cstr(const char *text);
 VALUE rb_utf8_str_new_static(const char *text, long length);
@@ -642,6 +663,7 @@ st_index_t rb_str_hash(VALUE string);
 VALUE rb_str2inum(VALUE string, int base);
 VALUE rb_cstr2inum(const char *text, int base);
 VALUE rb_cstr_to_inum(const char *text, int base, int strict);
+VALUE rb_str_to_inum(VALUE string, int base, int strict);
 double rb_cstr_to_dbl(const char *text, int bad_check);
 VALUE rb_str_encode(VALUE string, VALUE encoding, int flags, VALUE options);
 VALUE rb_str_export(VALUE string);
@@ -728,6 +750,7 @@ int rb_float_type_p(VALUE value);
 #define RB_INTEGER_TYPE_P(v) (RB_FIXNUM_P(v) || RB_TYPE_P((v), T_BIGNUM))
 int rb_opts_exception_p(VALUE options, int default_value);
 VALUE rb_Float(VALUE value);
+VALUE rb_to_float(VALUE value);
 
 VALUE rb_Complex(VALUE real, VALUE imaginary);
 VALUE rb_complex_new(VALUE real, VALUE imaginary);
@@ -802,6 +825,11 @@ NORETURN(void rb_syserr_fail_str(int number, VALUE message));
 VALUE rb_fiber_new(rb_block_call_func_t function, VALUE data);
 VALUE rb_fiber_current(void);
 VALUE rb_fiber_alive_p(VALUE fiber);
+VALUE rb_obj_is_fiber(VALUE object);
+int rb_during_gc(void);
+/* Fired for each instance of a class allocated, at the start of the
+   statement after it, and only for a TracePoint C makes. */
+#define RUBY_INTERNAL_EVENT_NEWOBJ 0x100000
 VALUE rb_fiber_resume(VALUE fiber, int count, const VALUE *values);
 VALUE rb_fiber_yield(int count, const VALUE *values);
 VALUE rb_fiber_transfer(VALUE fiber, int count, const VALUE *values);

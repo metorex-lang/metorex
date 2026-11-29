@@ -40,4 +40,10 @@
 #ifndef RUBY_PLATFORM
 #define RUBY_PLATFORM "unknown-unknown"
 #endif
+/* An extconf.rb that calls create_header has mkmf name the header it wrote,
+   whose HAVE_ macros say what the checks found, and every file the
+   extension compiles reads it through here. */
+#ifdef RUBY_EXTCONF_H
+#include RUBY_EXTCONF_H
+#endif
 #endif

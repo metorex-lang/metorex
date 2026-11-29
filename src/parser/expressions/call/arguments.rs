@@ -268,6 +268,21 @@ impl Parser<'_> {
         }
     }
 
+    /// Whether a bare `*` or `**` in an Array or Hash literal ends at the
+    /// cursor, as `[:first, *]` and `{ key:, ** }` spread the method's
+    /// anonymous parameters.
+    pub(crate) fn bare_anonymous_element_ends(&self) -> bool {
+        let mut offset = 0;
+        while matches!(self.peek_ahead(offset).kind, TokenKind::Newline) {
+            offset += 1;
+        }
+        match self.peek_ahead(offset).kind {
+            TokenKind::RBrace | TokenKind::RBracket => true,
+            TokenKind::Comma => offset == 0,
+            _ => false,
+        }
+    }
+
     /// Check if the next token can start an argument in a parentheses-less call
     /// Also checks if this looks like a dictionary context (value followed by colon)
     /// Whether the sign at the cursor opens a signed argument, such as `-1`,

@@ -743,8 +743,10 @@ impl VirtualMachine {
             }
             View::Class(cls) | View::Module(cls) => {
                 // Dispatch to class/module-level `def self.[]=` (stored
-                // under the `__class__` prefix).
-                let receiver = Object::Class(Rc::clone(cls));
+                // under the `__class__` prefix). A module stays the module,
+                // so one a subclass of Module made reaches that subclass's
+                // `[]=`.
+                let receiver = obj.clone();
                 let key = "__class__[]=".to_string();
                 if let Some(method) = cls.find_method(&key) {
                     self.invoke_method(

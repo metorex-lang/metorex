@@ -41,8 +41,13 @@ impl VirtualMachine {
         crate::vm::block_reuse::release_kept_blocks();
         if crate::object::live::collecting() {
             let started = std::time::Instant::now();
-            self.collect_unreached_data(position)?;
-            crate::object::collector::collect(whole);
+            crate::object::live::set_collection_running(true);
+            let unreached = self.collect_unreached_data(position);
+            if unreached.is_ok() {
+                crate::object::collector::collect(whole);
+            }
+            crate::object::live::set_collection_running(false);
+            unreached?;
             self.record_gc_run(started.elapsed());
         }
         crate::object::live::settle(whole);

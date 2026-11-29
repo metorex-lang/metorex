@@ -96,6 +96,8 @@ VALUE rb_str_export_to_enc(VALUE string, rb_encoding *encoding);
 VALUE rb_enc_str_new_cstr(const char *text, rb_encoding *encoding);
 VALUE rb_enc_str_new_static(const char *text, long length, rb_encoding *encoding);
 int rb_enc_codelen(int code, rb_encoding *encoding);
+int rb_enc_mbmaxlen(rb_encoding *encoding);
+int rb_enc_mbminlen(rb_encoding *encoding);
 int rb_enc_mbcput(unsigned int code, void *buffer, rb_encoding *encoding);
 long rb_enc_strlen(const char *start, const char *end, rb_encoding *encoding);
 unsigned int rb_enc_mbc_to_codepoint(const char *start, const char *end, rb_encoding *encoding);

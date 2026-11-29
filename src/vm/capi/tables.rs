@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, c_char};
 
 /// What a walk's function answers to go on, stop, or drop the entry.
+const ST_CONTINUE: i32 = 0;
 const ST_STOP: i32 = 1;
 const ST_DELETE: i32 = 2;
 
@@ -143,6 +144,34 @@ fn table<'a>(table: *mut StTable) -> &'a mut StTable {
     unsafe { &mut *table }
 }
 
+/// A hash of the `length` bytes at `bytes`, seeded with `seed`, which an
+/// extension uses to place values in tables of its own. The bytes are folded
+/// in as FNV-1a folds them and the result is mixed as SplitMix64 finishes,
+/// so the values differ from MRI's but are the same for the same bytes and
+/// seed.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn st_hash(bytes: *const u8, length: usize, seed: usize) -> usize {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let held: &[u8] = if bytes.is_null() || length == 0 {
+        &[]
+    } else {
+        // SAFETY: the caller hands over `length` readable bytes at `bytes`.
+        unsafe { std::slice::from_raw_parts(bytes, length) }
+    };
+    let mut hash = FNV_OFFSET ^ seed as u64;
+    for byte in held {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash ^= hash >> 30;
+    hash = hash.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    hash ^= hash >> 27;
+    hash = hash.wrapping_mul(0x94d0_49bb_1331_11eb);
+    hash ^= hash >> 31;
+    hash as usize
+}
+
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_st_init_table(hash_type: *const StHashType) -> *mut StTable {
     new_table(hash_type)
@@ -222,6 +251,40 @@ pub extern "C-unwind" fn rb_st_insert(held: *mut StTable, key: usize, value: usi
             0
         }
     }
+}
+
+/// Hands `function` the key and the value `key` holds, or the key alone
+/// when it is not there, with `argument`, then keeps what `function` left
+/// in the two when it answers ST_CONTINUE, adding the key if it was not
+/// there, or removes the key when it answers ST_DELETE. Answers whether the
+/// key was there.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn st_update(
+    held: *mut StTable,
+    key: usize,
+    function: extern "C-unwind" fn(*mut usize, *mut usize, usize, i32) -> i32,
+    argument: usize,
+) -> i32 {
+    let held = table(held);
+    let found = held.find(key);
+    let (mut key_held, mut value) = match found {
+        Some(slot) => held.entries().slots[slot].expect("a found slot holds an entry"),
+        None => (key, 0),
+    };
+    let existing = i32::from(found.is_some());
+    match function(&mut key_held, &mut value, argument, existing) {
+        ST_CONTINUE => match found {
+            Some(slot) => held.entries().slots[slot] = Some((key_held, value)),
+            None => held.add(key_held, value),
+        },
+        ST_DELETE => {
+            if let Some(slot) = found {
+                held.remove(slot);
+            }
+        }
+        _ => {}
+    }
+    existing
 }
 
 /// Adds `key` without looking for it first, which C does for a key it knows

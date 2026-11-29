@@ -180,7 +180,10 @@ impl Parser<'_> {
                 // `(*a) = held` names one target and takes the value apart
                 // anyway, which is what the splat says.
                 TokenKind::Star if depth == 1 => commas += 1,
-                TokenKind::EOF | TokenKind::Newline => return false,
+                // The targets of a group may stand a line each, as
+                // paquito's are written.
+                TokenKind::EOF => return false,
+                TokenKind::Newline if depth == 0 => return false,
                 _ => {}
             }
             offset += 1;

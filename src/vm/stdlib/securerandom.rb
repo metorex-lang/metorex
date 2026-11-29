@@ -94,3 +94,10 @@ module SecureRandom
   end
   private_class_method :counted_length
 end
+
+require 'random/formatter'
+
+# What SecureRandom does not write itself it takes from the formatter.
+module SecureRandom
+  extend Random::Formatter
+end

@@ -2020,3 +2020,98 @@ fn test_c_extensions_c_header_macros_execution() {
         "[\"café\", #<Encoding:UTF-8>]\nEnumerator\n[:left, :right]\n1\n2\n"
     );
 }
+
+#[test]
+fn test_c_extensions_c_dotted_file_name_execution() {
+    let output = run_example("c_extensions/c_dotted_file_name.rb");
+    assert_eq!(output, "started\n");
+}
+
+#[test]
+fn test_c_extensions_c_conversion_macros_execution() {
+    let output = run_example("c_extensions/c_conversion_macros.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[1099511627777, 1099511627777, :name, -7]\n",
+            "2468\n",
+            "[26, 12, 0, 255]\n",
+            "ArgumentError: invalid value for Integer(): \"12abc\"\n",
+            "[3.0, 1.5, 0.25, 1.1805916207174113e+21]\n",
+            "TypeError: no implicit conversion to float from string\n",
+            "TypeError: can't convert nil into Float\n",
+            "TypeError: can't convert true into Float\n",
+            "TypeError: can't convert Object into Float\n",
+            "[[\"café\", #<Encoding:UTF-8>], [\"plain\", #<Encoding:UTF-8>], [\"ascii\", #<Encoding:US-ASCII>]]\n",
+            "[\"held\", true]\n",
+        )
+    );
+}
+
+#[test]
+fn test_c_extensions_c_copies_fibers_and_output_execution() {
+    let output = run_example("c_extensions/c_copies_fibers_and_output.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "false\n",
+            "true\n",
+            "FrozenError: can't modify frozen String: \"frozen\"\n",
+            "TypeError: initialize_copy should take same class object\n",
+            "[true, true, false]\n",
+            "\"first\\n2\\nfirst2third-3|added\"\n",
+            "true\n",
+        )
+    );
+}
+
+#[test]
+fn test_c_extensions_c_byte_hashes_and_widths_execution() {
+    let output = run_example("c_extensions/c_byte_hashes_and_widths.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[true, false, true]\n",
+            "[\"UTF-8\", [1, 4]]\n",
+            "[\"US-ASCII\", [1, 1]]\n",
+            "[\"ASCII-8BIT\", [1, 1]]\n",
+            "[\"UTF-16LE\", [2, 4]]\n",
+            "[\"UTF-32BE\", [4, 4]]\n",
+            "[\"EUC-JP\", [1, 3]]\n",
+            "[\"Shift_JIS\", [1, 2]]\n",
+            "[\"Windows-31J\", [1, 2]]\n",
+            "[\"GB18030\", [1, 4]]\n",
+            "[\"ISO-8859-1\", [1, 1]]\n",
+        )
+    );
+}
+
+#[test]
+fn test_c_extensions_c_profiling_execution() {
+    let output = run_example("c_extensions/c_profiling.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[\"Sampler#inner\", 13, 13, false]\n",
+            "[\"block in Sampler#outer\", 17, 17, false]\n",
+            "[\"Sampler#outer\", 16, 17, false]\n",
+            "[\"<main>\", 1, 25, false]\n",
+            "[\"<main>\"]\n",
+            "[\"c_profiling.rb\", \"c_profiling.rb\"]\n",
+            "[\"triggered\"]\n",
+            "1\n",
+            "[\"triggered\", \"registered\"]\n",
+            "[\"triggered\", \"registered\", \"registered\"]\n",
+            "5\n",
+            "0\n",
+            "false\n",
+            "[0, 1, 5, 1, 0]\n",
+        )
+    );
+}
+
+#[test]
+fn test_c_extensions_c_data_freed_together_execution() {
+    let output = run_example("c_extensions/c_data_freed_together.rb");
+    assert_eq!(output, "[5, 2, 0]\n");
+}

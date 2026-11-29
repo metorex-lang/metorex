@@ -25,7 +25,7 @@ impl VirtualMachine {
             self.canonical_load_path()
         };
         let mut candidates = require_candidates(&named);
-        if std::path::Path::new(&named).extension().is_none() {
+        if !super::processes::has_a_feature_ending(std::path::Path::new(&named)) {
             candidates.extend(
                 NATIVE_EXTENSIONS
                     .iter()

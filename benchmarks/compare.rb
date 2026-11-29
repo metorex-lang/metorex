@@ -147,9 +147,13 @@ end
 # memory the run took.
 ITERATION_LINE = /\A(itr: .*|\s*#\d+:\s+\d+ms.*|Average of last .*)\Z/
 RESULTS_LINE = /\A(YJIT stats:|ZJIT stats:|RSS: )/
+# How long each step of an ActiveRecord migration took, which differs from
+# run to run.
+MIGRATION_TIME_LINE = /\A\s+-> \d+\.\d+s\Z/
 
 def benchmark_output(printed)
-  printed.lines.drop(1).take_while { |line| !line.match?(RESULTS_LINE) }.grep_v(ITERATION_LINE).join
+  printed.lines.drop(1).take_while { |line| !line.match?(RESULTS_LINE) }
+         .grep_v(ITERATION_LINE).grep_v(MIGRATION_TIME_LINE).join
 end
 
 # What a benchmark that loads its Gemfile runs with: the gems the installer
@@ -162,21 +166,46 @@ def bundle_environment(benchmark)
   environment
 end
 
+# This repository's .ruby-version sits above the submodule, where rubocop
+# finds it, and rubocop 1.79 knows no Ruby 4.0. In a ruby-bench checkout of its
+# own, rubocop finds no version and targets its default.
+RUBY_BENCH_ENVIRONMENT = { "RUBOCOP_TARGET_RUBY_VERSION" => "2.7" }.freeze
+
+# A benchmark that runs a setup command, as railsbench seeds its database,
+# prints what the setup found, which the first run changes. One untimed
+# iteration under CRuby leaves the setup where every engine then finds it.
+def settle_setup(benchmark, bundle)
+  return unless File.read(benchmark).include?("extra_setup_cmd")
+
+  once = { "WARMUP_ITRS" => "0", "MIN_BENCH_ITRS" => "1", "MIN_BENCH_TIME" => "0" }
+  Dir.mktmpdir("metorex-compare") do |scratch|
+    environment = once.merge(RUBY_BENCH_ENVIRONMENT, bundle, "RESULT_JSON_PATH" => File.join(scratch, "results.json"))
+    harness = File.join(RUBY_BENCH, "harness")
+    printed, status = Open3.capture2e(environment, RbConfig.ruby, "-I", harness, benchmark, chdir: RUBY_BENCH)
+    abort "setting up #{benchmark} failed:\n#{printed}" unless status.success?
+  end
+end
+
 def ruby_bench_row(name, benchmark, needs_gems)
   bundle = needs_gems ? bundle_environment(benchmark) : {}
+  settle_setup(benchmark, bundle)
   seconds = {}
   peaks = {}
   outputs = {}
   ENGINES.each do |engine, command|
     Dir.mktmpdir("metorex-compare") do |scratch|
       results = File.join(scratch, "results.json")
-      environment = HARNESS_SETTINGS[engine].merge(ENVIRONMENTS[engine], bundle, "RESULT_JSON_PATH" => results)
+      environment = HARNESS_SETTINGS[engine].merge(ENVIRONMENTS[engine], RUBY_BENCH_ENVIRONMENT, bundle,
+                                                    "RESULT_JSON_PATH" => results)
       harness = File.join(RUBY_BENCH, "harness")
-      _, _, printed = timed(command + ["-I", harness, benchmark], directory: RUBY_BENCH, environment: environment)
+      # The harness reads its own peak through fiddle, which MRI keeps as a
+      # bundled gem outside a benchmark's bundle, so the peak is the one
+      # /usr/bin/time reports.
+      _, peaks[engine], printed = timed(command + ["-I", harness, benchmark], directory: RUBY_BENCH,
+                                                                              environment: environment)
       outputs[engine] = benchmark_output(printed)
       recorded = JSON.parse(File.read(results))
       seconds[engine] = recorded["bench"].sum / recorded["bench"].size
-      peaks[engine] = recorded["maxrss"]
     end
   end
   abort "#{name} printed different things under different engines:\n#{outputs.map { |engine, output| "#{engine}:\n#{output}" }.join}" unless outputs.values.uniq.size == 1

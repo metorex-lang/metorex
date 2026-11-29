@@ -53,6 +53,8 @@ pub static mut rb_cEnumerator: Value = QNIL;
 #[unsafe(no_mangle)]
 pub static mut rb_cFalseClass: Value = QNIL;
 #[unsafe(no_mangle)]
+pub static mut rb_cFiber: Value = QNIL;
+#[unsafe(no_mangle)]
 pub static mut rb_cFile: Value = QNIL;
 #[unsafe(no_mangle)]
 pub static mut rb_cFloat: Value = QNIL;
@@ -181,7 +183,7 @@ impl VirtualMachine {
         };
         // SAFETY: the interpreter runs C extensions on one thread, and these
         // are written before any C code that reads them runs.
-        let globals: [(*mut Value, &str); 80] = [
+        let globals: [(*mut Value, &str); 81] = [
             (&raw mut rb_mKernel, "Kernel"),
             (&raw mut rb_mComparable, "Comparable"),
             (&raw mut rb_mEnumerable, "Enumerable"),
@@ -202,6 +204,7 @@ impl VirtualMachine {
             (&raw mut rb_cEncoding, "Encoding"),
             (&raw mut rb_cEnumerator, "Enumerator"),
             (&raw mut rb_cFalseClass, "FalseClass"),
+            (&raw mut rb_cFiber, "Fiber"),
             (&raw mut rb_cFile, "File"),
             (&raw mut rb_cFloat, "Float"),
             (&raw mut rb_cHash, "Hash"),

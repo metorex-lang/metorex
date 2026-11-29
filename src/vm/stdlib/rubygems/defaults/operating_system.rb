@@ -78,6 +78,24 @@ module Gem
     CARRIED_VERSIONS.key?(name) && carried?(name)
   end
 
+  # The library metorex built for the activated gem whose own directory
+  # holds `path`, a library MRI built there, or nil when there is none. A
+  # gem that puts its own directory first on the load path reaches MRI's
+  # copy ahead of the one built for metorex.
+  def self.library_built_for_metorex(path)
+    spec = loaded_specs.each_value.find do |held|
+      held.full_gem_path && path.start_with?(File.join(held.full_gem_path, ""))
+    end
+    return nil if spec.nil? || spec.extensions.empty?
+
+    spec.missing_extensions?
+    name = File.basename(path)
+    built = Dir.glob("**/*.#{RbConfig::CONFIG["DLEXT"]}", base: spec.extension_dir).find do |relative|
+      File.basename(relative) == name
+    end
+    built && File.join(spec.extension_dir, built)
+  end
+
   module MetorexStubSpecification
     def extensions
       Gem.provided_by_metorex?(name, version) ? [] : super

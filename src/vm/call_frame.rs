@@ -147,6 +147,18 @@ impl CallFrame {
         })
     }
 
+    /// The line the frame was entered from, when the frame records one.
+    pub fn call_line(&self) -> Option<u32> {
+        match self.location.as_ref()? {
+            FrameLocation::At { line, .. } => u32::try_from(*line).ok(),
+            FrameLocation::Written(text) => {
+                let mut parts = text.rsplit(':');
+                let last = parts.next()?;
+                last.parse().ok().or_else(|| parts.next()?.parse().ok())
+            }
+        }
+    }
+
     /// Record the file the call site sits in.
     /// Record where the frame was entered from, which is what pairs a
     /// backtrace entry with the frame that made the call.

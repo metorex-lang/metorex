@@ -21,18 +21,12 @@ const MIN_LOOKAHEAD: usize = MAX_MATCH + MIN_MATCH + 1;
 /// The furthest back a match may name, which is the window less the lookahead.
 const MAX_DIST: usize = W_SIZE - MIN_LOOKAHEAD;
 
-const HASH_BITS: usize = 15;
-const HASH_SIZE: usize = 1 << HASH_BITS;
-const HASH_MASK: usize = HASH_SIZE - 1;
-const HASH_SHIFT: usize = HASH_BITS.div_ceil(MIN_MATCH);
+/// The memory level zlib takes when none is asked for.
+pub(crate) const DEFAULT_MEMORY_LEVEL: i64 = 8;
 
 /// No position, which is also position zero. zlib cannot tell the two apart,
 /// and a match at position zero is passed over for that reason.
 const NIL: u32 = 0;
-
-/// How many symbols a block holds before it is written out, at the default
-/// memory level.
-const LIT_BUFSIZE: usize = 1 << 14;
 
 /// What a compression level asks of the match search, as zlib's
 /// configuration table gives it: a match this long or longer shortens the
@@ -47,6 +41,12 @@ pub(crate) struct Level {
     max_chain: usize,
     /// Levels one to three take each match as found, with no lazy check.
     fast: bool,
+    /// How many bits the hash of a run of three bytes has, which is the
+    /// memory level and seven.
+    hash_bits: usize,
+    /// How many symbols a block holds before it is written out, which the
+    /// memory level doubles with each step.
+    lit_bufsize: usize,
 }
 
 impl Level {
@@ -65,13 +65,41 @@ impl Level {
             9 => (32, 258, 258, 4096, false),
             _ => (8, 16, 128, 128, false),
         };
-        Some(Level {
-            good_length,
-            max_lazy,
-            nice_length,
-            max_chain,
-            fast,
-        })
+        Some(
+            Level {
+                good_length,
+                max_lazy,
+                nice_length,
+                max_chain,
+                fast,
+                hash_bits: 0,
+                lit_bufsize: 0,
+            }
+            .with_memory_level(DEFAULT_MEMORY_LEVEL),
+        )
+    }
+
+    /// These settings with the hash and the blocks sized as zlib sizes them
+    /// for a memory level from one to nine.
+    pub(crate) fn with_memory_level(self, memory_level: i64) -> Level {
+        let memory_level = memory_level.clamp(1, 9) as usize;
+        Level {
+            hash_bits: memory_level + 7,
+            lit_bufsize: 1 << (memory_level + 6),
+            ..self
+        }
+    }
+
+    fn hash_size(&self) -> usize {
+        1 << self.hash_bits
+    }
+
+    fn hash_mask(&self) -> usize {
+        self.hash_size() - 1
+    }
+
+    fn hash_shift(&self) -> usize {
+        self.hash_bits.div_ceil(MIN_MATCH)
     }
 }
 
@@ -354,8 +382,8 @@ impl Block {
         self.dyn_dtree[dist_code(dist)].code += 1;
     }
 
-    fn is_full(&self) -> bool {
-        self.symbols.len() + 1 >= LIT_BUFSIZE
+    fn is_full(&self, lit_bufsize: usize) -> bool {
+        self.symbols.len() + 1 >= lit_bufsize
     }
 }
 
@@ -598,10 +626,16 @@ impl<'a> TreeBuilder<'a> {
 /// How many bytes of the compressed stream zlib has handed on after reading
 /// `bytes` with no flush asked for. It stops while fewer bytes than its
 /// lookahead remain, since a later byte could still extend a match.
-pub(crate) fn deflate_handed_on(bytes: &[u8], dictionary: &[u8], level: i64) -> usize {
+pub(crate) fn deflate_handed_on(
+    bytes: &[u8],
+    dictionary: &[u8],
+    level: i64,
+    memory_level: i64,
+) -> usize {
     let Some(settings) = Level::of(level) else {
         return 0;
     };
+    let settings = settings.with_memory_level(memory_level);
     let mut window: Vec<u8> = Vec::with_capacity(dictionary.len() + bytes.len());
     window.extend_from_slice(dictionary);
     window.extend_from_slice(bytes);
@@ -614,11 +648,13 @@ pub(crate) fn deflate_handed_on(bytes: &[u8], dictionary: &[u8], level: i64) -> 
 }
 
 /// Compress `bytes` the way zlib does at the level given, with `dictionary`
-/// standing in front of the data where one was given.
-pub(crate) fn deflate(bytes: &[u8], dictionary: &[u8], level: i64) -> Vec<u8> {
+/// standing in front of the data where one was given, and the hash and
+/// blocks sized for `memory_level`.
+pub(crate) fn deflate(bytes: &[u8], dictionary: &[u8], level: i64, memory_level: i64) -> Vec<u8> {
     let Some(settings) = Level::of(level) else {
         return stored(bytes);
     };
+    let settings = settings.with_memory_level(memory_level);
     // The dictionary sits in the window ahead of the data, so a match may
     // reach back into it. None of it is written out.
     let mut window: Vec<u8> = Vec::with_capacity(dictionary.len() + bytes.len());
@@ -676,7 +712,7 @@ impl Deflater {
     fn new(window: Vec<u8>, data_start: usize, settings: Level) -> Self {
         let mut state = Deflater {
             window,
-            head: vec![NIL; HASH_SIZE],
+            head: vec![NIL; settings.hash_size()],
             prev: vec![NIL; W_SIZE],
             ins_h: 0,
             strstart: 0,
@@ -693,7 +729,8 @@ impl Deflater {
         // folded with, so it is started on the first two bytes of the window.
         if state.window.len() >= 2 {
             state.ins_h = state.window[0] as usize;
-            state.ins_h = ((state.ins_h << HASH_SHIFT) ^ state.window[1] as usize) & HASH_MASK;
+            state.ins_h = ((state.ins_h << state.settings.hash_shift()) ^ state.window[1] as usize)
+                & state.settings.hash_mask();
         }
         // A dictionary sits in the window ahead of the data and is fed
         // through the hash there, so a match may name it.
@@ -710,7 +747,8 @@ impl Deflater {
     /// Fold the byte that closes the run starting here into the rolling hash.
     fn update_hash(&mut self, at: usize) {
         let byte = self.window.get(at + MIN_MATCH - 1).copied().unwrap_or(0);
-        self.ins_h = ((self.ins_h << HASH_SHIFT) ^ byte as usize) & HASH_MASK;
+        self.ins_h = ((self.ins_h << self.settings.hash_shift()) ^ byte as usize)
+            & self.settings.hash_mask();
     }
 
     /// Record the run of three bytes starting here, and answer where the last
@@ -816,9 +854,9 @@ impl Deflater {
                 // The hash restarts on the two bytes the cursor lands on.
                 if self.strstart + 1 < end {
                     self.ins_h = self.window[self.strstart] as usize;
-                    self.ins_h = ((self.ins_h << HASH_SHIFT)
+                    self.ins_h = ((self.ins_h << self.settings.hash_shift())
                         ^ self.window[self.strstart + 1] as usize)
-                        & HASH_MASK;
+                        & self.settings.hash_mask();
                 }
             }
             self.match_length = 0;
@@ -826,7 +864,7 @@ impl Deflater {
             self.block.tally_literal(self.window[self.strstart]);
             self.strstart += 1;
         }
-        if self.block.is_full() {
+        if self.block.is_full(self.settings.lit_bufsize) {
             self.flush_block(false);
         }
     }
@@ -877,7 +915,7 @@ impl Deflater {
                 self.match_available = false;
                 self.match_length = MIN_MATCH - 1;
                 self.strstart += 1;
-                if self.block.is_full() {
+                if self.block.is_full(self.settings.lit_bufsize) {
                     self.flush_block(false);
                 }
             } else if self.match_available {
@@ -885,7 +923,7 @@ impl Deflater {
                 // zlib writes a full block out before it steps past the
                 // literal, so the block ends one byte sooner here than after
                 // a match.
-                if self.block.is_full() {
+                if self.block.is_full(self.settings.lit_bufsize) {
                     self.flush_block(false);
                 }
                 self.strstart += 1;

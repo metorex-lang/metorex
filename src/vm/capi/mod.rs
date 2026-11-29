@@ -48,6 +48,7 @@ mod numerics;
 mod objects;
 mod oniguruma;
 mod procs;
+mod profiling;
 mod ractors;
 mod ranges;
 mod regexps;
@@ -68,6 +69,7 @@ pub(crate) use data::wrapped_size;
 pub(crate) use globals::{HookedGlobal, read_hooked_global, write_hooked_global};
 pub(crate) use methods::CFunction;
 pub(crate) use objects::is_not_implemented;
+pub(crate) use profiling::{job_waiting, profiling};
 
 use crate::error::MetorexError;
 use crate::lexer::Position;

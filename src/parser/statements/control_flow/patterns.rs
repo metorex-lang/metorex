@@ -275,10 +275,15 @@ impl Parser<'_> {
                     type_name.push_str(&segment);
                 }
                 // A `when` value that goes on past the constant, as
-                // `RbConfig::CONFIG["sitelibdir"]` does, is an expression.
-                let goes_on = self.check(&[TokenKind::Dot, TokenKind::SafeDot])
-                    || (self.check(&[TokenKind::LBracket, TokenKind::LParen])
-                        && !self.peek().had_leading_space);
+                // `RbConfig::CONFIG["sitelibdir"]` or `LOW..HIGH` does, is an
+                // expression.
+                let goes_on = self.check(&[
+                    TokenKind::Dot,
+                    TokenKind::SafeDot,
+                    TokenKind::DotDot,
+                    TokenKind::DotDotDot,
+                ]) || (self.check(&[TokenKind::LBracket, TokenKind::LParen])
+                    && !self.peek().had_leading_space);
                 if self.in_when_clause && goes_on {
                     self.stream.restore_position(resume);
                     let held = self.parse_expression()?;

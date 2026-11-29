@@ -65,7 +65,7 @@ impl Wrapped {
             made: self.made,
             mark,
             free,
-            data: self.slot.data,
+            slot: &*self.slot as *const DataSlot,
             // The pinned copy is one reference, and every other one is
             // something reaching the object.
             outside: super::values::references_to(self.value).saturating_sub(1),
@@ -96,22 +96,36 @@ struct Collectable {
     made: u64,
     mark: usize,
     free: usize,
-    data: *mut c_void,
+    /// Where the wrapped pointer is kept, which stays put while the object is
+    /// in the table or being freed. Each function is handed what it holds
+    /// when it runs, since a free function run before may have changed it.
+    slot: *const DataSlot,
     outside: usize,
 }
 
 impl Collectable {
+    /// The pointer the object holds now.
+    fn data(&self) -> *mut c_void {
+        // SAFETY: the slot stays where it is while the object is in the
+        // table or among those being freed, which is while this is used.
+        unsafe { (*self.slot).data }
+    }
+
     fn mark(&self) {
-        run_data_function(self.mark, self.data);
+        run_data_function(self.mark, self.data());
     }
 
     fn free(&self) {
+        let data = self.data();
         if self.free == DEFAULT_FREE {
-            // SAFETY: a pointer wrapped to be freed this way came from malloc.
-            unsafe { free(self.data) };
+            if !data.is_null() {
+                // SAFETY: a pointer wrapped to be freed this way came from
+                // malloc.
+                unsafe { free(data) };
+            }
             return;
         }
-        run_data_function(self.free, self.data);
+        run_data_function(self.free, data);
     }
 }
 
@@ -130,14 +144,19 @@ fn take_collectables(keep: impl Fn(&Collectable) -> bool) -> Vec<Collectable> {
     WRAPPED.with(|held| {
         let mut held = held.borrow_mut();
         let mut taken = Vec::new();
-        held.retain(|_, wrapped| {
-            let found = wrapped.collectable();
+        let mut freeing = Vec::new();
+        let keys: Vec<usize> = held.keys().copied().collect();
+        for key in keys {
+            let found = held[&key].collectable();
             if keep(&found) {
-                return true;
+                continue;
             }
             taken.push(found);
-            false
-        });
+            if let Some(wrapped) = held.remove(&key) {
+                freeing.push((key, wrapped));
+            }
+        }
+        FREEING.with(|being_freed| being_freed.borrow_mut().extend(freeing));
         // Freed in the order they were made.
         taken.sort_by_key(|found| found.made);
         taken
@@ -216,6 +235,11 @@ thread_local! {
     /// instance. Each stays pinned until it is freed, so no address is
     /// reused while it is here.
     static WRAPPED: RefCell<HashMap<usize, Wrapped>> = RefCell::new(HashMap::new());
+    /// The Data objects a collection is freeing, kept until every free
+    /// function has run, since one may write to another freed with it, as
+    /// markly's free function clears the pointer of each child node's
+    /// object.
+    static FREEING: RefCell<HashMap<usize, Wrapped>> = RefCell::new(HashMap::new());
     /// How many Data objects have been made.
     static MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -363,12 +387,21 @@ pub extern "C-unwind" fn rb_metorex_data_struct(object: Value) -> *mut c_void {
     let Some(key) = instance_key(&held) else {
         expected_data(&held)
     };
-    let slot = WRAPPED.with(|wrapped| {
-        wrapped
-            .borrow_mut()
-            .get_mut(&key)
-            .map(|found| &mut *found.slot as *mut DataSlot as *mut c_void)
-    });
+    let slot = WRAPPED
+        .with(|wrapped| {
+            wrapped
+                .borrow_mut()
+                .get_mut(&key)
+                .map(|found| &mut *found.slot as *mut DataSlot as *mut c_void)
+        })
+        .or_else(|| {
+            FREEING.with(|being_freed| {
+                being_freed
+                    .borrow_mut()
+                    .get_mut(&key)
+                    .map(|found| &mut *found.slot as *mut DataSlot as *mut c_void)
+            })
+        });
     slot.unwrap_or_else(|| expected_data(&held))
 }
 
@@ -573,6 +606,7 @@ impl VirtualMachine {
             for found in &unreached {
                 found.free();
             }
+            FREEING.with(|being_freed| being_freed.borrow_mut().clear());
             unreached
         })?;
         for found in unreached {
@@ -588,6 +622,7 @@ impl VirtualMachine {
             for found in take_collectables(|_| false) {
                 found.free();
             }
+            FREEING.with(|being_freed| being_freed.borrow_mut().clear());
         });
     }
 

@@ -268,6 +268,65 @@ fn character(code: i64, encoding: *const RbEncoding) -> Object {
     call(Object::Int(code), "chr", vec![encoding_object(encoding)])
 }
 
+/// The fewest and the most bytes one character takes in the encoding named
+/// `name`, as MRI's encoding tables give them.
+fn character_widths(name: &str) -> (i32, i32) {
+    let name = name.to_ascii_uppercase();
+    if name.starts_with("UTF-32") {
+        (4, 4)
+    } else if name.starts_with("UTF-16") {
+        (2, 4)
+    } else if name.starts_with("UTF-8")
+        || name.starts_with("UTF8-")
+        || ["GB18030", "EUC-TW"].contains(&name.as_str())
+    {
+        (1, 4)
+    } else if name.starts_with("EUC-JP")
+        || name.starts_with("EUCJP")
+        || ["CP51932", "EUC-JIS-2004"].contains(&name.as_str())
+    {
+        (1, 3)
+    } else if name.starts_with("SHIFT_JIS")
+        || name.starts_with("SJIS")
+        || name.starts_with("BIG5")
+        || name.starts_with("EUC-KR")
+        || [
+            "WINDOWS-31J",
+            "CP932",
+            "GBK",
+            "CP936",
+            "CP949",
+            "GB2312",
+            "EUC-CN",
+            "CP950",
+            "CP951",
+        ]
+        .contains(&name.as_str())
+    {
+        (1, 2)
+    } else {
+        (1, 1)
+    }
+}
+
+/// The widths of the encoding at `encoding`.
+fn widths_of(encoding: *const RbEncoding) -> (i32, i32) {
+    let name = super::encodings::rb_enc_name_of(encoding);
+    character_widths(&name)
+}
+
+/// The most bytes one character takes in `encoding`.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn rb_enc_mbmaxlen(encoding: *const RbEncoding) -> i32 {
+    widths_of(encoding).1
+}
+
+/// The fewest bytes one character takes in `encoding`.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn rb_enc_mbminlen(encoding: *const RbEncoding) -> i32 {
+    widths_of(encoding).0
+}
+
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_enc_codelen(code: i32, encoding: *const RbEncoding) -> i32 {
     byte_size(&character(i64::from(code), encoding)) as i32

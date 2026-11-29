@@ -73,6 +73,7 @@ int rb_io_maybe_wait_writable(int error, VALUE io, VALUE timeout);
 int rb_thread_wait_fd(int fd);
 int rb_thread_fd_writable(int fd);
 void rb_fd_fix_cloexec(int fd);
+void rb_update_max_fd(int fd);
 int rb_cloexec_open(const char *path, int flags, mode_t mode);
 int rb_cloexec_dup(int fd);
 int rb_cloexec_fcntl_dupfd(int fd, int minimum);

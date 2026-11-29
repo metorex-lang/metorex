@@ -338,7 +338,20 @@ impl VirtualMachine {
                     .or_else(|| class.find_own_method(&class_method_key))
             };
             let mut defining = Some(Rc::clone(&self_class));
-            if let Some(running) = &running {
+            // A block runs inside whichever method yielded to it, so the
+            // class its frame names is the one whose class method it was
+            // written in.
+            let in_a_block = matches!(self.call_stack.last(), Some(top) if top.block_depth() > 0);
+            if in_a_block {
+                let mut probe = Some(Rc::clone(&self_class));
+                while let Some(class) = probe {
+                    if class.name() == class_name && own_class_method(&class).is_some() {
+                        defining = Some(Rc::clone(&class));
+                        break;
+                    }
+                    probe = class.superclass();
+                }
+            } else if let Some(running) = &running {
                 let mut probe = Some(Rc::clone(&self_class));
                 while let Some(class) = probe {
                     if own_class_method(&class).is_some_and(|own| Rc::ptr_eq(&own, running)) {
@@ -1459,6 +1472,34 @@ impl VirtualMachine {
         match self.environment().get("self").view() {
             Some(View::Class(self_class) | View::Module(self_class)) => {
                 let class_method_key = format!("__class__{}", method_name);
+                // A method written in a module a class or its superclass
+                // extended reaches the singleton ancestors past that module,
+                // as `super` does.
+                let running_owner = self
+                    .method_owner_stack
+                    .last()
+                    .cloned()
+                    .flatten()
+                    .filter(|owner| !in_a_block && !owner.is_singleton_class());
+                let mut holder = running_owner.as_ref().map(|_| Rc::clone(self_class));
+                while let (Some(owner), Some(class)) = (&running_owner, holder.clone()) {
+                    if let Some(singleton) = class.singleton_class_slot().clone() {
+                        let chain = walk_ancestors(&singleton);
+                        if let Some(at) = chain.iter().position(|held| Rc::ptr_eq(held, owner)) {
+                            return chain
+                                .iter()
+                                .skip(at + 1)
+                                .find_map(|held| {
+                                    held.find_own_method(method_name).or_else(|| {
+                                        attached_class_method(held, &class_method_key)
+                                            .map(|(_, method)| method)
+                                    })
+                                })
+                                .is_some_and(|method| !method.is_undefined);
+                        }
+                    }
+                    holder = class.superclass();
+                }
                 let mut current = self_class.superclass();
                 while let Some(class) = current {
                     let candidate = class

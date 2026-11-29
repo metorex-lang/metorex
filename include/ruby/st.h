@@ -29,6 +29,7 @@ enum st_retval { ST_CONTINUE, ST_STOP, ST_DELETE, ST_CHECK, ST_REPLACE };
 
 typedef int st_foreach_callback_func(st_data_t key, st_data_t value, st_data_t data);
 
+st_index_t st_hash(const void *ptr, size_t len, st_index_t h);
 st_table *rb_st_init_table(const struct st_hash_type *type);
 st_table *rb_st_init_table_with_size(const struct st_hash_type *type, st_index_t size);
 st_table *rb_st_init_numtable(void);
@@ -41,6 +42,8 @@ void rb_st_free_table(st_table *table);
 void rb_st_clear(st_table *table);
 size_t rb_st_table_size(const st_table *table);
 int rb_st_insert(st_table *table, st_data_t key, st_data_t value);
+typedef int st_update_callback_func(st_data_t *key, st_data_t *value, st_data_t argument, int existing);
+int st_update(st_table *table, st_data_t key, st_update_callback_func *function, st_data_t argument);
 void rb_st_add_direct(st_table *table, st_data_t key, st_data_t value);
 int rb_st_lookup(st_table *table, st_data_t key, st_data_t *value);
 int rb_st_delete(st_table *table, st_data_t *key, st_data_t *value);

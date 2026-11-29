@@ -372,8 +372,15 @@ impl Parser<'_> {
         // `**held` spreads a Hash into the trailing one.
         if self.check(&[TokenKind::StarStar]) {
             let star = self.advance().position;
-            self.skip_whitespace();
-            let spread = self.parse_expression()?;
+            let spread = if self.bare_anonymous_element_ends() {
+                Expression::Identifier {
+                    name: crate::parser::ANONYMOUS_KWREST.to_string(),
+                    position: star,
+                }
+            } else {
+                self.skip_whitespace();
+                self.parse_expression()?
+            };
             return Ok(ArrayItem::Pair(
                 Expression::KeywordSplat {
                     expression: Box::new(spread),
@@ -473,8 +480,15 @@ impl Parser<'_> {
                     // `{**held, a: 1}` spreads what `held` holds into the
                     // hash being built.
                     let star = self.advance().position;
-                    self.skip_whitespace();
-                    let spread = self.parse_expression()?;
+                    let spread = if self.bare_anonymous_element_ends() {
+                        Expression::Identifier {
+                            name: crate::parser::ANONYMOUS_KWREST.to_string(),
+                            position: star,
+                        }
+                    } else {
+                        self.skip_whitespace();
+                        self.parse_expression()?
+                    };
                     entries.push((
                         Expression::KeywordSplat {
                             expression: Box::new(spread),

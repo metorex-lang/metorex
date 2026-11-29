@@ -817,3 +817,18 @@ fn a_missing_require_relative_file_is_named_with_no_other_suggested() {
         "cannot load such file -- DIR/require_relative_missing_file_messag\ntrue\n"
     );
 }
+
+#[test]
+fn test_require_dotted_feature_names_execution() {
+    let output = run_example("require/dotted_feature_names.rb");
+    assert_eq!(
+        output,
+        "[:rb, \"cool.io_ext.rb\"]\nloaded cool.io_ext.rb\nloaded settings.v2.rb\nfalse\n[:rb, \"cool.io_ext.rb\"]\n"
+    );
+}
+
+#[test]
+fn a_gem_library_found_ahead_of_its_metorex_build_loads_the_metorex_build() {
+    let output = run_example("require/gem_library_found_ahead_of_its_metorex_build.rb");
+    assert_eq!(output, "the build for metorex\n");
+}

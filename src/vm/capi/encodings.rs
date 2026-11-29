@@ -17,6 +17,18 @@ pub struct RbEncoding {
     encoding: Value,
 }
 
+/// The name of the encoding at `encoding`.
+pub(super) fn rb_enc_name_of(encoding: *const RbEncoding) -> String {
+    if encoding.is_null() {
+        return String::new();
+    }
+    // SAFETY: metorex made the struct, whose name it keeps for the life of
+    // the program.
+    unsafe { std::ffi::CStr::from_ptr((*encoding).name) }
+        .to_string_lossy()
+        .into_owned()
+}
+
 thread_local! {
     static ENCODINGS: RefCell<HashMap<String, &'static RbEncoding>> = RefCell::new(HashMap::new());
 }

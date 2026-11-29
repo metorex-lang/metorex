@@ -70,6 +70,7 @@ impl Instance {
             extras: Cell::new(None),
         }));
         super::live::record_instance(&made);
+        super::live::note_allocation();
         made
     }
 

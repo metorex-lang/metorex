@@ -498,6 +498,12 @@ fn test_builtins_hash_literal_rules_no_parens_execution() {
 const DEFINED_FORMS_OUTPUT: &str = "[\"self\", \"nil\", \"true\", \"false\"]\ntrue\n[\"expression\", nil]\n\"method\"\n\"expression\"\n\"expression\"\n[:note]\n[\"method\", \"method\", \"method\", nil]\n[\"assignment\", \"assignment\", \"assignment\"]\n[\"global-variable\", nil, \"global-variable\"]\n[\"global-variable\", \"global-variable\", nil]\n[[\"super\"], nil]\n[\"method\", nil]\n[\"expression\", \"expression\", \"method\"]\n";
 
 #[test]
+fn test_defined_super_in_an_extended_module_execution() {
+    let output = run_example("builtins/defined_super_in_an_extended_module.rb");
+    assert_eq!(output, "none\nnone\nabove\nabove\nabove\n");
+}
+
+#[test]
 fn test_defined_forms_execution() {
     let output = run_example("builtins/defined_forms.rb");
     assert_eq!(output, DEFINED_FORMS_OUTPUT);

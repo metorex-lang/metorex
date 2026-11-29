@@ -3,18 +3,45 @@
 
 use crate::error::MetorexError;
 use crate::lexer::Position;
-use crate::object::OptionView;
+use crate::object::{Object, OptionView};
 use crate::vm::VirtualMachine;
 use std::ffi::{CStr, CString};
 use std::path::Path;
 
 impl VirtualMachine {
+    /// The library to open for `path`: the one metorex built for the gem
+    /// holding it, when RubyGems knows of one, and otherwise `path`. A gem's
+    /// own directory holds the libraries MRI built, which a gem that puts
+    /// that directory on the load path itself reaches first.
+    fn library_built_for_metorex(
+        &mut self,
+        path: &Path,
+        position: Position,
+    ) -> Result<std::path::PathBuf, MetorexError> {
+        const HOOK: &str = "library_built_for_metorex";
+        let Some(gem) = self.globals().constant("Gem") else {
+            return Ok(path.to_path_buf());
+        };
+        if !self.responds_to(&gem, HOOK) {
+            return Ok(path.to_path_buf());
+        }
+        let argument = Object::string(path.to_string_lossy().into_owned());
+        let answered = self.send_to_object(gem, HOOK, vec![argument], position)?;
+        Ok(match answered.view() {
+            crate::object::View::String(built) => {
+                std::path::PathBuf::from(built.as_str().to_string())
+            }
+            _ => path.to_path_buf(),
+        })
+    }
+
     /// Opens the extension at `path` and runs its `Init` function.
     pub(crate) fn load_native_extension(
         &mut self,
         path: &Path,
         position: Position,
     ) -> Result<(), MetorexError> {
+        let path = &self.library_built_for_metorex(path, position)?;
         // Ruby reports what the loader said, and a file that is there names
         // no missing path.
         let raise_load_error = |message: String| MetorexError::UncaughtException {
@@ -31,10 +58,13 @@ impl VirtualMachine {
         if library.is_null() {
             return Err(raise_load_error(loader_message()));
         }
+        // The function is named for the file name up to its first dot, so
+        // `cool.io_ext.bundle` is started by `Init_cool`.
         let stem = path
-            .file_stem()
+            .file_name()
             .map(|held| held.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let stem = stem.split('.').next().unwrap_or_default();
         let init_name = CString::new(format!("Init_{stem}")).unwrap_or_default();
         // SAFETY: the handle came from `dlopen` and the name is NUL-terminated.
         let init = unsafe { libc::dlsym(library, init_name.as_ptr()) };

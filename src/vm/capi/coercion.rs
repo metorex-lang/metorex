@@ -142,6 +142,35 @@ pub extern "C-unwind" fn rb_Integer(value: Value) -> Value {
     ))
 }
 
+/// `value` as a Float, which only a Numeric converts to: a String is
+/// refused rather than read, as `Float()` would read it.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn rb_to_float(value: Value) -> Value {
+    let object = to_object(value);
+    match object.view() {
+        View::Float(_) => return value,
+        View::String(_) => error(
+            "TypeError",
+            "no implicit conversion to float from string".to_string(),
+        ),
+        View::Nil | View::Bool(_) => error(
+            "TypeError",
+            format!(
+                "can't convert {} into Float",
+                call(object, "inspect", Vec::new())
+            ),
+        ),
+        _ => {}
+    }
+    if !call(object.clone(), "is_a?", vec![top_level_module("Numeric")]).is_truthy() {
+        error(
+            "TypeError",
+            format!("can't convert {} into Float", class_name_of(object)),
+        );
+    }
+    to_value(&call(object, "to_f", Vec::new()))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_num2short(value: Value) -> i16 {
     let number = long_from(value);

@@ -104,6 +104,18 @@ pub(crate) fn start_program(
 /// The files a `require` of `named` may mean, in the order Ruby tries them.
 /// A path already ending in `.rb` is taken as written rather than having
 /// another `.rb` added to it.
+/// Whether `named` ends in one of the endings `require` reads as naming the
+/// kind of file, `.rb` or a C extension's. Any other ending is part of the
+/// name, so `cool.io_ext` names `cool.io_ext.rb` or `cool.io_ext.bundle`.
+pub(crate) fn has_a_feature_ending(named: &std::path::Path) -> bool {
+    named
+        .extension()
+        .and_then(|ending| ending.to_str())
+        .is_some_and(|ending| {
+            ending == "rb" || ending == "o" || NATIVE_EXTENSIONS.contains(&ending)
+        })
+}
+
 pub(crate) fn require_candidates(named: &str) -> Vec<std::path::PathBuf> {
     if named.ends_with(".rb") {
         return vec![std::path::PathBuf::from(named)];
@@ -111,7 +123,7 @@ pub(crate) fn require_candidates(named: &str) -> Vec<std::path::PathBuf> {
     let mut candidates = vec![std::path::PathBuf::from(format!("{}.rb", named))];
     // A name with no ending of its own can name a C extension built for
     // this platform, which Ruby looks for after the Ruby file.
-    if std::path::Path::new(named).extension().is_none() {
+    if !has_a_feature_ending(std::path::Path::new(named)) {
         candidates.push(std::path::PathBuf::from(format!(
             "{}.{}",
             named, PLATFORM_EXTENSION

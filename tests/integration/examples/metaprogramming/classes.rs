@@ -345,3 +345,21 @@ fn an_instance_of_a_module_subclass_mixes_in_what_its_block_defines() {
         "\"welcome\"\n\"WELCOME\"\nDelegator\ntrue\n\"HELLO\"\n"
     );
 }
+
+#[test]
+fn test_metaprogramming_included_hook_stays_with_its_module_execution() {
+    let output = run_example("metaprogramming/included_hook_stays_with_its_module.rb");
+    assert_eq!(
+        output,
+        "Helpers included in Bundle\nHooked included in Wrapper\nWrapper included in View\n[]\n[Page, Bundle, Helpers]\n"
+    );
+}
+
+#[test]
+fn test_metaprogramming_module_dup_keeps_its_state_execution() {
+    let output = run_example("metaprogramming/module_dup_keeps_its_state.rb");
+    assert_eq!(
+        output,
+        ":the_proxy\n:the_proxy\nfalse\n:the_proxy\n:helped\n"
+    );
+}

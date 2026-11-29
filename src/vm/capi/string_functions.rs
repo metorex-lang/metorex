@@ -461,6 +461,20 @@ pub extern "C-unwind" fn rb_str_hash(string: Value) -> usize {
     integer(send(string, "hash", Vec::new())) as usize
 }
 
+/// The Integer `string` spells in `base`, a base of zero reading the base
+/// from a prefix. Strictly, the whole string has to spell one, as
+/// `Integer()` has it, and otherwise the digits it starts with are read, as
+/// `String#to_i` reads them.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn rb_str_to_inum(string: Value, base: i32, strict: i32) -> Value {
+    let spelled = to_object(string);
+    if strict != 0 {
+        let arguments = vec![spelled, Object::Int(i64::from(base))];
+        return to_value(&call(top_level_module("Kernel"), "Integer", arguments));
+    }
+    to_value(&call(spelled, "to_i", vec![Object::Int(i64::from(base))]))
+}
+
 /// The Integer the text at `text` spells in `base`. Strictly, the whole
 /// text has to spell one, and otherwise the digits it starts with are read.
 #[unsafe(no_mangle)]

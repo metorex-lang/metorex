@@ -241,6 +241,11 @@ pub extern "C-unwind" fn rb_io_set_nonblock(fptr: *mut RbIo) {
     add_descriptor_flag(fd, libc::F_GETFL, libc::F_SETFL, libc::O_NONBLOCK);
 }
 
+/// MRI notes the highest descriptor a process has open, which metorex does
+/// not track, so there is nothing to note.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn rb_update_max_fd(_fd: i32) {}
+
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_fd_fix_cloexec(fd: i32) {
     add_descriptor_flag(fd, libc::F_GETFD, libc::F_SETFD, libc::FD_CLOEXEC);

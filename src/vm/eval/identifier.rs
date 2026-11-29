@@ -240,6 +240,7 @@ impl VirtualMachine {
     }
 
     fn identifier_value(&mut self, name: &str, position: Position) -> Result<Object, MetorexError> {
+        let read_before_assignment = std::mem::take(&mut self.reading_before_assignment);
         // A class that does not descend from Object never reaches top-level
         // constants: Ruby finds them among Object's own, which such a class
         // does not inherit. Only the lexical chain answers there.
@@ -318,7 +319,8 @@ impl VirtualMachine {
         // A local reserved for an assignment that has not run yet is not a
         // local where the name is read before it, so a method of the same
         // name answers there, as Ruby's parser decides.
-        let reserved_for_later = self.environment().name_is_only_hoisted(name)
+        let reserved_for_later = (read_before_assignment
+            || self.environment().name_is_only_hoisted(name))
             && self
                 .environment()
                 .get("self")

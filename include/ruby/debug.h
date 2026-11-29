@@ -27,6 +27,21 @@ typedef uint32_t rb_event_flag_t;
 #define RUBY_EVENT_SCRIPT_COMPILED 0x2000
 #define RUBY_EVENT_RESCUE 0x4000
 #define RUBY_EVENT_TRACEPOINT_ALL 0xffff
+typedef unsigned int rb_postponed_job_handle_t;
+#define POSTPONED_JOB_HANDLE_INVALID ((rb_postponed_job_handle_t)UINT_MAX)
+typedef void (*rb_postponed_job_func_t)(void *data);
+rb_postponed_job_handle_t rb_postponed_job_preregister(unsigned int flags, rb_postponed_job_func_t function,
+                                                       void *data);
+void rb_postponed_job_trigger(rb_postponed_job_handle_t handle);
+int rb_postponed_job_register_one(unsigned int flags, rb_postponed_job_func_t function, void *data);
+int rb_postponed_job_register(unsigned int flags, rb_postponed_job_func_t function, void *data);
+
+int rb_profile_frames(int start, int limit, VALUE *frames, int *lines);
+VALUE rb_profile_frame_path(VALUE frame);
+VALUE rb_profile_frame_absolute_path(VALUE frame);
+VALUE rb_profile_frame_label(VALUE frame);
+VALUE rb_profile_frame_full_label(VALUE frame);
+VALUE rb_profile_frame_first_lineno(VALUE frame);
 
 VALUE rb_tracepoint_new(VALUE target_thread, rb_event_flag_t events, void (*func)(VALUE, void *),
                         void *data);

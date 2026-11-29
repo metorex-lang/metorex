@@ -140,6 +140,25 @@ pub extern "C-unwind" fn rb_check_frozen(object: Value) {
     }
 }
 
+/// What `Object#initialize_copy` checks before `copy` takes what `original`
+/// holds: the copy is not frozen and is of the same class. Answers `copy`.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn rb_obj_init_copy(copy: Value, original: Value) -> Value {
+    if send(copy, "equal?", vec![to_object(original)]) == QTRUE {
+        return copy;
+    }
+    rb_check_frozen(copy);
+    let same_class = send(
+        rb_obj_class(copy),
+        "equal?",
+        vec![to_object(rb_obj_class(original))],
+    );
+    if same_class != QTRUE {
+        type_error("initialize_copy should take same class object".to_string());
+    }
+    copy
+}
+
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_obj_id(object: Value) -> Value {
     send(object, "object_id", Vec::new())

@@ -116,6 +116,28 @@ static PENDING: [std::sync::atomic::AtomicBool; SIGNAL_SLOTS] =
 /// reads one flag.
 static ANY_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the handler the operating system runs for `number` is one a C
+/// extension installed, rather than metorex's own or a default, which the
+/// signal is then sent to as MRI sends it.
+fn caught_by_c(number: i32) -> bool {
+    // SAFETY: `sigaction` with no new action only reads the current one into
+    // the struct handed over.
+    let mut current: libc::sigaction = unsafe { std::mem::zeroed() };
+    if unsafe { libc::sigaction(number, std::ptr::null(), &mut current) } != 0 {
+        return false;
+    }
+    let handler = current.sa_sigaction;
+    handler != libc::SIG_DFL
+        && handler != libc::SIG_IGN
+        && handler != note_signal as extern "C" fn(libc::c_int) as libc::sighandler_t
+}
+
+/// Have the next statement start look for work waiting, as a postponed job
+/// triggered by a signal handler is. Safe to call from a signal handler.
+pub(crate) fn raise_pending_flag() {
+    ANY_PENDING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Where the flag set while any signal waits to be delivered is, which
 /// machine code reads at each statement start.
 pub(crate) fn pending_flag() -> *const u8 {
@@ -164,6 +186,11 @@ fn any_signal_waiting() -> bool {
 /// set while the flag is being cleared is caught by reading the slots once
 /// more.
 fn settle_pending_flag() {
+    // A profiler has each statement start write the frame running, and a
+    // triggered job waits for the next statement, so the flag stays up.
+    if crate::vm::capi::profiling() || crate::vm::capi::job_waiting() {
+        return;
+    }
     if !any_signal_waiting() {
         ANY_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
         if any_signal_waiting() {
@@ -246,6 +273,12 @@ impl crate::vm::VirtualMachine {
     ) -> Result<(), crate::error::MetorexError> {
         if !ANY_PENDING.load(std::sync::atomic::Ordering::SeqCst) {
             return Ok(());
+        }
+        // Jobs and the frame a profiler reads belong to the main thread, as
+        // MRI runs postponed jobs on it.
+        if self.on_main_thread() {
+            self.run_profiling_work(position)?;
+            settle_pending_flag();
         }
         if !self.signals_for_main_thread.is_empty() && self.on_main_thread() {
             let waiting = std::mem::take(&mut self.signals_for_main_thread);
@@ -438,6 +471,7 @@ impl crate::vm::VirtualMachine {
                 && !to_the_group
                 && number != 0
                 && !matches!(name.as_str(), "KILL" | "STOP")
+                && !caught_by_c(number)
             {
                 // Handlers run on the main thread, so one sent from another
                 // thread waits for the main thread to run again. The default
@@ -463,6 +497,14 @@ impl crate::vm::VirtualMachine {
                 )
                 .with_source_file(self.file_for_frames());
                 self.with_call_frame(frame, |vm| vm.run_signal_handler(&name, number, position))?;
+                continue;
+            }
+            // A signal a C extension catches runs its handler before the
+            // call returns, and the program goes on.
+            if pid == own_pid && !to_the_group && number != 0 && caught_by_c(number) {
+                // SAFETY: `raise` delivers the signal to this process, whose
+                // handler C installed.
+                unsafe { libc::raise(number) };
                 continue;
             }
             // A signal this process sends to itself is delivered before the

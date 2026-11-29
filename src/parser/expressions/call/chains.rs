@@ -423,6 +423,12 @@ impl Parser<'_> {
                         | TokenKind::Float(_)
                         | TokenKind::String(_)
                         | TokenKind::InterpolatedString(_) => true,
+                        // A Symbol, as `Outer::Builder :bare` passes, where
+                        // a ternary's `:` has a space after it.
+                        TokenKind::Colon => {
+                            matches!(self.peek_ahead(1).kind, TokenKind::Ident(_))
+                                && !self.peek_ahead(1).had_leading_space
+                        }
                         _ => false,
                     };
                 if name.starts_with(|first: char| first.is_lowercase() || first == '_')

@@ -507,9 +507,10 @@ impl VirtualMachine {
         at: usize,
     ) -> Result<Next, MetorexError> {
         if let Instruction::GetIdentifier { to, name } = run.unit.instructions[at] {
-            let name = &run.unit.names[usize::from(name)].text;
+            let held = &run.unit.names[usize::from(name)];
+            self.reading_before_assignment = held.read_before_assignment;
             let ran = self
-                .read_identifier(name, run.unit.positions.at(at))
+                .read_identifier(&held.text, run.unit.positions.at(at))
                 .map(|value| {
                     run.registers[usize::from(to)] = value;
                     Next::Step
@@ -1038,8 +1039,9 @@ impl VirtualMachine {
                 }
             }
             Instruction::GetIdentifier { to, name } => {
-                let name = &unit.names[index(name)].text;
-                registers[register(to)] = self.read_identifier(name, position)?;
+                let held = &unit.names[index(name)];
+                self.reading_before_assignment = held.read_before_assignment;
+                registers[register(to)] = self.read_identifier(&held.text, position)?;
             }
             Instruction::GetInstanceVariable { to, name } => {
                 let at = index(name);
@@ -1819,6 +1821,18 @@ impl VirtualMachine {
     /// What happens as a statement starts.
     fn start_statement(&mut self, statement: StatementStart) -> Result<(), MetorexError> {
         let line = statement.position.line as usize;
+        // A statement that starts no other work still has a profiler read
+        // the frame it runs in, as one that ends a method's body is.
+        if !matches!(
+            statement.kind,
+            StartKind::Statement { .. }
+                | StartKind::BodyStatement { runs: true }
+                | StartKind::SameLine { terminal: false }
+        ) && crate::vm::capi::profiling()
+            && self.on_main_thread()
+        {
+            self.run_profiling_work(statement.position)?;
+        }
         match statement.kind {
             StartKind::Statement { line_event } => {
                 self.begin_statement(statement.position, line_event)

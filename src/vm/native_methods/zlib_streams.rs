@@ -420,7 +420,12 @@ fn zlib_unwrap_checked_with(
 /// The same, written against a dictionary. A stream that names one says so in
 /// its header and carries the dictionary's checksum, so a reader can tell
 /// whether it holds the dictionary the writer used.
-pub(crate) fn zlib_wrap_with(bytes: &[u8], dictionary: &[u8], level: i64) -> Vec<u8> {
+pub(crate) fn zlib_wrap_with(
+    bytes: &[u8],
+    dictionary: &[u8],
+    level: i64,
+    memory_level: i64,
+) -> Vec<u8> {
     // The header names how hard the writer worked, in the four steps zlib
     // sorts its levels into, and whether a dictionary was used, with a check
     // that makes the two bytes a multiple of 31.
@@ -437,7 +442,12 @@ pub(crate) fn zlib_wrap_with(bytes: &[u8], dictionary: &[u8], level: i64) -> Vec
     if !dictionary.is_empty() {
         out.extend_from_slice(&adler32(1, dictionary).to_be_bytes());
     }
-    out.extend_from_slice(&super::zlib_deflate::deflate(bytes, dictionary, level));
+    out.extend_from_slice(&super::zlib_deflate::deflate(
+        bytes,
+        dictionary,
+        level,
+        memory_level,
+    ));
     out.extend_from_slice(&adler32(1, bytes).to_be_bytes());
     out
 }
@@ -539,7 +549,12 @@ pub(crate) fn gzip_wrap(bytes: &[u8], name: Option<&str>, stamp: u32) -> Vec<u8>
         out.extend_from_slice(name.as_bytes());
         out.push(0);
     }
-    out.extend_from_slice(&super::zlib_deflate::deflate(bytes, &[], -1));
+    out.extend_from_slice(&super::zlib_deflate::deflate(
+        bytes,
+        &[],
+        -1,
+        super::zlib_deflate::DEFAULT_MEMORY_LEVEL,
+    ));
     out.extend_from_slice(&crc32(0, bytes).to_le_bytes());
     out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
     out
@@ -581,6 +596,10 @@ impl VirtualMachine {
             Some(View::Int(held)) => held,
             _ => -1,
         };
+        let memory_level = match arguments.get(5).view() {
+            Some(View::Int(held)) => held,
+            _ => super::zlib_deflate::DEFAULT_MEMORY_LEVEL,
+        };
         let refuse = |what: &str| {
             crate::vm::errors::simple_exception(
                 "Zlib::DataError",
@@ -606,6 +625,7 @@ impl VirtualMachine {
                     &bytes,
                     &dictionary,
                     level,
+                    memory_level,
                 )))
             }
             // A piece of a raw stream written in parts, compressed with the
@@ -629,7 +649,12 @@ impl VirtualMachine {
                     _ => Vec::new(),
                 };
                 let header = if dictionary.is_empty() { 2 } else { 6 };
-                let body = super::zlib_deflate::deflate_handed_on(&bytes, &dictionary, level);
+                let body = super::zlib_deflate::deflate_handed_on(
+                    &bytes,
+                    &dictionary,
+                    level,
+                    memory_level,
+                );
                 Ok(Object::Int((header + body) as i64))
             }
             "inflate" => match zlib_unwrap_checked_with(&bytes, &[]) {

@@ -12,39 +12,106 @@
 //! scope.
 
 use super::node::{Expression, RescueClause, Statement};
+use std::collections::HashMap;
 
 /// Collect every simple-identifier assignment target from `body`,
 /// preserving first-seen order and skipping duplicates and constant names
-/// (uppercase first letter — those go on globals/lexical scope).
+/// (uppercase first letter, which go on globals/lexical scope).
 pub fn collect_assigned_locals(body: &[Statement]) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
+    let mut names = Assigned::default();
     for stmt in body {
         walk_statement(stmt, &mut names);
     }
-    names
+    names.names
 }
 
 /// `collect_assigned_locals` for one expression.
 pub fn collect_assigned_locals_in(expression: &Expression) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
+    let mut names = Assigned::default();
     walk_expression(expression, &mut names);
-    names
+    names.names
 }
 
-fn add(names: &mut Vec<String>, name: &str) {
-    if name
+/// The source line of the first assignment to each local of `body` that
+/// only ever has a name written as its target. Ruby makes a name a local
+/// from there on, so a read written ahead of it calls the method of that
+/// name. A local a pattern, a `for`, or a `rescue` binds is left out, since
+/// those bind it without a position of their own. Code interpolated into a
+/// string counts its columns from the interpolation, so lines are what
+/// orders a read against an assignment.
+pub fn first_assignment_lines(body: &[Statement]) -> HashMap<String, u32> {
+    let mut names = Assigned::default();
+    for stmt in body {
+        walk_statement(stmt, &mut names);
+    }
+    names
+        .first_at
+        .into_iter()
+        .filter_map(|(name, line)| line.map(|line| (name, line)))
+        .collect()
+}
+
+/// The locals a scope assigns, in the order they are first assigned, with
+/// the line of the first assignment of each, or None for one bound some
+/// way that gives none.
+#[derive(Default)]
+struct Assigned {
+    names: Vec<String>,
+    first_at: HashMap<String, Option<u32>>,
+}
+
+impl Assigned {
+    fn push(&mut self, name: String) {
+        self.first_at.insert(name.clone(), None);
+        self.names.push(name);
+    }
+
+    fn extend(&mut self, names: impl IntoIterator<Item = String>) {
+        for name in names {
+            self.push(name);
+        }
+    }
+
+    fn iter(&self) -> std::slice::Iter<'_, String> {
+        self.names.iter()
+    }
+
+    /// Note `name` assigned on `line`, keeping the earliest line, and none
+    /// once it is bound some way that gives none.
+    fn add_at(&mut self, name: &str, line: u32) {
+        if !is_local_name(name) {
+            return;
+        }
+        match self.first_at.get_mut(name) {
+            Some(Some(held)) => *held = (*held).min(line),
+            Some(None) => {}
+            None => {
+                self.first_at.insert(name.to_string(), Some(line));
+                self.names.push(name.to_string());
+            }
+        }
+    }
+}
+
+fn is_local_name(name: &str) -> bool {
+    !name
         .chars()
         .next()
         .is_some_and(|c| c.is_uppercase() || c == '@' || c == '$')
-    {
+}
+
+fn add(names: &mut Assigned, name: &str) {
+    if !is_local_name(name) {
         return;
     }
     if !names.iter().any(|n| n == name) {
         names.push(name.to_string());
+    } else {
+        names.first_at.insert(name.to_string(), None);
     }
 }
 
-fn walk_statement(stmt: &Statement, names: &mut Vec<String>) {
+fn walk_statement(stmt: &Statement, names: &mut Assigned) {
     match stmt {
         Statement::Retry { .. } => {}
         Statement::Expression { expression, .. } => walk_expression(expression, names),
@@ -186,7 +253,7 @@ fn walk_statement(stmt: &Statement, names: &mut Vec<String>) {
     }
 }
 
-fn walk_body(body: &[Statement], names: &mut Vec<String>) {
+fn walk_body(body: &[Statement], names: &mut Assigned) {
     for stmt in body {
         walk_statement(stmt, names);
     }
@@ -197,7 +264,7 @@ fn walk_begin_parts(
     rescue_clauses: &[RescueClause],
     else_clause: Option<&[Statement]>,
     ensure_block: Option<&[Statement]>,
-    names: &mut Vec<String>,
+    names: &mut Assigned,
 ) {
     walk_body(body, names);
     for rescue in rescue_clauses {
@@ -214,9 +281,9 @@ fn walk_begin_parts(
     }
 }
 
-fn collect_target(target: &Expression, names: &mut Vec<String>) {
+fn collect_target(target: &Expression, names: &mut Assigned) {
     match target {
-        Expression::Identifier { name, .. } => add(names, name),
+        Expression::Identifier { name, position } => names.add_at(name, position.line),
         Expression::Splat { expression, .. } => collect_target(expression, names),
         Expression::Grouped { expression, .. } => collect_target(expression, names),
         // InstanceVariable / ClassVariable / GlobalVariable / Index assignments
@@ -227,7 +294,7 @@ fn collect_target(target: &Expression, names: &mut Vec<String>) {
 
 /// The names a pattern binds, which belong to the scope the pattern was
 /// written in.
-fn walk_pattern(pattern: &crate::ast::MatchPattern, names: &mut Vec<String>) {
+fn walk_pattern(pattern: &crate::ast::MatchPattern, names: &mut Assigned) {
     use crate::ast::MatchPattern;
     match pattern {
         MatchPattern::Identifier(name) => names.push(name.clone()),
@@ -287,7 +354,7 @@ fn walk_pattern(pattern: &crate::ast::MatchPattern, names: &mut Vec<String>) {
     }
 }
 
-fn walk_expression(expr: &Expression, names: &mut Vec<String>) {
+fn walk_expression(expr: &Expression, names: &mut Assigned) {
     match expr {
         Expression::TopLevelConstant { .. } | Expression::BigIntLiteral { .. } => {}
         // A pattern written on its own binds the names it holds in the scope
@@ -473,7 +540,7 @@ fn walk_expression(expr: &Expression, names: &mut Vec<String>) {
     }
 }
 
-fn walk_block_arg_only(expr: &Expression, names: &mut Vec<String>) {
+fn walk_block_arg_only(expr: &Expression, names: &mut Assigned) {
     // For trailing-block expressions, the block itself is a Lambda (separate
     // scope). But the caller may have written `&some_var` or `&some_call(...)`
     // which is itself an expression evaluated *in our scope*. Walk those.

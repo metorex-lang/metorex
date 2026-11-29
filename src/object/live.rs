@@ -496,3 +496,53 @@ pub fn entry_count() -> usize {
 pub fn allocated_count() -> u64 {
     ACCOUNT.with(|account| account.borrow().allocated)
 }
+
+/// Whether an allocation hook is enabled, which has each instance allocated
+/// counted for it.
+static COUNTING_ALLOCATIONS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// How many instances were allocated since the hooks last ran.
+static UNREPORTED_ALLOCATIONS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether a collection is running now.
+static COLLECTION_RUNNING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Count instances allocated from now on, or stop counting them.
+pub fn count_allocations(wanted: bool) {
+    COUNTING_ALLOCATIONS.store(wanted, std::sync::atomic::Ordering::SeqCst);
+    if !wanted {
+        UNREPORTED_ALLOCATIONS.store(0, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Note one instance allocated, when they are being counted.
+#[inline]
+pub fn note_allocation() {
+    if COUNTING_ALLOCATIONS.load(std::sync::atomic::Ordering::Relaxed) {
+        UNREPORTED_ALLOCATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        crate::vm::signals::raise_pending_flag();
+    }
+}
+
+/// How many instances were allocated and not reported yet.
+pub fn allocations_unreported() -> usize {
+    UNREPORTED_ALLOCATIONS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Take the count of instances allocated and not reported yet.
+pub fn take_unreported_allocations() -> usize {
+    UNREPORTED_ALLOCATIONS.swap(0, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Whether a collection is running now.
+pub fn collection_running() -> bool {
+    COLLECTION_RUNNING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Note that a collection started or ended.
+pub fn set_collection_running(running: bool) {
+    COLLECTION_RUNNING.store(running, std::sync::atomic::Ordering::SeqCst);
+}

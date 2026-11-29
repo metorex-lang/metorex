@@ -49,6 +49,12 @@ pub extern "C-unwind" fn rb_fiber_current() -> Value {
     to_value(&call(fiber_class(), "current", Vec::new()))
 }
 
+/// Whether `object` is a Fiber.
+#[unsafe(no_mangle)]
+pub extern "C-unwind" fn rb_obj_is_fiber(object: Value) -> Value {
+    to_value(&call(to_object(object), "is_a?", vec![fiber_class()]))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_fiber_alive_p(fiber: Value) -> Value {
     to_value(&call(to_object(fiber), "alive?", Vec::new()))

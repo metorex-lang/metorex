@@ -1493,3 +1493,60 @@ fn a_method_defined_from_a_block_handed_on_stands_where_the_block_opened() {
     let output = run_example("methods/define_method_source_location_is_the_block_start.rb");
     assert_eq!(output, "6\n12\n14\n");
 }
+
+#[test]
+fn test_methods_capitalized_method_called_through_a_module_execution() {
+    let output = run_example("methods/capitalized_method_called_through_a_module.rb");
+    assert_eq!(
+        output,
+        "[:values, :outer]\n[:name, :size]\n[:keys]\nOuter::Inner::Builder\n"
+    );
+}
+
+#[test]
+fn test_methods_super_new_reached_from_a_block_another_method_yields_execution() {
+    let output = run_example("methods/super_new_reached_from_a_block_another_method_yields.rb");
+    assert_eq!(
+        output,
+        "Templated\n\"/items/:id\"\n{decode: true}\ntrue\nPattern\n"
+    );
+}
+
+#[test]
+fn test_methods_class_method_collects_up_the_superclasses_execution() {
+    let output = run_example("methods/class_method_collects_up_the_superclasses.rb");
+    assert_eq!(
+        output,
+        "[:decode]\n[:cache, :decode]\n[:capture, :cache, :decode]\ntrue\nfalse\n"
+    );
+}
+
+#[test]
+fn test_methods_name_assigned_later_in_a_loop_stays_a_call_execution() {
+    let output = run_example("methods/name_assigned_later_in_a_loop_stays_a_call.rb");
+    assert_eq!(
+        output,
+        "[:field, \"nested\", :field, \"nested\"]\n[:field, \"nested\", :field, \"nested\"]\n"
+    );
+}
+
+#[test]
+fn test_methods_operator_method_called_after_a_dot_execution() {
+    let output = run_example("methods/operator_method_called_after_a_dot.rb");
+    assert_eq!(
+        output,
+        "[:divide, 6, 3]\n[:multiply, 2, 3]\n[:add, 1, 2]\n[:subtract, 5, 1]\n[:modulo, 7, 4]\n[:power, 2, 8]\n[:shift, 1, 4]\n[[:divide, 1, 2], [:divide, 2, 2]]\n2\n15\n"
+    );
+}
+
+#[test]
+fn test_methods_index_methods_of_a_module_subclass_execution() {
+    let output = run_example("methods/index_methods_of_a_module_subclass.rb");
+    assert_eq!(output, ":first\n2\n3\ntrue\n");
+}
+
+#[test]
+fn test_methods_super_to_the_equality_of_a_string_or_array_subclass_execution() {
+    let output = run_example("methods/super_to_the_equality_of_a_string_or_array_subclass.rb");
+    assert_eq!(output, "true\ntrue\nfalse\ntrue\ntrue\nfalse\n");
+}

@@ -77,6 +77,16 @@ pub fn compile_with_parameters(
 ) -> Result<Unit, &'static str> {
     let of_a_method = kind == UnitKind::Method;
     let mut compiler = Compiler::for_body(body);
+    // Only a method's body opens a scope of its own, and a parameter is a
+    // local from the start. A block or an `eval` reads the locals of the
+    // scope around it, which a name may already be one of.
+    if of_a_method {
+        compiler
+            .first_assigned_at
+            .retain(|name, _| !parameters.contains(name));
+    } else {
+        compiler.first_assigned_at.clear();
+    }
     compiler.parameters = parameters
         .iter()
         .filter(|name| !compiler.assigned.contains(name))
@@ -199,6 +209,9 @@ struct Compiler {
     spots: Vec<Option<ErrorSpot>>,
     /// The locals the body assigns, which the scope reserves on entry.
     assigned: Vec<String>,
+    /// The source line each local is first assigned on, for the locals
+    /// whose every assignment names it as the target.
+    first_assigned_at: std::collections::HashMap<String, u32>,
     /// The parameters of the method the body belongs to, which are bound
     /// before it runs.
     parameters: Vec<String>,
@@ -281,6 +294,7 @@ impl Compiler {
             next_register: ANSWER + 1,
             spots: Vec::new(),
             assigned: crate::ast::collect_assigned_locals(body),
+            first_assigned_at: crate::ast::scope_locals::first_assignment_lines(body),
             parameters: Vec::new(),
             loops: Vec::new(),
             pending: Pending::default(),
@@ -3094,6 +3108,16 @@ impl Compiler {
                 to: to_register,
                 name: self.name(value)?,
             },
+            Expression::Identifier { name, position }
+                if self.read_before_assignment(name, *position) =>
+            {
+                let mut held = Name::new(name);
+                held.read_before_assignment = true;
+                Instruction::GetIdentifier {
+                    to: to_register,
+                    name: wide(Some(self.unit.name(held)))?,
+                }
+            }
             Expression::Identifier { name, .. } => self.identifier(name, to_register)?,
             Expression::InstanceVariable { name, .. } => Instruction::GetInstanceVariable {
                 to: to_register,
@@ -3910,6 +3934,16 @@ impl Compiler {
     fn reads_as_a_local(&self, name: &str) -> bool {
         self.assigned.iter().any(|held| held == name)
             || self.parameters.iter().any(|held| held == name)
+    }
+
+    /// Whether `name` read at `position` is on a line ahead of the first
+    /// assignment to the local of that name, where Ruby reads it as a call.
+    fn read_before_assignment(&self, name: &str, position: Position) -> bool {
+        position.line > 0
+            && self
+                .first_assigned_at
+                .get(name)
+                .is_some_and(|assigned_on| position.line < *assigned_on)
     }
 
     fn identifier(&mut self, name: &str, to: u8) -> Result<Instruction, &'static str> {

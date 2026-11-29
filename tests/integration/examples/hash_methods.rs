@@ -413,3 +413,12 @@ fn test_hashes_frozen_hash_subclass_through_an_alias_execution() {
         "true\n[FrozenError, \"can't modify frozen IndifferentHash\"]\n[FrozenError, \"can't modify frozen IndifferentHash\"]\n[FrozenError, \"can't modify frozen IndifferentHash\"]\n{\"proposed\" => 0}\n"
     );
 }
+
+#[test]
+fn test_hashes_anonymous_splats_in_a_literal_execution() {
+    let output = run_example("hashes/anonymous_splats_in_a_literal.rb");
+    assert_eq!(
+        output,
+        "{key: :min, scope: \"errors\", count: 2}\n{key: :max, scope: \"errors\"}\n{a: 1, last: true}\n[:first, 1, 2]\n"
+    );
+}

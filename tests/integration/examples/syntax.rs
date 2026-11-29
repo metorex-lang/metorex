@@ -871,3 +871,9 @@ fn test_syntax_keyword_named_methods_on_one_line_execution() {
         "false\n\"Rex\"\n\"Rex\"\ntrue\n:begun\n[\"circle\", 9]\n"
     );
 }
+
+#[test]
+fn test_basics_parenthesized_targets_across_lines_execution() {
+    let output = run_example("basics/parenthesized_targets_across_lines.rb");
+    assert_eq!(output, "[2024, 5, 17, 9, 30]\n[:a, :b]\n[1, [2, 3]]\n");
+}

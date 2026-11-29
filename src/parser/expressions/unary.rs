@@ -111,7 +111,14 @@ impl Parser<'_> {
             let star_token = self.advance();
             // `*"a".."z"` spreads the whole range, so the operand is read as
             // far as a range rather than stopping at the first value.
-            let operand = self.parse_range()?;
+            let operand = if self.bare_anonymous_element_ends() {
+                Expression::Identifier {
+                    name: crate::parser::ANONYMOUS_SPLAT.to_string(),
+                    position: star_token.position,
+                }
+            } else {
+                self.parse_range()?
+            };
             Ok(Expression::Splat {
                 expression: Box::new(operand),
                 position: star_token.position,

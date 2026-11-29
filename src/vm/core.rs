@@ -181,6 +181,10 @@ pub struct VirtualMachine {
     /// is on, has yet to reach the method it names, which fires `c_call`
     /// when that method is one Ruby writes in C.
     pub(crate) program_call_pending: bool,
+    /// Whether the bare name being read was written ahead of the first
+    /// assignment to the local of that name, so a method of that name
+    /// answers it even once the local holds a value.
+    pub(crate) reading_before_assignment: bool,
     /// The name of a traced native call whose `c_call` fired but which the
     /// receiver's own native methods did not answer, so the methods every
     /// object answers fire its `c_return`.
@@ -849,6 +853,7 @@ impl VirtualMachine {
             running_code: Vec::new(),
             native_calls_running: 0,
             program_call_pending: false,
+            reading_before_assignment: false,
             unanswered_native_call: None,
             loading_embedded_library: None,
             constant_homes: Vec::new(),

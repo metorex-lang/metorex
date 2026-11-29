@@ -197,6 +197,13 @@ fn test_control_flow_case_range_pattern_parens_execution() {
 }
 
 #[test]
+fn test_control_flow_case_range_of_constants_execution() {
+    let expected = "none\nnone\nup\npaeth\ninside\noutside\n";
+    let output = run_example("control_flow/case_range_of_constants.rb");
+    assert_eq!(output, expected);
+}
+
+#[test]
 fn test_control_flow_case_as_expression_execution() {
     let expected = "two\n2\ntrue\n31\n";
     let output = run_example("control_flow/case_as_expression.rb");

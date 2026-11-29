@@ -713,8 +713,8 @@ fn names_a_c_extension(path: &std::path::Path) -> bool {
         path.display(),
         crate::vm::native_functions::PLATFORM_EXTENSION
     );
-    path.extension().is_none()
-        && !path.with_extension("rb").is_file()
+    !crate::vm::native_functions::has_a_feature_ending(path)
+        && !std::path::Path::new(&format!("{}.rb", path.display())).is_file()
         && std::path::Path::new(&built).is_file()
 }
 

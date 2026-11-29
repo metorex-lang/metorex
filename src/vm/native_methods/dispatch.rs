@@ -31,6 +31,26 @@ impl VirtualMachine {
     /// Returns `Ok(Some(result))` if a native method was found and executed successfully,
     /// `Ok(None)` if no native method exists (allowing fallback to user-defined methods),
     /// or `Err` if the method call failed.
+    /// `==` or `===` on the String or Array an instance of a subclass of
+    /// one is backed by, or None for any other method.
+    fn compare_backing(
+        &mut self,
+        backing: &Object,
+        method_name: &str,
+        arguments: &[Object],
+        position: Position,
+    ) -> Result<Option<Object>, MetorexError> {
+        let [other] = arguments else {
+            return Ok(None);
+        };
+        if !matches!(method_name, "==" | "===") {
+            return Ok(None);
+        }
+        let op = crate::ast::BinaryOp::Equal;
+        self.evaluate_binary_operation(&op, backing.clone(), other.clone(), position)
+            .map(Some)
+    }
+
     pub(crate) fn call_native_method(
         &mut self,
         class: &Class,
@@ -339,6 +359,11 @@ impl VirtualMachine {
             if matches!(method_name, "clone" | "dup") {
                 return self.call_object_method(receiver, method_name, arguments, position);
             }
+            // String's `==` compares the characters, which is what `super`
+            // from a subclass's own `==` reaches.
+            if let Some(answered) = self.compare_backing(&text, method_name, arguments, position)? {
+                return Ok(Some(answered));
+            }
             // A method that changes the string reaches the characters the
             // instance is backed by, and answers the instance itself.
             if let Some(result) =
@@ -370,6 +395,13 @@ impl VirtualMachine {
         // An instance of an Array subclass answers Array's methods, backed
         // by the elements it holds.
         if let Some(elements) = array_subclass_value(receiver) {
+            // Array's `==` compares the elements, which is what `super` from
+            // a subclass's own `==` reaches.
+            if let Some(answered) =
+                self.compare_backing(&elements, method_name, arguments, position)?
+            {
+                return Ok(Some(answered));
+            }
             // Array implements neither `to_a` nor `to_ary` natively, because
             // an Array already is one. From a subclass they answer a plain
             // Array and the instance itself.

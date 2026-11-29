@@ -2829,3 +2829,18 @@ fn bundle_init_writes_a_gemfile_from_the_template_bundler_carries() {
          # gem \"rails\"\n"
     );
 }
+
+#[test]
+fn test_stdlib_zlib_memory_levels_execution() {
+    let output = run_example("stdlib/zlib_memory_levels.rb");
+    assert_eq!(
+        output,
+        "1: 35432 300914852 true\n6: 31843 556804222 true\n8: 32137 1447216191 true\n9: 32205 1112182218 true\n"
+    );
+}
+
+#[test]
+fn test_stdlib_random_formatter_on_random_and_securerandom_execution() {
+    let output = run_example("stdlib/random_formatter_on_random_and_securerandom.rb");
+    assert_eq!(output, "30\ntrue\n5\n6\ntrue\ntrue\ntrue\n4\n36\n");
+}

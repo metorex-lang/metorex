@@ -27,9 +27,13 @@ const EVENTS: [(u32, &str); 15] = [
     (0x4000, "rescue"),
 ];
 
+/// The event fired for each instance allocated, which only C can trace.
+const NEWOBJ_EVENT: u32 = 0x0010_0000;
+
 /// Makes a TracePoint for the events `flags` names whose hook calls
 /// `function` with the TracePoint and `data`. MRI ignores the target
-/// thread, and so does this.
+/// thread, and so does this. The allocation event is fired for each
+/// instance of a class allocated, at the start of the statement after it.
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_tracepoint_new(
     _target_thread: Value,
@@ -37,12 +41,16 @@ pub extern "C-unwind" fn rb_tracepoint_new(
     function: *const (),
     data: usize,
 ) -> Value {
-    to_value(&tracepoint_calling(
+    let trace = to_value(&tracepoint_calling(
         flags,
         function,
         TRACEPOINT_HOOK_ARITY,
         data,
-    ))
+    ));
+    if flags & NEWOBJ_EVENT != 0 {
+        super::profiling::add_allocation_hook(trace, function, data);
+    }
+    trace
 }
 
 /// A TracePoint for the events `flags` names whose hook is the C function
@@ -80,18 +88,23 @@ fn tracepoint_calling(flags: u32, function: *const (), arity: i32, data: usize) 
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_tracepoint_enable(trace: Value) -> Value {
+    super::profiling::set_allocation_hook(trace, true);
     call(to_object(trace), "enable", Vec::new());
     QNIL
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_tracepoint_disable(trace: Value) -> Value {
+    super::profiling::set_allocation_hook(trace, false);
     call(to_object(trace), "disable", Vec::new());
     QNIL
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_tracepoint_enabled_p(trace: Value) -> Value {
+    if super::profiling::allocation_hook_enabled(trace) == Some(true) {
+        return to_value(&Object::Bool(true));
+    }
     to_value(&call(to_object(trace), "enabled?", Vec::new()))
 }
 
@@ -118,6 +131,9 @@ pub extern "C-unwind" fn rb_tracearg_from_tracepoint(trace: Value) -> *mut Trace
 /// The `RUBY_EVENT_*` bit of the event being traced.
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_tracearg_event_flag(trace_arg: *mut TraceArgument) -> u32 {
+    if super::profiling::FIRING_ALLOCATION.load(std::sync::atomic::Ordering::SeqCst) {
+        return NEWOBJ_EVENT;
+    }
     let event = call(traced(trace_arg), "event", Vec::new());
     EVENTS
         .iter()

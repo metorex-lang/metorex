@@ -1,7 +1,5 @@
 # The readable shapes a run of random bytes is handed back in.
 
-require 'securerandom'
-
 class Random
   module Formatter
     ALPHANUMERIC = [*"A".."Z", *"a".."z", *"0".."9"]
@@ -46,4 +44,11 @@ class Random
       limit.nil? || limit == 0 ? rand : rand(limit)
     end
   end
+end
+
+# Random draws through its own generator, so the class and each instance
+# hand back the same shapes, as MRI's Random has them.
+class Random
+  include Formatter
+  extend Formatter
 end

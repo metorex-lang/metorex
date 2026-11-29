@@ -203,7 +203,9 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<bool, MetorexError> {
         let receiver = Object::Module(Rc::clone(module_rc));
-        if let Some(method) = module_rc.find_method(&format!("__class__{}", hook)) {
+        // Only the module's own `def self.hook` answers. One a module it
+        // includes wrote is that module's, which heard its own inclusion.
+        if let Some(method) = module_rc.find_own_method(&format!("__class__{}", hook)) {
             self.invoke_method(
                 Rc::clone(module_rc),
                 method,
