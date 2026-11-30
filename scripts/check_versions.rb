@@ -1,0 +1,228 @@
+# Prints what Metorex carries that upstream has moved past, and exits 1 when
+# anything is behind:
+#
+# - the newest Ruby release on cache.ruby-lang.org, against the version
+#   `metorex -v` reports, which the bundled and default gems the vendor
+#   scripts take follow
+# - the newest commit of ruby/spec, ruby/mspec, and ruby-bench, against
+#   their submodules' commits
+# - for each gem whose repository is a submodule under gems/, against the
+#   release tag the submodule is at, the version the newest Ruby release
+#   ships for a bundled or default gem, and the newest release on
+#   rubygems.org for the rest
+# - the newest release on rubygems.org of diff-lcs, which Rex carries at the
+#   version scripts/rspec_suite/Gemfile.lock pins
+#
+#   ruby scripts/check_versions.rb
+
+require "json"
+require "net/http"
+require "rubygems"
+require "uri"
+
+module VersionCheck
+  RUBY_RELEASES = "https://cache.ruby-lang.org/pub/ruby/index.txt"
+
+  # Submodules followed by commit, with the GitHub repository each comes from.
+  FOLLOWED_BY_COMMIT = {
+    "ruby/spec" => "ruby/spec",
+    "ruby/mspec" => "ruby/mspec",
+    "benchmarks/ruby-bench" => "ruby/ruby-bench"
+  }.freeze
+
+  # Submodules whose repository releases more than one gem, or whose gem is
+  # named differently, with the file under the submodule each gem's version
+  # is read from. A submodule missing here releases the gem it is named for,
+  # at the tag its commit carries.
+  VERSION_FILES = {
+    "rspec" => {
+      "rspec-core" => "rspec-core/lib/rspec/core/version.rb",
+      "rspec-expectations" => "rspec-expectations/lib/rspec/expectations/version.rb",
+      "rspec-mocks" => "rspec-mocks/lib/rspec/mocks/version.rb",
+      "rspec-support" => "rspec-support/lib/rspec/support/version.rb"
+    },
+    "aws-sdk-ruby" => %w[aws-sdk-core aws-sigv4 aws-partitions aws-eventstream aws-sdk-s3 aws-sdk-kms]
+      .to_h { |gem| [gem, "gems/#{gem}/VERSION"] },
+    "json" => { "json" => "lib/json/version.rb" }
+  }.freeze
+
+  # The default gems under gems/, with the file in Ruby's source tree that
+  # names the version a release ships. A bundled gem's version is in
+  # gems/bundled_gems there.
+  DEFAULT_GEMS = { "json" => "ext/json/lib/json/version.rb" }.freeze
+
+  # Gems carried at the version a lockfile pins rather than from a submodule.
+  LOCKED = { "diff-lcs" => "scripts/rspec_suite/Gemfile.lock" }.freeze
+
+  # A release number in a tag such as `v1.2.3`, `rspec-core-v3.13.6`, or
+  # `releases/v1.13.0`.
+  RELEASE_NUMBER = /(\d+(?:\.\d+)+)/
+
+  module_function
+
+  # The lines naming each thing behind, from the checkout at `root`, with
+  # `fetch` answering the body of a URL.
+  def behind(root, fetch)
+    newest_ruby = newest_ruby(fetch)
+    ruby_behind(root, newest_ruby) + commits_behind(root, fetch) +
+      gems_behind(root, fetch, shipped_with(newest_ruby, fetch)) + locked_behind(root, fetch)
+  end
+
+  def newest_ruby(fetch)
+    released = fetch.call(RUBY_RELEASES).scan(/ruby-(\d+\.\d+\.\d+)\.tar\.gz/).flatten
+    released.max_by { |version| Gem::Version.new(version) }
+  end
+
+  def ruby_behind(root, newest)
+    carried = File.read(File.join(root, "src/lib.rs"))[/DEFAULT_RUBY_VERSION: &str = "([^"]+)"/, 1]
+    return [] if Gem::Version.new(carried) >= Gem::Version.new(newest)
+
+    ["Ruby #{carried} carried, #{newest} released"]
+  end
+
+  # The bundled and default gems the Ruby release `version` ships, with the
+  # version of each.
+  def shipped_with(version, fetch)
+    source = "https://raw.githubusercontent.com/ruby/ruby/v#{version}"
+    bundled = fetch.call("#{source}/gems/bundled_gems").lines.filter_map do |line|
+      name, shipped = line.split
+      [name, shipped] if name && !name.start_with?("#")
+    end
+    defaults = DEFAULT_GEMS.map do |name, file|
+      [name, fetch.call("#{source}/#{file}")[RELEASE_NUMBER, 1]]
+    end
+    (bundled + defaults).to_h
+  end
+
+  def commits_behind(root, fetch)
+    FOLLOWED_BY_COMMIT.filter_map do |path, repository|
+      carried = submodule_commit(root, path)
+      newest = JSON.parse(fetch.call("https://api.github.com/repos/#{repository}/commits/HEAD")).fetch("sha")
+      next if carried == newest
+
+      "#{path} at #{carried[0, 12]}, #{repository} at #{newest[0, 12]}"
+    end
+  end
+
+  def gems_behind(root, fetch, shipped)
+    submodules(root).grep(%r{\Agems/}).flat_map do |path|
+      name = path.delete_prefix("gems/")
+      carried_versions(root, path, name).filter_map do |gem, carried|
+        if (with_ruby = shipped[gem])
+          next if Gem::Version.new(carried) >= Gem::Version.new(with_ruby)
+
+          "#{gem} #{carried} carried, #{with_ruby} shipped with the newest Ruby"
+        else
+          released_behind(gem, carried, fetch)
+        end
+      end
+    end
+  end
+
+  def locked_behind(root, fetch)
+    LOCKED.filter_map do |gem, lockfile|
+      carried = File.read(File.join(root, lockfile))[/^    #{Regexp.escape(gem)} \(([^)]+)\)$/, 1]
+      released_behind(gem, carried, fetch)
+    end
+  end
+
+  def released_behind(gem, carried, fetch)
+    newest = JSON.parse(fetch.call("https://rubygems.org/api/v1/gems/#{gem}.json")).fetch("version")
+    return if Gem::Version.new(carried) >= Gem::Version.new(newest)
+
+    "#{gem} #{carried} carried, #{newest} released"
+  end
+
+  # Each gem the submodule at `path` releases, with the version it is at.
+  def carried_versions(root, path, name)
+    if (files = VERSION_FILES[name])
+      files.to_h do |gem, file|
+        [gem, File.read(File.join(root, path, file))[RELEASE_NUMBER, 1]]
+      end
+    else
+      { name => tagged_version(root, path) }
+    end
+  end
+
+  # The highest release among the tags on the submodule's commit, leaving out
+  # prereleases such as `v1.1.3.rc1` beside `v1.1.3`.
+  def tagged_version(root, path)
+    commit = submodule_commit(root, path)
+    versions = tags(root, path).filter_map do |tag, tagged|
+      tag[RELEASE_NUMBER, 1] if tagged == commit
+    end
+    released = versions.map { |version| Gem::Version.new(version) }.reject(&:prerelease?)
+    raise "#{path}: no release tag on #{commit}" if released.empty?
+
+    released.max.to_s
+  end
+
+  # The submodule paths .gitmodules lists.
+  def submodules(root)
+    File.read(File.join(root, ".gitmodules")).scan(/^\s*path = (.+)$/).flatten
+  end
+
+  # The directory git keeps the submodule at `path` in.
+  def git_dir(root, path)
+    dot_git = File.join(root, path, ".git")
+    if File.file?(dot_git)
+      File.expand_path(File.read(dot_git)[/gitdir: (.+)/, 1], File.join(root, path))
+    else
+      File.join(root, ".git/modules", path)
+    end
+  end
+
+  # The commit the submodule's HEAD names, following a branch it is on to the
+  # commit the branch names.
+  def submodule_commit(root, path)
+    dir = git_dir(root, path)
+    head = File.read(File.join(dir, "HEAD")).strip
+    branch = head[/\Aref: (.+)\z/, 1]
+    return head unless branch
+
+    loose = File.join(dir, branch)
+    return File.read(loose).strip if File.exist?(loose)
+
+    File.foreach(File.join(dir, "packed-refs")).find { |line| line.strip.end_with?(" #{branch}") }.split.first
+  end
+
+  # Each tag of the submodule, with the commit it names, read from the packed
+  # refs, where a `^` line names the commit of the annotated tag above it,
+  # and from the loose refs under refs/tags.
+  def tags(root, path)
+    dir = git_dir(root, path)
+    found = []
+    packed = File.join(dir, "packed-refs")
+    if File.exist?(packed)
+      File.foreach(packed, chomp: true) do |line|
+        if line.start_with?("^")
+          found << [found.last[0], line.delete_prefix("^")] if found.any?
+        elsif (tag = line[%r{\A\h+ refs/tags/(.+)\z}, 1])
+          found << [tag, line.split.first]
+        end
+      end
+    end
+    loose = File.join(dir, "refs/tags")
+    Dir.glob("**/*", base: loose).each do |tag|
+      file = File.join(loose, tag)
+      found << [tag, File.read(file).strip] if File.file?(file)
+    end
+    found
+  end
+
+  def fetch_from_network(url)
+    uri = URI(url)
+    request = Net::HTTP::Get.new(uri)
+    request["User-Agent"] = "metorex-check-versions"
+    response = Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |http| http.request(request) }
+    raise "#{url}: #{response.code}" unless response.is_a?(Net::HTTPSuccess)
+
+    response.body
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  lines = VersionCheck.behind(File.expand_path("..", __dir__), VersionCheck.method(:fetch_from_network))
+  puts lines
+  exit(lines.empty? ? 0 : 1)
+end

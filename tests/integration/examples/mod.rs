@@ -33,6 +33,7 @@ mod paths;
 mod programs;
 mod regexp;
 mod scanning;
+mod scripts;
 mod sets;
 mod signals;
 mod stdlib;

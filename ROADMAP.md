@@ -140,17 +140,19 @@ Metorex's peak memory is above 1.5× CRuby's on 46 of the 50 rows of the README'
 
 ## Staying current
 
-Metorex follows the newest Ruby release, ruby/spec and mspec as upstream has them, and the newest release of every gem it carries or runs the suite of. On 2026-11-29, Ruby 4.0.10 was the newest release and Metorex carried it, while RSpec's parts were behind (rspec-core 3.13.6 against 3.13.7, rspec-expectations 3.13.5 against 3.13.6, rspec-mocks 3.13.6 against 3.13.9, rspec-support 3.13.6 against 3.13.8) and diff-lcs was 1.6.2 against 2.0.0.
+Metorex follows the newest Ruby release, ruby/spec and mspec as upstream has them, and the newest release of every gem it carries or runs the suite of. On 2026-11-29, Ruby 4.0.10 was the newest release and Metorex carried it, as it carried the bundled and default gems 4.0.10 ships, and ruby/spec and mspec were at upstream's newest commits. `scripts/check_versions.rb` listed 30 things behind: ruby-bench, RSpec's four parts, diff-lcs 1.6.2 against 2.0.0, and 24 of the gems under `gems/`.
 
-- [ ] `scripts/check_versions.rb` prints what is behind: the newest Ruby release from `cache.ruby-lang.org` against the version `metorex -v` reports, the newest commit of ruby/spec and ruby/mspec against the submodules' commits, and for each submodule under `gems/` and each library the vendor scripts write, the newest release on rubygems.org against the version carried. The bundled and default gems are compared with the version the newest Ruby release ships, as the vendor scripts take them. It exits 1 when anything is behind
+- [x] `scripts/check_versions.rb` prints what is behind: the newest Ruby release from `cache.ruby-lang.org` against the version `metorex -v` reports, the newest commit of ruby/spec, ruby/mspec, and ruby-bench against the submodules' commits, and for each submodule under `gems/` and diff-lcs, which `scripts/rspec_suite/Gemfile.lock` pins, the newest release on rubygems.org against the version carried. The bundled and default gems are compared with the version the newest Ruby release ships, as the vendor scripts take them. It exits 1 when anything is behind
   - Acceptance: run today, it lists the five RSpec and diff-lcs versions above, and a `tests/_examples` file runs it against a recorded rubygems.org answer
 - [ ] Jenkins runs `scripts/check_versions.rb` once a day on `main` and marks the build unstable when it exits 1
   - Acceptance: a Jenkins run shows the stage with the list it printed
 - [ ] RSpec's parts and diff-lcs at their newest releases: the `gems/rspec` submodule at the newest tags, `scripts/vendor_rspec.rb` rerun, and `scripts/rspec_suite_results.tsv` rerecorded under MRI 4.0.10
   - Acceptance: `scripts/run_rspec_suite.sh` shows every file's counts matching MRI's
+- [ ] ruby-bench at upstream's newest commit, with the benchmarks that changed rerun in the README's table
+  - Acceptance: `scripts/check_versions.rb` lists no ruby-bench line
 - [ ] Every submodule under `gems/` at its newest release tag, with `scripts/gem_suite_results.tsv` rerecorded under MRI for each gem that moved
   - Acceptance: `scripts/check_versions.rb` lists no gem under `gems/`
-- [ ] ruby/spec and ruby/mspec at upstream's newest commits
+- [x] ruby/spec and ruby/mspec at upstream's newest commits
   - Acceptance: `scripts/check_versions.rb` lists neither, and `scripts/run_ruby_spec.sh` passes
 - [ ] Each later Ruby release is taken as 4.0.10 was: the vendor scripts rerun on its source tree, the version constants and generated tables updated, its changed spec files passing, and CI, the container, `.ruby-version`, and the results files moved to it
   - Acceptance: `scripts/check_versions.rb` exits 0

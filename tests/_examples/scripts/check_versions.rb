@@ -1,0 +1,48 @@
+require "json"
+require "tmpdir"
+require "fileutils"
+require_relative "../../../scripts/check_versions"
+
+# A checkout holding Ruby 4.0.10, ruby/spec and ruby/mspec at upstream's
+# commits, ruby-bench on a branch behind upstream, a bundled gem at the
+# version Ruby ships, rspec's four gems read from their version files, rack
+# behind its newest release at an annotated tag, and diff-lcs pinned by a
+# lockfile.
+Dir.mktmpdir do |root|
+  write = lambda do |path, text|
+    FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+    File.write(File.join(root, path), text)
+  end
+  write.call("src/lib.rs", "pub const DEFAULT_RUBY_VERSION: &str = \"4.0.10\";\n")
+  write.call(".gitmodules", %w[ruby/spec ruby/mspec benchmarks/ruby-bench gems/minitest gems/rspec gems/rack]
+    .map { |path| "[submodule \"#{path}\"]\n\tpath = #{path}\n" }.join)
+  write.call(".git/modules/ruby/spec/HEAD", "#{"a" * 40}\n")
+  write.call(".git/modules/ruby/mspec/HEAD", "#{"b" * 40}\n")
+  write.call(".git/modules/benchmarks/ruby-bench/HEAD", "ref: refs/heads/main\n")
+  write.call(".git/modules/benchmarks/ruby-bench/packed-refs", "#{"c" * 40} refs/heads/main\n")
+  write.call(".git/modules/gems/minitest/HEAD", "#{"d" * 40}\n")
+  write.call(".git/modules/gems/minitest/refs/tags/v6.0.0", "#{"d" * 40}\n")
+  write.call(".git/modules/gems/rack/HEAD", "#{"e" * 40}\n")
+  write.call(".git/modules/gems/rack/packed-refs",
+    "#{"f" * 40} refs/tags/v3.2.8\n^#{"e" * 40}\n#{"f" * 40} refs/tags/v3.2.8.rc1\n^#{"e" * 40}\n")
+  { "core" => "3.13.6", "expectations" => "3.13.5", "mocks" => "3.13.6", "support" => "3.13.6" }.each do |part, version|
+    write.call("gems/rspec/rspec-#{part}/lib/rspec/#{part}/version.rb", "STRING = '#{version}'\n")
+  end
+  write.call("scripts/rspec_suite/Gemfile.lock", "GEM\n  specs:\n    diff-lcs (1.6.2)\n")
+
+  recorded = {
+    "https://cache.ruby-lang.org/pub/ruby/index.txt" =>
+      "name\turl\nruby-4.0.9.tar.gz\tx\nruby-4.0.10.tar.gz\tx\nruby-4.0.10-preview1.tar.gz\tx\n",
+    "https://raw.githubusercontent.com/ruby/ruby/v4.0.10/gems/bundled_gems" => "# gem version\nminitest 6.0.0 https://x\n",
+    "https://raw.githubusercontent.com/ruby/ruby/v4.0.10/ext/json/lib/json/version.rb" => "VERSION = '2.18.3'\n",
+    "https://api.github.com/repos/ruby/spec/commits/HEAD" => JSON.generate(sha: "a" * 40),
+    "https://api.github.com/repos/ruby/mspec/commits/HEAD" => JSON.generate(sha: "b" * 40),
+    "https://api.github.com/repos/ruby/ruby-bench/commits/HEAD" => JSON.generate(sha: "9" * 40)
+  }
+  { "rspec-core" => "3.13.7", "rspec-expectations" => "3.13.5", "rspec-mocks" => "3.13.9",
+    "rspec-support" => "3.13.6", "rack" => "3.2.9", "diff-lcs" => "2.0.0" }.each do |gem, version|
+    recorded["https://rubygems.org/api/v1/gems/#{gem}.json"] = JSON.generate(name: gem, version: version)
+  end
+
+  puts VersionCheck.behind(root, recorded.method(:fetch))
+end

@@ -16,6 +16,7 @@ mod integration {
         mod linear_algebra;
         mod object_space;
         mod scanning;
+        mod scripts;
         mod sets;
         mod structs;
         mod tabular_data;
