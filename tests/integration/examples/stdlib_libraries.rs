@@ -3098,3 +3098,9 @@ fn a_forked_child_waits_for_a_thread_of_its_own() {
     let output = run_example("processes/forked_child_waits.rb");
     assert_eq!(output, "child got woke\n0\n");
 }
+
+#[test]
+fn the_rspec_libraries_load_without_warnings_under_verbose() {
+    let output = run_example("stdlib_libraries/rspec_loads_quietly_under_warnings.rb");
+    assert_eq!(output, "\"loaded\\n\"\n2\n");
+}

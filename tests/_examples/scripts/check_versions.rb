@@ -7,7 +7,7 @@ require_relative "../../../scripts/check_versions"
 # commits, ruby-bench on a branch behind upstream, a bundled gem at the
 # version Ruby ships, rspec's four gems read from their version files, rack
 # behind its newest release at an annotated tag, and diff-lcs pinned by a
-# lockfile.
+# lockfile, below 2.0 as rspec-expectations' gemspec requires.
 Dir.mktmpdir do |root|
   write = lambda do |path, text|
     FileUtils.mkdir_p(File.dirname(File.join(root, path)))
@@ -29,6 +29,8 @@ Dir.mktmpdir do |root|
     write.call("gems/rspec/rspec-#{part}/lib/rspec/#{part}/version.rb", "STRING = '#{version}'\n")
   end
   write.call("scripts/rspec_suite/Gemfile.lock", "GEM\n  specs:\n    diff-lcs (1.6.2)\n")
+  write.call("gems/rspec/rspec-expectations/rspec-expectations.gemspec",
+    "  s.add_runtime_dependency \"diff-lcs\", \">= 1.2.0\", \"< 2.0\"\n")
 
   recorded = {
     "https://cache.ruby-lang.org/pub/ruby/index.txt" =>
@@ -40,9 +42,12 @@ Dir.mktmpdir do |root|
     "https://api.github.com/repos/ruby/ruby-bench/commits/HEAD" => JSON.generate(sha: "9" * 40)
   }
   { "rspec-core" => "3.13.7", "rspec-expectations" => "3.13.5", "rspec-mocks" => "3.13.9",
-    "rspec-support" => "3.13.6", "rack" => "3.2.9", "diff-lcs" => "2.0.0" }.each do |gem, version|
+    "rspec-support" => "3.13.6", "rack" => "3.2.9" }.each do |gem, version|
     recorded["https://rubygems.org/api/v1/gems/#{gem}.json"] = JSON.generate(name: gem, version: version)
   end
+  recorded["https://rubygems.org/api/v1/versions/diff-lcs.json"] = JSON.generate(
+    [{ number: "2.0.0" }, { number: "1.6.4.beta1" }, { number: "1.6.3" }, { number: "1.6.2" }]
+  )
 
   puts VersionCheck.behind(root, recorded.method(:fetch))
 end

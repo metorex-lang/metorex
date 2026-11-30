@@ -624,7 +624,17 @@ It takes the options `metorex spec --help` lists, which are RSpec's, and these o
 
 ### Compatibility
 
-`scripts/run_rspec_suite.sh` runs the RSpec libraries' own suites from the `gems/rspec` submodule, at the RSpec 3.13.6 release Rex follows, a spec file to a process. It runs them under Rex, and with `ENGINE=mri` under MRI's own `rspec`, with the gems RSpec's Gemfile names, which `scripts/install_rspec_suite_gems.sh` installs. `RECORD=1` stores each file's counts in `scripts/rspec_suite_results.tsv`, `ruby scripts/suite_results.rb differences` lists the files whose Metorex counts differ from MRI's, `CHECK=1` makes a Metorex run fail when there are any, which CI runs, and `ruby scripts/suite_results.rb table` prints this table:
+`scripts/run_rspec_suite.sh` runs the RSpec libraries' own suites from the `gems/rspec` submodule, at the rspec-core 3.13.7 release Rex follows, which holds rspec-expectations 3.13.6, rspec-mocks 3.13.9, and rspec-support 3.13.8, a spec file to a process. It runs them under Rex, and with `ENGINE=mri` under MRI's own `rspec`, with the gems RSpec's Gemfile names, which `scripts/install_rspec_suite_gems.sh` installs. `RECORD=1` stores each file's counts in `scripts/rspec_suite_results.tsv`, `ruby scripts/suite_results.rb differences` lists the files whose Metorex counts differ from MRI's, `CHECK=1` makes a Metorex run fail when there are any, which CI runs, and `ruby scripts/suite_results.rb table` prints this table:
+
+| Suite | Passing under MRI | Passing under Metorex | Examples | Pending |
+| :-- | --: | --: | --: | --: |
+| rspec-core | 2240 | 2240 | 2259 | 19 |
+| rspec-expectations | 2439 | 2439 | 2456 | 17 |
+| rspec-mocks | 1850 | 1850 | 1861 | 11 |
+
+Every file's counts match MRI's.
+
+`scripts/run_gem_suites.sh` runs the test suites of the gems under `gems/` the same way, storing each file's counts in `scripts/gem_suite_results.tsv`. `SUITE_RESULTS=scripts/gem_suite_results.tsv ruby scripts/suite_results.rb table` prints each gem's totals, these among them for the bundled gems:
 
 | Suite | Passing under MRI | Passing under Metorex | Examples | Pending |
 | :-- | --: | --: | --: | --: |

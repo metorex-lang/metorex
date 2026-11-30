@@ -133,7 +133,8 @@ versions = {
   "activesupport" => File.read(File.join(rails, "RAILS_VERSION")).strip
 }
 
-File.write(File.join(stdlib, "rspec_libraries.rs"), <<~RUST)
+libraries_table = File.join(stdlib, "rspec_libraries.rs")
+File.write(libraries_table, <<~RUST)
   // Written by scripts/vendor_rspec.rb from #{versions.map { |name, version| "#{name} #{version}" }.join(", ")}.
 
   /// RSpec's own libraries Rex runs, diff-lcs, shoulda-matchers, and the
@@ -143,5 +144,7 @@ File.write(File.join(stdlib, "rspec_libraries.rs"), <<~RUST)
   #{entries.join.chomp}
   ];
 RUST
+# Laid out as `cargo fmt` lays it out, so a rerun changes only what moved.
+system("rustfmt", "--edition", "2024", libraries_table) || abort("rustfmt failed on #{libraries_table}")
 
 puts "#{versions.map { |name, version| "#{name} #{version}" }.join(", ")}: #{entries.size} Ruby files"

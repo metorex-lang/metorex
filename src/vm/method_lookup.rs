@@ -1657,7 +1657,14 @@ impl VirtualMachine {
                 && std::ptr::eq(held.as_ptr(), Rc::as_ptr(class_rc))
                 && let Some(found) = names.get(method_name)
             {
-                return found.clone();
+                match found {
+                    None => return None,
+                    Some((owner, method)) => {
+                        if let Some(owner) = owner.upgrade() {
+                            return Some((owner, Rc::clone(method)));
+                        }
+                    }
+                }
             }
         }
         let found = self.find_class_receiver_method(class_rc, method_name);
@@ -1674,7 +1681,12 @@ impl VirtualMachine {
         if !std::ptr::eq(entry.0.as_ptr(), Rc::as_ptr(class_rc)) {
             *entry = (Rc::downgrade(class_rc), Default::default());
         }
-        entry.1.insert(method_name.to_string(), found.clone());
+        entry.1.insert(
+            method_name.to_string(),
+            found
+                .as_ref()
+                .map(|(owner, method)| (Rc::downgrade(owner), Rc::clone(method))),
+        );
         kept.entries += 1;
         found
     }
@@ -2233,5 +2245,7 @@ pub(crate) struct ClassReceiverLookups {
     classes: crate::fast_hash::AddressMap<usize, (std::rc::Weak<Class>, LookupsByName)>,
 }
 
-/// What `lookup_method` found for one class receiver, by method name.
-type LookupsByName = crate::fast_hash::NameMap<String, Option<(Rc<Class>, Rc<Method>)>>;
+/// What `lookup_method` found for one class receiver, by method name. The
+/// owner is held weakly, since it can be the receiver itself, which the
+/// entry would otherwise keep alive.
+type LookupsByName = crate::fast_hash::NameMap<String, Option<(std::rc::Weak<Class>, Rc<Method>)>>;

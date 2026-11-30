@@ -151,8 +151,15 @@ impl VirtualMachine {
         // whichever method handed the block on.
         self.enter_block_nesting(block.captured_nesting.clone());
         let carries_refinements = self.enter_block_refinements(block);
-        // The method running this block did not write it.
+        // The method running this block did not write it, and neither did
+        // the method around a block the call sits in.
         self.borrowed_frames.push(self.current_method_frame);
+        let caller_home = self
+            .lexical_home_frame
+            .filter(|home| *home != self.current_method_frame);
+        if let Some(home) = caller_home {
+            self.borrowed_frames.push(home);
+        }
         let frame = self.block_frame_at(block, position);
         let result = self.in_block_source_file(block, |vm| {
             vm.apply_class_body_in_frame(
@@ -163,6 +170,9 @@ impl VirtualMachine {
                 Some(block.home_frame),
             )
         });
+        if caller_home.is_some() {
+            self.borrowed_frames.pop();
+        }
         self.borrowed_frames.pop();
         self.leave_block_refinements(carries_refinements);
         self.leave_block_nesting();
@@ -263,8 +273,15 @@ impl VirtualMachine {
         self.constant_homes.push((self.def_scope_stack.len(), home));
         let saved_nesting = self.user_def_nesting;
         self.user_def_nesting = 0;
-        // The method running this block did not write it.
+        // The method running this block did not write it, and neither did
+        // the method around a block the call sits in.
         self.borrowed_frames.push(self.current_method_frame);
+        let caller_home = self
+            .lexical_home_frame
+            .filter(|home| *home != self.current_method_frame);
+        if let Some(home) = caller_home {
+            self.borrowed_frames.push(home);
+        }
         let frame = self.block_frame_at(block, position);
         let result = self.in_block_source_file(block, |vm| {
             vm.apply_class_body_in_frame(
@@ -275,6 +292,9 @@ impl VirtualMachine {
                 Some(block.home_frame),
             )
         });
+        if caller_home.is_some() {
+            self.borrowed_frames.pop();
+        }
         self.borrowed_frames.pop();
         self.user_def_nesting = saved_nesting;
         self.constant_homes.pop();

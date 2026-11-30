@@ -1,4 +1,4 @@
-// Written by scripts/vendor_rspec.rb from rspec-support 3.13.6, rspec-expectations 3.13.5, rspec-mocks 3.13.6, diff-lcs 1.6.2, shoulda-matchers 8.0.1, activesupport 8.1.4.1.
+// Written by scripts/vendor_rspec.rb from rspec-support 3.13.8, rspec-expectations 3.13.6, rspec-mocks 3.13.9, diff-lcs 1.6.2, shoulda-matchers 8.0.1, activesupport 8.1.4.1.
 
 /// RSpec's own libraries Rex runs, diff-lcs, shoulda-matchers, and the
 /// files of ActiveSupport shoulda-matchers loads, by the feature name each

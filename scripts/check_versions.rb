@@ -10,10 +10,12 @@
 #   release tag the submodule is at, the version the newest Ruby release
 #   ships for a bundled or default gem, and the newest release on
 #   rubygems.org for the rest
-# - the newest release on rubygems.org of diff-lcs, which Rex carries at the
-#   version scripts/rspec_suite/Gemfile.lock pins
+# - the newest release on rubygems.org of diff-lcs that rspec-expectations'
+#   gemspec allows, against the version scripts/rspec_suite/Gemfile.lock pins
 #
 #   ruby scripts/check_versions.rb
+#
+# scripts/update_submodules.rb moves what this lists.
 
 require "json"
 require "net/http"
@@ -51,8 +53,28 @@ module VersionCheck
   # gems/bundled_gems there.
   DEFAULT_GEMS = { "json" => "ext/json/lib/json/version.rb" }.freeze
 
-  # Gems carried at the version a lockfile pins rather than from a submodule.
-  LOCKED = { "diff-lcs" => "scripts/rspec_suite/Gemfile.lock" }.freeze
+  # Gems carried at the version a lockfile pins rather than from a submodule,
+  # with the gemspec whose requirement on the gem limits the versions taken.
+  LOCKED = {
+    "diff-lcs" => {
+      lockfile: "scripts/rspec_suite/Gemfile.lock",
+      required_by: "gems/rspec/rspec-expectations/rspec-expectations.gemspec"
+    }
+  }.freeze
+
+  # What is behind: the submodule at `path`, or for Ruby and a locked gem
+  # none, with the gem or repository `name`, the version or commit carried,
+  # and the one to move to. `source` says where the target came from.
+  Behind = Struct.new(:path, :name, :carried, :target, :source) do
+    def to_s
+      case source
+      when :ruby then "Ruby #{carried} carried, #{target} released"
+      when :commit then "#{path} at #{carried[0, 12]}, #{name} at #{target[0, 12]}"
+      when :shipped then "#{name} #{carried} carried, #{target} shipped with the newest Ruby"
+      else "#{name} #{carried} carried, #{target} released"
+      end
+    end
+  end
 
   # A release number in a tag such as `v1.2.3`, `rspec-core-v3.13.6`, or
   # `releases/v1.13.0`.
@@ -60,8 +82,8 @@ module VersionCheck
 
   module_function
 
-  # The lines naming each thing behind, from the checkout at `root`, with
-  # `fetch` answering the body of a URL.
+  # Each thing behind in the checkout at `root`, with `fetch` answering the
+  # body of a URL.
   def behind(root, fetch)
     newest_ruby = newest_ruby(fetch)
     ruby_behind(root, newest_ruby) + commits_behind(root, fetch) +
@@ -77,7 +99,7 @@ module VersionCheck
     carried = File.read(File.join(root, "src/lib.rs"))[/DEFAULT_RUBY_VERSION: &str = "([^"]+)"/, 1]
     return [] if Gem::Version.new(carried) >= Gem::Version.new(newest)
 
-    ["Ruby #{carried} carried, #{newest} released"]
+    [Behind.new(nil, "ruby", carried, newest, :ruby)]
   end
 
   # The bundled and default gems the Ruby release `version` ships, with the
@@ -100,7 +122,7 @@ module VersionCheck
       newest = JSON.parse(fetch.call("https://api.github.com/repos/#{repository}/commits/HEAD")).fetch("sha")
       next if carried == newest
 
-      "#{path} at #{carried[0, 12]}, #{repository} at #{newest[0, 12]}"
+      Behind.new(path, repository, carried, newest, :commit)
     end
   end
 
@@ -111,26 +133,38 @@ module VersionCheck
         if (with_ruby = shipped[gem])
           next if Gem::Version.new(carried) >= Gem::Version.new(with_ruby)
 
-          "#{gem} #{carried} carried, #{with_ruby} shipped with the newest Ruby"
+          Behind.new(path, gem, carried, with_ruby, :shipped)
         else
-          released_behind(gem, carried, fetch)
+          released_behind(path, gem, carried, fetch)
         end
       end
     end
   end
 
   def locked_behind(root, fetch)
-    LOCKED.filter_map do |gem, lockfile|
-      carried = File.read(File.join(root, lockfile))[/^    #{Regexp.escape(gem)} \(([^)]+)\)$/, 1]
-      released_behind(gem, carried, fetch)
+    LOCKED.filter_map do |gem, locked|
+      carried = File.read(File.join(root, locked[:lockfile]))[/^    #{Regexp.escape(gem)} \(([^)]+)\)$/, 1]
+      allowed = requirement(File.read(File.join(root, locked[:required_by])), gem)
+      releases = JSON.parse(fetch.call("https://rubygems.org/api/v1/versions/#{gem}.json"))
+      newest = releases.map { |release| Gem::Version.new(release.fetch("number")) }
+        .reject(&:prerelease?).select { |version| allowed.satisfied_by?(version) }.max
+      next if newest.nil? || Gem::Version.new(carried) >= newest
+
+      Behind.new(nil, gem, carried, newest.to_s, :released)
     end
   end
 
-  def released_behind(gem, carried, fetch)
+  # The requirement a gemspec's source places on `gem`.
+  def requirement(gemspec, gem)
+    line = gemspec[/add_(?:runtime_)?dependency\s*\(?\s*["']#{Regexp.escape(gem)}["'](.*)$/, 1].to_s
+    Gem::Requirement.new(*line.scan(/["']([^"']+)["']/).flatten)
+  end
+
+  def released_behind(path, gem, carried, fetch)
     newest = JSON.parse(fetch.call("https://rubygems.org/api/v1/gems/#{gem}.json")).fetch("version")
     return if Gem::Version.new(carried) >= Gem::Version.new(newest)
 
-    "#{gem} #{carried} carried, #{newest} released"
+    Behind.new(path, gem, carried, newest, :released)
   end
 
   # Each gem the submodule at `path` releases, with the version it is at.
@@ -222,7 +256,7 @@ module VersionCheck
 end
 
 if $PROGRAM_NAME == __FILE__
-  lines = VersionCheck.behind(File.expand_path("..", __dir__), VersionCheck.method(:fetch_from_network))
-  puts lines
-  exit(lines.empty? ? 0 : 1)
+  behind = VersionCheck.behind(File.expand_path("..", __dir__), VersionCheck.method(:fetch_from_network))
+  puts behind
+  exit(behind.empty? ? 0 : 1)
 end

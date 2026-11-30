@@ -146,7 +146,7 @@ Metorex follows the newest Ruby release, ruby/spec and mspec as upstream has the
   - Acceptance: run today, it lists the five RSpec and diff-lcs versions above, and a `tests/_examples` file runs it against a recorded rubygems.org answer
 - [ ] Jenkins runs `scripts/check_versions.rb` once a day on `main` and marks the build unstable when it exits 1
   - Acceptance: a Jenkins run shows the stage with the list it printed
-- [ ] RSpec's parts and diff-lcs at their newest releases: the `gems/rspec` submodule at the newest tags, `scripts/vendor_rspec.rb` rerun, and `scripts/rspec_suite_results.tsv` rerecorded under MRI 4.0.10
+- [x] RSpec's parts and diff-lcs at their newest releases: the `gems/rspec` submodule at the newest tags, `scripts/vendor_rspec.rb` rerun, and `scripts/rspec_suite_results.tsv` rerecorded under MRI 4.0.10
   - Acceptance: `scripts/run_rspec_suite.sh` shows every file's counts matching MRI's
 - [ ] ruby-bench at upstream's newest commit, with the benchmarks that changed rerun in the README's table
   - Acceptance: `scripts/check_versions.rb` lists no ruby-bench line
@@ -159,7 +159,7 @@ Metorex follows the newest Ruby release, ruby/spec and mspec as upstream has the
 
 ## RSpec parity
 
-Rex runs RSpec 3.13.6's own specs with `scripts/run_rspec_suite.sh`. Parity is the same examples passing and pending under Metorex as under MRI 4.0.10, the version `.ruby-version` names, file by file.
+Rex runs RSpec's own specs, at the rspec-core 3.13.7 release, with `scripts/run_rspec_suite.sh`. Parity is the same examples passing and pending under Metorex as under MRI 4.0.10, the version `.ruby-version` names, file by file.
 
 - [x] RSpec vendored: the rspec repository at `rspec-core-v3.13.6` is the `gems/rspec` submodule, as `ruby/spec` is, and `scripts/run_rspec_suite.sh` reads it instead of downloading a tarball
   - Acceptance: the script runs with no network access

@@ -222,10 +222,18 @@ impl Node {
                 value(&object, found);
             }
             Node::SingletonClass(held) => {
-                let Ok(variables) = held.class_variables.try_borrow() else {
+                let (Ok(variables), Ok(own_singleton)) = (
+                    held.class_variables.try_borrow(),
+                    held.singleton_class.try_borrow(),
+                ) else {
                     return false;
                 };
                 variables.values().for_each(|one| value(one, found));
+                // Calling a class method on a singleton class gives it a
+                // singleton class of its own, which holds it as attached.
+                if let Some(singleton) = own_singleton.as_ref() {
+                    found.push(Node::SingletonClass(Rc::clone(singleton)));
+                }
             }
         }
         true
@@ -299,6 +307,11 @@ impl Node {
             Node::SingletonClass(held) => {
                 if let Ok(mut variables) = held.class_variables.try_borrow_mut() {
                     dropped.extend(std::mem::take(&mut *variables).into_values());
+                }
+                if let Ok(mut own_singleton) = held.singleton_class.try_borrow_mut()
+                    && let Some(singleton) = own_singleton.take()
+                {
+                    dropped.push(Object::Class(singleton));
                 }
             }
             Node::Cell(_) | Node::Block(_) | Node::Method(_) | Node::Captured(_) => {}

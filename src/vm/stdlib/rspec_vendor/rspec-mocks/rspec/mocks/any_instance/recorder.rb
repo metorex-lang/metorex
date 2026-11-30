@@ -159,8 +159,10 @@ module Rex
         def ancestor_is_an_observer?(ancestor, method_name)
           return if ancestor == @klass
 
-          ::Rex::Mocks.space.
-            any_instance_recorder_for(ancestor).already_observing?(method_name)
+          recorder = ::Rex::Mocks.space.any_instance_recorder_for(ancestor, true)
+          return false unless recorder
+
+          recorder.already_observing?(method_name)
         end
 
         def super_class_observers_for(method_name)
@@ -283,7 +285,9 @@ module Rex
         if Support::RubyFeatures.module_prepends_supported?
           def allow_no_prepended_module_definition_of(method_name)
             prepended_modules = Rex::Mocks::Proxy.prepended_modules_of(@klass)
-            problem_mod = prepended_modules.find { |mod| mod.method_defined?(method_name) }
+            problem_mod = prepended_modules.find do |mod|
+              MethodReference.method_defined_at_any_visibility?(mod, method_name)
+            end
             return unless problem_mod
 
             AnyInstance.error_generator.raise_not_supported_with_prepend_error(method_name, problem_mod)

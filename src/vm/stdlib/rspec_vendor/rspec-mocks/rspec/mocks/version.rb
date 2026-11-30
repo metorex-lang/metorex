@@ -3,7 +3,7 @@ module Rex
     # Version information for RSpec mocks.
     module Version
       # Version of RSpec mocks currently in use in SemVer format.
-      STRING = '3.13.6'
+      STRING = '3.13.9'
     end
   end
 end

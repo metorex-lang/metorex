@@ -39,7 +39,7 @@ module Rex
       end
 
       def rbx?
-        defined?(RUBY_ENGINE) && RUBY_ENGINE == 'rbx'
+        !!defined?(RUBY_ENGINE) && RUBY_ENGINE == 'rbx'
       end
 
       def non_mri?
@@ -51,7 +51,7 @@ module Rex
       end
 
       def truffleruby?
-        defined?(RUBY_ENGINE) && RUBY_ENGINE == 'truffleruby'
+        !!defined?(RUBY_ENGINE) && RUBY_ENGINE == 'truffleruby'
       end
     end
 

@@ -259,6 +259,15 @@ impl VirtualMachine {
         if !matches!(self.globals().get("VERBOSE").view(), Some(View::Bool(true))) {
             return;
         }
+        // Rex's own libraries replace methods of the ones they carry, which
+        // Ruby has no counterpart of.
+        if self
+            .current_source_file
+            .as_deref()
+            .is_some_and(|file| file.starts_with("<metorex>/"))
+        {
+            return;
+        }
         let Some(old) = class.find_own_method(name) else {
             return;
         };

@@ -127,3 +127,13 @@ fn test_the_configuration_turns_fast_paths_off() {
         "fast paths: false"
     );
 }
+
+#[test]
+fn test_a_shared_context_the_configuration_includes_reaches_its_extended_modules() {
+    let run = run_spec("config/extend_before_include", &[]);
+    assert!(
+        run.output.contains("1 example, 0 failures"),
+        "{}",
+        run.output
+    );
+}

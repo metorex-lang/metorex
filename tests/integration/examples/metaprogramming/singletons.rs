@@ -131,3 +131,10 @@ fn undef_in_instance_eval_on_a_class_undefines_a_method_of_the_class() {
         "false\nfalse\nfalse\nfalse\n\"an active account\"\n"
     );
 }
+
+#[test]
+fn undef_in_class_exec_from_a_yielded_block_undefines_on_the_receiver() {
+    let output =
+        run_example("metaprogramming/undef_in_class_exec_called_from_a_module_subclass.rb");
+    assert_eq!(output, "[2, 3, 4, 5]\n");
+}
