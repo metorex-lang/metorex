@@ -4,7 +4,7 @@ Metorex runs every program by walking its syntax tree (`src/vm/statement`, `src/
 
 This roadmap moves execution onto bytecode that `VirtualMachine` itself runs, so the core methods, the C API, Rex, and the libraries keep working as they are. The syntax tree stays: it is what `parse`, `Method#body`, and the parser produce, and it is what gets compiled.
 
-After that, it moves Metorex to Ruby 4.0.7, matches RSpec's own specs, carries the bundled gems, runs the suites of the most downloaded gems, builds the features beyond Ruby, and lets programs read and write their syntax tree, with JIT speed last.
+After that, it moves Metorex to Ruby 4.0.10, matches RSpec's own specs, carries the bundled gems, runs the suites of the most downloaded gems, makes Metorex faster than MRI and smaller in memory, builds the features beyond Ruby, and lets programs read and write their syntax tree, with JIT speed last.
 
 Every item keeps `cargo test` and `scripts/run_ruby_spec.sh` passing, on both engines until the tree walker was removed.
 
@@ -126,8 +126,6 @@ Metorex's peak memory is above 1.5× CRuby's on 46 of the 50 rows of the README'
   - Acceptance: running it on the 4.0.6 tree a second time leaves those files unchanged
 - [x] Metorex is Ruby 4.0.7: the version constants in `src/lib.rs`, the encoding, core method name, native arity, and parser tables, RubyGems, the vendored gems and prism, with the tests and docs that name 4.0.6 updated. The `ruby/spec` submodule already carries the spec 4.0.7 added, the EncodingError for an interpolated Symbol with invalid bytes
   - Acceptance: `metorex -v` reports 4.0.7, every generated file names 4.0.7 in its header, and `cargo test` and `scripts/run_ruby_spec.sh` pass
-- [ ] CI and the container run MRI 4.0.10, where `.github/workflows/ci.yml` and `docker/Dockerfile` pinned 4.0.1
-  - Acceptance: both name 4.0.10 and the CI run that installs it passes
 
 ## Ruby 4.0.10
 
@@ -137,10 +135,29 @@ Metorex's peak memory is above 1.5× CRuby's on 46 of the 50 rows of the README'
   - Acceptance: `scripts/run_ruby_spec.sh` passes and `scripts/run_gem_suites.sh json` matches MRI 4.0.10's counts
 - [x] The gem suite lockfiles lock json 2.18.3 and prism 1.8.2, and `scripts/gem_suite_results.tsv` holds MRI 4.0.10's counts
   - Acceptance: `CHECK=1 scripts/run_gem_suites.sh` passes
+- [ ] CI and the container run MRI 4.0.10, where `.github/workflows/ci.yml` and `docker/Dockerfile` pinned 4.0.1
+  - Acceptance: both name 4.0.10 and the CI run that installs it passes
+
+## Staying current
+
+Metorex follows the newest Ruby release, ruby/spec and mspec as upstream has them, and the newest release of every gem it carries or runs the suite of. On 2026-11-29, Ruby 4.0.10 was the newest release and Metorex carried it, while RSpec's parts were behind (rspec-core 3.13.6 against 3.13.7, rspec-expectations 3.13.5 against 3.13.6, rspec-mocks 3.13.6 against 3.13.9, rspec-support 3.13.6 against 3.13.8) and diff-lcs was 1.6.2 against 2.0.0.
+
+- [ ] `scripts/check_versions.rb` prints what is behind: the newest Ruby release from `cache.ruby-lang.org` against the version `metorex -v` reports, the newest commit of ruby/spec and ruby/mspec against the submodules' commits, and for each submodule under `gems/` and each library the vendor scripts write, the newest release on rubygems.org against the version carried. The bundled and default gems are compared with the version the newest Ruby release ships, as the vendor scripts take them. It exits 1 when anything is behind
+  - Acceptance: run today, it lists the five RSpec and diff-lcs versions above, and a `tests/_examples` file runs it against a recorded rubygems.org answer
+- [ ] Jenkins runs `scripts/check_versions.rb` once a day on `main` and marks the build unstable when it exits 1
+  - Acceptance: a Jenkins run shows the stage with the list it printed
+- [ ] RSpec's parts and diff-lcs at their newest releases: the `gems/rspec` submodule at the newest tags, `scripts/vendor_rspec.rb` rerun, and `scripts/rspec_suite_results.tsv` rerecorded under MRI 4.0.10
+  - Acceptance: `scripts/run_rspec_suite.sh` shows every file's counts matching MRI's
+- [ ] Every submodule under `gems/` at its newest release tag, with `scripts/gem_suite_results.tsv` rerecorded under MRI for each gem that moved
+  - Acceptance: `scripts/check_versions.rb` lists no gem under `gems/`
+- [ ] ruby/spec and ruby/mspec at upstream's newest commits
+  - Acceptance: `scripts/check_versions.rb` lists neither, and `scripts/run_ruby_spec.sh` passes
+- [ ] Each later Ruby release is taken as 4.0.10 was: the vendor scripts rerun on its source tree, the version constants and generated tables updated, its changed spec files passing, and CI, the container, `.ruby-version`, and the results files moved to it
+  - Acceptance: `scripts/check_versions.rb` exits 0
 
 ## RSpec parity
 
-Rex runs RSpec 3.13.6's own specs with `scripts/run_rspec_suite.sh`. Parity is the same examples passing and pending under Metorex as under MRI 4.0.7, file by file.
+Rex runs RSpec 3.13.6's own specs with `scripts/run_rspec_suite.sh`. Parity is the same examples passing and pending under Metorex as under MRI 4.0.10, the version `.ruby-version` names, file by file.
 
 - [x] RSpec vendored: the rspec repository at `rspec-core-v3.13.6` is the `gems/rspec` submodule, as `ruby/spec` is, and `scripts/run_rspec_suite.sh` reads it instead of downloading a tarball
   - Acceptance: the script runs with no network access
@@ -151,25 +168,25 @@ Rex runs RSpec 3.13.6's own specs with `scripts/run_rspec_suite.sh`. Parity is t
 - [x] rspec-core: every file's counts match MRI's (2239 pass under Metorex and under MRI, of 2258)
 - [x] CI fails when any file's counts differ from MRI's
 - [x] shoulda-matchers carried in the binary, as RSpec's libraries are: `require "shoulda-matchers"` loads it with no gems installed, and `Shoulda::Matchers.configure` wires it into Rex. It comes from the `gems/shoulda-matchers` submodule at v8.0.1, with the files of ActiveSupport it loads from the `gems/rails` submodule at v8.1.4.1
-  - Acceptance: a fixture under `tests/_examples/rex` that uses its independent matchers (`delegate_method`) prints what RSpec with shoulda-matchers prints under MRI 4.0.7
+  - Acceptance: a fixture under `tests/_examples/rex` that uses its independent matchers (`delegate_method`) prints what RSpec with shoulda-matchers prints under MRI 4.0.10
 - [x] shoulda-matchers' own suite: every file's counts match MRI's. Its spec helpers build a Rails application and load rspec-rails and pry, even for the independent matchers' specs, so this follows the Rails item under Popular gems, and its ActiveModel, ActiveRecord, and ActionController matchers with it
-  - Acceptance: a script like `scripts/run_rspec_suite.sh` runs the suite under Metorex and MRI 4.0.7 and the counts match file by file
+  - Acceptance: a script like `scripts/run_rspec_suite.sh` runs the suite under Metorex and MRI 4.0.10 and the counts match file by file
 
 ## Standard library
 
-Ruby 4.0.7's bundled gems that do not load under Metorex today without MRI's gem directory: minitest, test-unit, power_assert, rake, rexml, rss, net-imap, net-pop, net-smtp, rdoc, rbs, typeprof, repl_type_completor, and debug. Bundler and readline do not load at all.
+Ruby 4.0.10's bundled gems that do not load under Metorex today without MRI's gem directory: minitest, test-unit, power_assert, rake, rexml, rss, net-imap, net-pop, net-smtp, rdoc, rbs, typeprof, repl_type_completor, and debug. Bundler and readline do not load at all.
 
 - [x] Each of those bundled gems is carried in the binary, as csv and logger are, and loads with no gem directory set
   - Acceptance: a `tests/_examples/stdlib` file requires each and uses one of its methods
 - [x] The bundled gems' own test suites pass under Metorex: minitest, test-unit, power_assert, rake, rexml, rss, and the net-imap, net-pop, and net-smtp suites that need no network
   - Acceptance: a script like `scripts/run_rspec_suite.sh` runs each suite under Metorex and MRI and the counts match
-- [x] readline loads and answers as reline, as it does in MRI 4.0.7
+- [x] readline loads and answers as reline, as it does in MRI 4.0.10
 - [x] Bundler: `bundle install` and `bundle exec` run under Metorex and install and run a Gemfile's gems
   - Acceptance: a fixture Gemfile with a pure Ruby gem installs from a local gem server and `bundle exec` runs a script that requires it
 
 ## Popular gems
 
-The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026-10-20). Each gem's source repository is a submodule under `gems/`, pinned to its latest release tag, since a packaged `.gem` usually leaves its specs out. A gem's suite passes when every file's example, failure, and pending counts match MRI 4.0.7's, as RSpec's do. Bundler, rake, minitest, rexml, rspec and its four parts, and diff-lcs are covered above. `rubygems-update` is RubyGems itself, which Metorex carries.
+The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026-10-20). Each gem's source repository is a submodule under `gems/`, pinned to its latest release tag, since a packaged `.gem` usually leaves its specs out. A gem's suite passes when every file's example, failure, and pending counts match MRI 4.0.10's, as RSpec's do. Bundler, rake, minitest, rexml, rspec and its four parts, and diff-lcs are covered above. `rubygems-update` is RubyGems itself, which Metorex carries.
 
 - [x] Gem suite runner: `scripts/run_gem_suites.sh` runs each submodule's suite with the command a table in the script names for it (`rspec`, `rake test`, or a test file list), under Metorex and MRI, and writes each file's counts to a checked-in results file. Each gem's test dependencies come from a lockfile checked in beside the table, installed by Bundler into a directory under `target/`
   - Acceptance: the script runs one gem's suite under both and the results file lists its files
@@ -192,10 +209,12 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
   - [x] puma
   - [x] ffi
   - [x] nokogiri, with crass and loofah
-- [x] Rails: the rails repository's activesupport, activemodel, activerecord on SQLite, actionpack, actionview, actionmailer, activejob, actioncable, activestorage, railties, and rails, with globalid, rails-dom-testing, rails-html-sanitizer, and sprockets-rails
+- [ ] Rails: the rails repository's activesupport, activemodel, activerecord on SQLite, actionpack, actionview, actionmailer, activejob, actioncable, activestorage, railties, and rails, with globalid, rails-dom-testing, rails-html-sanitizer, and sprockets-rails
   - [x] activesupport
-  - [x] activemodel
-  - [x] activerecord on SQLite
+  - [ ] activemodel: `scripts/gem_suite_results.tsv` holds MRI's counts for its 58 files and no Metorex counts
+    - Acceptance: `scripts/run_gem_suites.sh rails/activemodel` records Metorex counts for every file, and each matches MRI's
+  - [ ] activerecord on SQLite: `scripts/gem_suite_results.tsv` holds MRI's counts for its 339 files and no Metorex counts
+    - Acceptance: `scripts/run_gem_suites.sh rails/activerecord` records Metorex counts for every file, and each matches MRI's
   - [x] actionpack, with rails-dom-testing and rails-html-sanitizer
   - [x] actionview
   - [x] actionmailer
@@ -203,6 +222,10 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
   - [x] actioncable
   - [x] activestorage
   - [x] railties and rails, with sprockets-rails
+- [ ] The files whose Metorex counts pass more than MRI's: `mail/spec/mail/fields/content_type_field_spec.rb` (2 failures under MRI, none under Metorex), `nio4r/spec/nio/selectables/ssl_socket_spec.rb` (1 pending under MRI, none under Metorex), and `pry/spec/syntax_checking_spec.rb` (1 failure under MRI, none under Metorex). Each is traced to what MRI does there, and Metorex is changed to do the same
+  - Acceptance: the three rows match MRI's counts
+- [ ] Every gem suite matches MRI
+  - Acceptance: `ruby scripts/suite_results.rb differences` prints nothing and exits 0
 - [x] The ruby-bench benchmarks that need gems run under `benchmarks/compare.rb`
   - Acceptance: the table has a row for each, with output matching CRuby's
   - [x] optcarrot and rubykon, which carry Gemfiles for their own development and load none
@@ -216,12 +239,35 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
 
 ## Core methods
 
-Of the 2,337 methods ruby/spec's `core/` describes, these are the ones MRI 4.0.7 finds with `instance_method` or `method` and Metorex does not. Every other described method Metorex finds, or MRI 4.0.7 lacks too, as with `Kernel#taint`, `File.exists?`, and the methods specs guard for Ruby 4.1.
+Of the 2,337 methods ruby/spec's `core/` describes, these are the ones MRI 4.0.10 finds with `instance_method` or `method` and Metorex does not. Every other described method Metorex finds, or MRI 4.0.10 lacks too, as with `Kernel#taint`, `File.exists?`, and the methods specs guard for Ruby 4.1.
 
 - [x] `UnboundMethod.instance_method(:bind)`, `UnboundMethod.instance_method(:bind_call)`, and `GC.instance_method(:garbage_collect)` return the method, as MRI's do. Calling all three already works, from `src/vm/native_methods/method_object_methods.rs` and the `GC` native methods
-  - Acceptance: a `tests/_examples` file prints the `parameters` of each, and its output matches MRI 4.0.7's
+  - Acceptance: a `tests/_examples` file prints the `parameters` of each, and its output matches MRI 4.0.10's
+
+## Faster and smaller than MRI
+
+Work here starts once `scripts/run_ruby_spec.sh` passes and `ruby scripts/suite_results.rb differences` exits 0, so every ruby/spec file and every file of the popular gems' suites matches MRI.
+
+The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with the median row at 17.5× CRuby's time and liquid-c at 1385.7×, and peaks above CRuby's memory on 69, with graphql-native at 874 MB against 35 MB. Each item is measured with `ruby benchmarks/compare.rb` on one machine, and the README's table is rerun after each. No item makes another row slower or larger than it was.
+
+- [ ] Where the time goes: a profile from `scripts/profile.sh` and the `METOREX_COUNTERS` report of each of the 15 slowest rows against CRuby (liquid-c, protoboeuf-encode, ruby-json, keyword_args, erubi-rails, railsbench, hexapdf, send_bmethod, activerecord, tinygql, graphql, send_rubyfunc_block, sequel, respond_to, and 30k_variables), with the functions taking the most samples named
+  - Acceptance: `docs/engine/profiling.md` records each profile and the commands that produced it
+- [ ] Where the memory goes: the `METOREX_MEMORY_REPORT` report of each of the 10 rows with the highest peak against CRuby's (graphql-native, hexapdf, activerecord, liquid-c, sequel, shipit, graphql, railsbench, rubocop, and lobsters)
+  - Acceptance: `docs/engine/memory-management.md` records each report, with its categories adding up to within 10% of the run's peak resident set size
+- [ ] Calls: keyword_args, send_bmethod, send_rubyfunc_block, and respond_to take no more than CRuby's time
+- [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's
+- [ ] Bytes and parsing: protoboeuf-encode, ruby-json, tinygql, graphql, and hexapdf take no more than CRuby's time, and hexapdf and graphql peak at no more than CRuby's
+- [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
+- [ ] Every row takes no more than CRuby's time
+  - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on every row
+- [ ] Every row peaks at no more than CRuby's memory
+  - Acceptance: the Metorex peak column is at or below the CRuby peak column on every row
+- [ ] Every row is faster than CRuby and peaks lower
+  - Acceptance: the Metorex ÷ CRuby column reads below 1.00× on every row, and the Metorex peak column is below the CRuby peak column on every row
 
 ## Beyond Ruby
+
+Work here starts once every item above is checked, apart from the ones waiting on a CI or Jenkins run.
 
 The features the README lists that Metorex does not have yet. Each starts with a design recorded in `docs/language/<feature>.md`: the syntax or API, how it sits beside the Ruby it extends, and what ruby/spec and RSpec parity require of it.
 
