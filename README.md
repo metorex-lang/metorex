@@ -673,7 +673,7 @@ On arm64, Metorex 0.1.0 built with rustc 1.96.0, and ruby 4.0.7:
 | 30k_ifelse | 298.7 ms | 75.7 ms | 4.08 s | 5.12 s | 13.6× | 53.9× | 0.80 | 115 MB | 152 MB | 155 MB | 140 MB |
 | 30k_methods | 253.9 ms | 47.5 ms | 2.14 s | 2.29 s | 8.4× | 45.0× | 0.93 | 66 MB | 75 MB | 97 MB | 92 MB |
 | 30k_variables | 416.3 ms | 1.14 s | 14.15 s | 14.68 s | 34.0× | 12.4× | 0.96 | 41 MB | 171 MB | 56 MB | 48 MB |
-| activerecord | 99.4 ms | 42.1 ms | 4.48 s | 4.74 s | 45.0× | 106.4× | 0.94 | 72 MB | 83 MB | 481 MB | 478 MB |
+| activerecord | 103.6 ms | 40.6 ms | 4.42 s | 4.91 s | 42.7× | 108.8× | 0.90 | 73 MB | 90 MB | 489 MB | 482 MB |
 | addressable-equality | 271.0 ms | 184.6 ms | 4.50 s | 4.98 s | 16.6× | 24.4× | 0.90 | 36 MB | 40 MB | 47 MB | 47 MB |
 | addressable-getters | 64.8 ms | 46.8 ms | 1.08 s | 1.30 s | 16.6× | 23.0× | 0.83 | 30 MB | 33 MB | 47 MB | 47 MB |
 | addressable-join | 125.6 ms | 89.9 ms | 1.76 s | 2.08 s | 14.0× | 19.6× | 0.84 | 30 MB | 33 MB | 47 MB | 47 MB |
@@ -690,7 +690,7 @@ On arm64, Metorex 0.1.0 built with rustc 1.96.0, and ruby 4.0.7:
 | cfunc_itself | 39.5 ms | 9.7 ms | 733.8 ms | 734.8 ms | 18.6× | 75.9× | 1.00 | 20 MB | 21 MB | 21 MB | 20 MB |
 | chunky-png | 336.0 ms | 175.2 ms | 6.86 s | 9.74 s | 20.4× | 39.2× | 0.70 | 72 MB | 81 MB | 50 MB | 49 MB |
 | erubi | 85.9 ms | 66.9 ms | 1.50 s | 1.84 s | 17.4× | 22.4× | 0.81 | 43 MB | 55 MB | 48 MB | 47 MB |
-| erubi-rails | 445.0 ms | 236.7 ms | 39.34 s | 41.37 s | 88.4× | 166.2× | 0.95 | 125 MB | 121 MB | 218 MB | 218 MB |
+| erubi-rails | 452.5 ms | 280.8 ms | 40.52 s | 41.95 s | 89.6× | 144.3× | 0.97 | 109 MB | 136 MB | 215 MB | 212 MB |
 | etanni | 141.0 ms | 121.7 ms | 1.66 s | 1.89 s | 11.8× | 13.7× | 0.88 | 24 MB | 25 MB | 28 MB | 29 MB |
 | fannkuchredux | 230.6 ms | 83.6 ms | 2.39 s | 2.95 s | 10.4× | 28.6× | 0.81 | 20 MB | 21 MB | 21 MB | 21 MB |
 | fib | 98.3 ms | 16.3 ms | 3.21 s | 4.37 s | 32.6× | 196.3× | 0.74 | 20 MB | 21 MB | 21 MB | 21 MB |
@@ -699,7 +699,7 @@ On arm64, Metorex 0.1.0 built with rustc 1.96.0, and ruby 4.0.7:
 | getivar-module | 110.7 ms | 35.6 ms | 1.45 s | 1.92 s | 13.1× | 40.8× | 0.76 | 20 MB | 21 MB | 21 MB | 21 MB |
 | grape | 308.1 ms | 154.5 ms | 8.60 s | 8.82 s | 27.9× | 55.7× | 0.98 | 45 MB | 51 MB | 75 MB | 75 MB |
 | graphql | 27.3 ms | 12.7 ms | 1.16 s | 1.29 s | 42.4× | 90.8× | 0.89 | 35 MB | 39 MB | 103 MB | 103 MB |
-| graphql-native | 120.6 ms | 95.8 ms | 2.32 s | 2.58 s | 19.3× | 24.3× | 0.90 | 35 MB | 37 MB | 874 MB | 872 MB |
+| graphql-native | 122.9 ms | 95.2 ms | 2.67 s | 2.76 s | 21.7× | 28.1× | 0.97 | 35 MB | 36 MB | 1033 MB | 1090 MB |
 | hexapdf | 871.1 ms | 453.5 ms | 40.63 s | 42.88 s | 46.6× | 89.6× | 0.95 | 507 MB | 489 MB | 4967 MB | 5444 MB |
 | keyword_args | 84.8 ms | 15.2 ms | 7.76 s | 8.47 s | 91.5× | 511.4× | 0.92 | 20 MB | 21 MB | 21 MB | 21 MB |
 | knucleotide | 15.7 ms | 15.7 ms | 114.1 ms | 111.3 ms | 7.3× | 7.3× | 1.03 | 22 MB | 23 MB | 21 MB | 21 MB |
@@ -708,7 +708,7 @@ On arm64, Metorex 0.1.0 built with rustc 1.96.0, and ruby 4.0.7:
 | liquid-compile | 21.3 ms | 16.0 ms | 530.8 ms | 595.0 ms | 25.0× | 33.2× | 0.89 | 40 MB | 45 MB | 73 MB | 72 MB |
 | liquid-il | 156.1 ms | 73.2 ms | 3.80 s | 4.40 s | 24.4× | 51.9× | 0.86 | 48 MB | 53 MB | 61 MB | 61 MB |
 | liquid-render | 52.5 ms | 23.3 ms | 1.27 s | 1.37 s | 24.2× | 54.6× | 0.93 | 36 MB | 41 MB | 64 MB | 63 MB |
-| lobsters | 374.8 ms | 254.5 ms | 11.99 s | 12.43 s | 32.0× | 47.1× | 0.96 | 364 MB | 407 MB | 748 MB | 728 MB |
+| lobsters | 328.9 ms | 206.5 ms | 12.76 s | 12.42 s | 38.8× | 61.8× | 1.03 | 347 MB | 395 MB | 754 MB | 729 MB |
 | loops-times | 461.9 ms | 137.0 ms | 7.06 s | 7.59 s | 15.3× | 51.5× | 0.93 | 22 MB | 27 MB | 21 MB | 21 MB |
 | mail | 51.2 ms | 32.6 ms | 828.5 ms | 974.7 ms | 16.2× | 25.4× | 0.85 | 65 MB | 74 MB | 125 MB | 125 MB |
 | matmul | 239.8 ms | 97.6 ms | 2.46 s | 3.08 s | 10.3× | 25.2× | 0.80 | 26 MB | 27 MB | 23 MB | 23 MB |
@@ -722,9 +722,9 @@ On arm64, Metorex 0.1.0 built with rustc 1.96.0, and ruby 4.0.7:
 | protoboeuf-encode | 61.3 ms | 15.1 ms | 20.14 s | 20.77 s | 328.5× | 1335.8× | 0.97 | 880 MB | 3361 MB | 117 MB | 113 MB |
 | psych-load | 849.0 ms | 524.8 ms | 19.39 s | 20.03 s | 22.8× | 37.0× | 0.97 | 36 MB | 39 MB | 57 MB | 58 MB |
 | rack | 21.3 ms | 12.9 ms | 533.6 ms | 587.5 ms | 25.1× | 41.3× | 0.91 | 38 MB | 42 MB | 49 MB | 49 MB |
-| railsbench | 731.2 ms | 359.6 ms | 40.72 s | 46.23 s | 55.7× | 113.3× | 0.88 | 132 MB | 157 MB | 351 MB | 347 MB |
+| railsbench | 773.9 ms | 380.2 ms | 44.22 s | 49.40 s | 57.1× | 116.3× | 0.90 | 136 MB | 159 MB | 352 MB | 352 MB |
 | respond_to | 94.2 ms | 6.8 ms | 3.27 s | 3.41 s | 34.7× | 479.0× | 0.96 | 20 MB | 21 MB | 21 MB | 20 MB |
-| rubocop | 73.4 ms | 47.1 ms | 1.28 s | 1.33 s | 17.5× | 27.2× | 0.96 | 103 MB | 145 MB | 249 MB | 210 MB |
+| rubocop | 68.9 ms | 44.6 ms | 1.19 s | 1.23 s | 17.3× | 26.7× | 0.97 | 87 MB | 125 MB | 224 MB | 185 MB |
 | ruby-json | 102.5 ms | 82.6 ms | 13.97 s | 14.14 s | 136.3× | 169.1× | 0.99 | 21 MB | 21 MB | 22 MB | 22 MB |
 | ruby-lsp | 66.4 ms | 44.6 ms | 1.40 s | 1.59 s | 21.1× | 31.5× | 0.88 | 80 MB | 90 MB | 132 MB | 132 MB |
 | ruby-xor | 55.9 ms | 11.3 ms | 982.7 ms | 1.64 s | 17.6× | 86.8× | 0.60 | 21 MB | 22 MB | 21 MB | 21 MB |
@@ -738,7 +738,7 @@ On arm64, Metorex 0.1.0 built with rustc 1.96.0, and ruby 4.0.7:
 | setivar | 31.4 ms | 4.6 ms | 188.0 ms | 301.6 ms | 6.0× | 41.0× | 0.62 | 20 MB | 21 MB | 21 MB | 21 MB |
 | setivar_object | 48.9 ms | 16.8 ms | 425.1 ms | 474.5 ms | 8.7× | 25.3× | 0.90 | 20 MB | 21 MB | 21 MB | 20 MB |
 | setivar_young | 49.1 ms | 19.1 ms | 411.2 ms | 448.2 ms | 8.4× | 21.5× | 0.92 | 20 MB | 21 MB | 21 MB | 21 MB |
-| shipit | 641.6 ms | 319.8 ms | 17.13 s | 16.94 s | 26.7× | 53.6× | 1.01 | 153 MB | 197 MB | 588 MB | 549 MB |
+| shipit | 649.8 ms | 328.0 ms | 18.76 s | 17.09 s | 28.9× | 57.2× | 1.10 | 153 MB | 198 MB | 601 MB | 549 MB |
 | splay | 45.9 ms | 30.5 ms | 977.5 ms | 1.55 s | 21.3× | 32.0× | 0.63 | 921 MB | 1020 MB | 280 MB | 280 MB |
 | str_concat | 39.6 ms | 12.1 ms | 496.0 ms | 817.4 ms | 12.5× | 40.9× | 0.61 | 79 MB | 91 MB | 21 MB | 21 MB |
 | struct-new-no-escape | 58.6 ms | 34.2 ms | 1.62 s | 2.37 s | 27.6× | 47.4× | 0.68 | 20 MB | 20 MB | 21 MB | 21 MB |
@@ -749,7 +749,7 @@ On arm64, Metorex 0.1.0 built with rustc 1.96.0, and ruby 4.0.7:
 | tinygql | 256.5 ms | 128.8 ms | 11.26 s | 12.72 s | 43.9× | 87.4× | 0.89 | 35 MB | 35 MB | 45 MB | 45 MB |
 | rex_suite | 278.8 ms | 342.1 ms | 3.94 s | 3.95 s | 14.1× | 11.5× | 1.00 | 53 MB | 61 MB | 77 MB | 75 MB |
 
-The optcarrot and rubykon rows, and the rows of the benchmarks that load gems (activerecord, addressable's nine, chunky-png, erubi, erubi-rails, fluentd, grape, graphql, graphql-native, hexapdf, lee, the four liquid benchmarks, lobsters, mail, psych-load, rack, railsbench, rubocop, ruby-lsp, rubyboy, sequel, shipit, and tinygql), were timed later, with Metorex built with rustc 1.99.1, and ruby 4.0.10.
+The optcarrot and rubykon rows, and the rows of the benchmarks that load gems (activerecord, addressable's nine, chunky-png, erubi, erubi-rails, fluentd, grape, graphql, graphql-native, hexapdf, lee, the four liquid benchmarks, lobsters, mail, psych-load, rack, railsbench, rubocop, ruby-lsp, rubyboy, sequel, shipit, and tinygql), were timed later, with Metorex built with rustc 1.99.1, and ruby 4.0.10. The activerecord, erubi-rails, graphql-native, lobsters, railsbench, rubocop, and shipit rows were timed again on 2026-11-30, at ruby-bench commit `43d41e22`, whose Gemfile locks move those benchmarks to Rails 8.1.4.1, nokogiri 1.19.7, and prism 1.9.0, and whose lobsters benchmark analyzes its database before it runs.
 
 #### The bytecode baseline
 

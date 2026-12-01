@@ -148,7 +148,7 @@ Metorex follows the newest Ruby release, ruby/spec and mspec as upstream has the
   - Acceptance: a Jenkins run shows the stage with the list it printed
 - [x] RSpec's parts and diff-lcs at their newest releases: the `gems/rspec` submodule at the newest tags, `scripts/vendor_rspec.rb` rerun, and `scripts/rspec_suite_results.tsv` rerecorded under MRI 4.0.10
   - Acceptance: `scripts/run_rspec_suite.sh` shows every file's counts matching MRI's
-- [ ] ruby-bench at upstream's newest commit, with the benchmarks that changed rerun in the README's table
+- [x] ruby-bench at upstream's newest commit, with the benchmarks that changed rerun in the README's table
   - Acceptance: `scripts/check_versions.rb` lists no ruby-bench line
 - [ ] Every submodule under `gems/` at its newest release tag, with `scripts/gem_suite_results.tsv` rerecorded under MRI for each gem that moved
   - Acceptance: `scripts/check_versions.rb` lists no gem under `gems/`

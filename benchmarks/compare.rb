@@ -180,8 +180,7 @@ def settle_setup(benchmark, bundle)
   once = { "WARMUP_ITRS" => "0", "MIN_BENCH_ITRS" => "1", "MIN_BENCH_TIME" => "0" }
   Dir.mktmpdir("metorex-compare") do |scratch|
     environment = once.merge(RUBY_BENCH_ENVIRONMENT, bundle, "RESULT_JSON_PATH" => File.join(scratch, "results.json"))
-    harness = File.join(RUBY_BENCH, "harness")
-    printed, status = Open3.capture2e(environment, RbConfig.ruby, "-I", harness, benchmark, chdir: RUBY_BENCH)
+    printed, status = Open3.capture2e(environment, RbConfig.ruby, benchmark, chdir: RUBY_BENCH)
     abort "setting up #{benchmark} failed:\n#{printed}" unless status.success?
   end
 end
@@ -197,12 +196,10 @@ def ruby_bench_row(name, benchmark, needs_gems)
       results = File.join(scratch, "results.json")
       environment = HARNESS_SETTINGS[engine].merge(ENVIRONMENTS[engine], RUBY_BENCH_ENVIRONMENT, bundle,
                                                     "RESULT_JSON_PATH" => results)
-      harness = File.join(RUBY_BENCH, "harness")
       # The harness reads its own peak through fiddle, which MRI keeps as a
       # bundled gem outside a benchmark's bundle, so the peak is the one
       # /usr/bin/time reports.
-      _, peaks[engine], printed = timed(command + ["-I", harness, benchmark], directory: RUBY_BENCH,
-                                                                              environment: environment)
+      _, peaks[engine], printed = timed(command + [benchmark], directory: RUBY_BENCH, environment: environment)
       outputs[engine] = benchmark_output(printed)
       recorded = JSON.parse(File.read(results))
       seconds[engine] = recorded["bench"].sum / recorded["bench"].size
