@@ -1,7 +1,7 @@
 PATH
   remote: ../../../../gems/addressable
   specs:
-    addressable (2.9.2)
+    addressable (2.10.0)
       public_suffix (>= 2.0.2, < 8.0)
 
 PATH
@@ -61,7 +61,7 @@ PATH
 PATH
   remote: ../../../../gems/public_suffix
   specs:
-    public_suffix (7.0.5)
+    public_suffix (7.1.0)
 
 PATH
   remote: ../../../../gems/rack-test
@@ -72,7 +72,7 @@ PATH
 PATH
   remote: ../../../../gems/rack
   specs:
-    rack (3.2.8)
+    rack (3.2.9)
 
 PATH
   remote: ../../../../gems/rails-dom-testing
@@ -524,7 +524,7 @@ CHECKSUMS
   activerecord (8.1.4.1)
   activestorage (8.1.4.1)
   activesupport (8.1.4.1)
-  addressable (2.9.2)
+  addressable (2.10.0)
   base64 (0.3.0) sha256=27337aeabad6ffae05c265c450490628ef3ebd4b67be58257393227588f5a97b
   bigdecimal (4.0.1) sha256=8b07d3d065a9f921c80ceaea7c9d4ae596697295b584c296fe599dd0ad01c4a7
   builder (3.3.0)
@@ -599,9 +599,9 @@ CHECKSUMS
   propshaft (1.3.2) sha256=1d56a3e56a92c21bfc29caf07406b5386b00d4c47ddf357cf989a5a234b1389e
   pstore (0.3.0) sha256=97888d57cdc8b99b3587dde5e1d01fc5ca4a9124dfeb2afb84e3dd982e78f829
   psych (5.3.1) sha256=eb7a57cef10c9d70173ff74e739d843ac3b2c019a003de48447b2963d81b1974
-  public_suffix (7.0.5)
+  public_suffix (7.1.0)
   racc (1.8.1) sha256=4a7f6929691dbec8b5209a0b373bc2614882b55fc5d2e447a21aaa691303d62f
-  rack (3.2.8)
+  rack (3.2.9)
   rack-session (2.1.2) sha256=595434f8c0c3473ae7d7ac56ecda6cc6dfd9d37c0b2b5255330aa1576967ffe8
   rack-test (2.3.0)
   rackup (2.3.1) sha256=6c79c26753778e90983761d677a48937ee3192b3ffef6bc963c0950f94688868

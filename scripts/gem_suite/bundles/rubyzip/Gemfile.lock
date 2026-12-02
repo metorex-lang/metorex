@@ -1,7 +1,7 @@
 PATH
   remote: ../../../../gems/rubyzip
   specs:
-    rubyzip (3.7.0)
+    rubyzip (3.7.1)
 
 GEM
   remote: https://rubygems.org/
@@ -18,7 +18,7 @@ DEPENDENCIES
 
 CHECKSUMS
   minitest (5.27.0) sha256=2d3b17f8a36fe7801c1adcffdbc38233b938eb0b4966e97a6739055a45fa77d5
-  rubyzip (3.7.0)
+  rubyzip (3.7.1)
 
 BUNDLED WITH
   4.0.20

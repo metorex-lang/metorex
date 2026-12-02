@@ -18,6 +18,7 @@
 # scripts/update_submodules.rb moves what this lists.
 
 require "json"
+require "zlib"
 require "net/http"
 require "rubygems"
 require "uri"
@@ -239,9 +240,24 @@ module VersionCheck
     loose = File.join(dir, "refs/tags")
     Dir.glob("**/*", base: loose).each do |tag|
       file = File.join(loose, tag)
-      found << [tag, File.read(file).strip] if File.file?(file)
+      found << [tag, peeled(dir, File.read(file).strip)] if File.file?(file)
     end
     found
+  end
+
+  # The commit `sha` names, following an annotated tag object to the commit
+  # it tags. A loose object is read from the objects directory. One in a pack
+  # is left to git, and a sha with no object found stays as it is.
+  def peeled(dir, sha)
+    loose = File.join(dir, "objects", sha[0, 2], sha[2..])
+    if File.file?(loose)
+      header, body = Zlib::Inflate.inflate(File.binread(loose)).split("\0", 2)
+      return header.start_with?("tag ") ? peeled(dir, body[/\Aobject (\h+)/, 1]) : sha
+    end
+    return sha unless Dir.exist?(File.join(dir, "objects/pack"))
+
+    commit = IO.popen(["git", "--git-dir", dir, "rev-parse", "--verify", "-q", "#{sha}^{commit}"], &:read).strip
+    commit.empty? ? sha : commit
   end
 
   def fetch_from_network(url)

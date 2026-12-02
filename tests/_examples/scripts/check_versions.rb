@@ -6,7 +6,7 @@ require_relative "../../../scripts/check_versions"
 # A checkout holding Ruby 4.0.10, ruby/spec and ruby/mspec at upstream's
 # commits, ruby-bench on a branch behind upstream, a bundled gem at the
 # version Ruby ships, rspec's four gems read from their version files, rack
-# behind its newest release at an annotated tag, and diff-lcs pinned by a
+# behind its newest release at a loose annotated tag, and diff-lcs pinned by a
 # lockfile, below 2.0 as rspec-expectations' gemspec requires.
 Dir.mktmpdir do |root|
   write = lambda do |path, text|
@@ -22,9 +22,14 @@ Dir.mktmpdir do |root|
   write.call(".git/modules/benchmarks/ruby-bench/packed-refs", "#{"c" * 40} refs/heads/main\n")
   write.call(".git/modules/gems/minitest/HEAD", "#{"d" * 40}\n")
   write.call(".git/modules/gems/minitest/refs/tags/v6.0.0", "#{"d" * 40}\n")
-  write.call(".git/modules/gems/rack/HEAD", "#{"e" * 40}\n")
+  write.call(".git/modules/gems/rack/HEAD", "#{"4" * 40}\n")
   write.call(".git/modules/gems/rack/packed-refs",
     "#{"f" * 40} refs/tags/v3.2.8\n^#{"e" * 40}\n#{"f" * 40} refs/tags/v3.2.8.rc1\n^#{"e" * 40}\n")
+  tag_body = "object #{"4" * 40}\ntype commit\ntag v3.2.9\ntagger Rack <rack@example.com> 0 +0000\n\nRack 3.2.9\n"
+  write.call(".git/modules/gems/rack/refs/tags/v3.2.9", "#{"5" * 40}\n")
+  FileUtils.mkdir_p(File.join(root, ".git/modules/gems/rack/objects/55"))
+  File.binwrite(File.join(root, ".git/modules/gems/rack/objects/55/#{"5" * 38}"),
+    Zlib::Deflate.deflate("tag #{tag_body.bytesize}\0#{tag_body}"))
   { "core" => "3.13.6", "expectations" => "3.13.5", "mocks" => "3.13.6", "support" => "3.13.6" }.each do |part, version|
     write.call("gems/rspec/rspec-#{part}/lib/rspec/#{part}/version.rb", "STRING = '#{version}'\n")
   end
@@ -42,7 +47,7 @@ Dir.mktmpdir do |root|
     "https://api.github.com/repos/ruby/ruby-bench/commits/HEAD" => JSON.generate(sha: "9" * 40)
   }
   { "rspec-core" => "3.13.7", "rspec-expectations" => "3.13.5", "rspec-mocks" => "3.13.9",
-    "rspec-support" => "3.13.6", "rack" => "3.2.9" }.each do |gem, version|
+    "rspec-support" => "3.13.6", "rack" => "3.2.10" }.each do |gem, version|
     recorded["https://rubygems.org/api/v1/gems/#{gem}.json"] = JSON.generate(name: gem, version: version)
   end
   recorded["https://rubygems.org/api/v1/versions/diff-lcs.json"] = JSON.generate(

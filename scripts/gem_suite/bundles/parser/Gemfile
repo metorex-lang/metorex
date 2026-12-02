@@ -6,7 +6,7 @@ source "https://rubygems.org"
 
 eval_gemfile "../ruby_shipped.rb"
 
-gem "parser", "3.3.13.0"
+gem "parser", "3.3.14.0"
 gem "minitest", "~> 5.10"
 gem "simplecov", "~> 0.15.1"
 
