@@ -1,7 +1,7 @@
 PATH
   remote: ../../../../gems/crass
   specs:
-    crass (1.0.8)
+    crass (1.0.9)
 
 PATH
   remote: ../../../../gems/loofah
@@ -64,7 +64,7 @@ DEPENDENCIES
   rake (>= 13)
 
 CHECKSUMS
-  crass (1.0.8)
+  crass (1.0.9)
   loofah (2.25.3)
   mini_portile2 (2.8.9) sha256=0cd7c7f824e010c072e33f68bc02d85a00aeb6fce05bb4819c03dfd3c140c289
   minitest (5.27.0) sha256=2d3b17f8a36fe7801c1adcffdbc38233b938eb0b4966e97a6739055a45fa77d5

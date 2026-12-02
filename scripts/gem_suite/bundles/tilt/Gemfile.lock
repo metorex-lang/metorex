@@ -6,7 +6,7 @@ PATH
 PATH
   remote: ../../../../gems/tilt
   specs:
-    tilt (2.9.0)
+    tilt (2.10.0)
 
 GEM
   remote: https://rubygems.org/
@@ -206,7 +206,7 @@ CHECKSUMS
   strscan (3.1.8) sha256=aae2db611a225559f21ffbb71765c9a4e60fd262534a9ea84f4f11c7f32f679e
   temple (0.10.7) sha256=369fe560adb6534674ce232899c2232df614bcb29c5359b05efedff7a57ed9c0
   thor (1.5.0) sha256=e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73
-  tilt (2.9.0)
+  tilt (2.10.0)
   tsort (0.2.0) sha256=9650a793f6859a43b6641671278f79cfead60ac714148aabe4e3f0060480089f
   ttfunk (1.8.0) sha256=a7cbc7e489cc46e979dde04d34b5b9e4f5c8f1ee5fc6b1a7be39b829919d20ca
   typescript-node (1.6.2) sha256=79387c68d8a5c929f1313b34c1e3d84c790ec084c671537526655e663aa14aa4

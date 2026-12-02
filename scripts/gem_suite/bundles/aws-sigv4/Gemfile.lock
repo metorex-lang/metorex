@@ -13,12 +13,12 @@ PATH
 PATH
   remote: /Users/gd/workspace/metorex-lang/metorex/gems/aws-sdk-ruby/gems/aws-partitions
   specs:
-    aws-partitions (1.1313.0)
+    aws-partitions (1.1315.0)
 
 PATH
   remote: /Users/gd/workspace/metorex-lang/metorex/gems/aws-sdk-ruby/gems/aws-sdk-core
   specs:
-    aws-sdk-core (3.272.0)
+    aws-sdk-core (3.273.0)
       aws-eventstream (~> 1, >= 1.4.1)
       aws-partitions (~> 1, >= 1.992.0)
       aws-sigv4 (~> 1.9)
@@ -137,9 +137,9 @@ DEPENDENCIES
 CHECKSUMS
   addressable (2.9.2) sha256=9117c7e7d6ee07230e75ce41fb9401ae55354dc654fcd0e862ba41d539e9a610
   aws-eventstream (1.4.1)
-  aws-partitions (1.1313.0)
+  aws-partitions (1.1315.0)
   aws-sdk-code-generator (0.6.0.pre)
-  aws-sdk-core (3.272.0)
+  aws-sdk-core (3.273.0)
   aws-sdk-kms (1.145.0)
   aws-sdk-s3 (1.246.0)
   aws-sigv4 (1.12.1)

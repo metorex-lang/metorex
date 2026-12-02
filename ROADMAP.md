@@ -150,7 +150,7 @@ Metorex follows the newest Ruby release, ruby/spec and mspec as upstream has the
   - Acceptance: `scripts/run_rspec_suite.sh` shows every file's counts matching MRI's
 - [x] ruby-bench at upstream's newest commit, with the benchmarks that changed rerun in the README's table
   - Acceptance: `scripts/check_versions.rb` lists no ruby-bench line
-- [ ] Every submodule under `gems/` at its newest release tag, with `scripts/gem_suite_results.tsv` rerecorded under MRI for each gem that moved
+- [x] Every submodule under `gems/` at its newest release tag, with `scripts/gem_suite_results.tsv` rerecorded under MRI for each gem that moved
   - Acceptance: `scripts/check_versions.rb` lists no gem under `gems/`
 - [x] ruby/spec and ruby/mspec at upstream's newest commits
   - Acceptance: `scripts/check_versions.rb` lists neither, and `scripts/run_ruby_spec.sh` passes
