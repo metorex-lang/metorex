@@ -22,3 +22,8 @@ class Shape
   alias_method :breadth, :width
   def breadth = 2
 end
+class Shape
+  def depth = 1
+  alias_method :depth, :depth
+  def depth = 2
+end

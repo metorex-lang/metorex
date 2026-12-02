@@ -17,6 +17,14 @@ fn cli_w_flag_ignored() {
 }
 
 #[test]
+fn cli_w_flag_writes_no_warning_when_pathname_loads_over_its_kernel_method() {
+    assert_eq!(
+        cli_flags_example_stderr(&["-w"], "requires_pathname.rb"),
+        ""
+    );
+}
+
+#[test]
 fn cli_d_flag_ignored() {
     let output = metorex_cmd()
         .args(["-d", "-e", "puts 4"])

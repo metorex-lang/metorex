@@ -260,11 +260,13 @@ impl VirtualMachine {
             return;
         }
         // Rex's own libraries replace methods of the ones they carry, which
-        // Ruby has no counterpart of.
+        // Ruby has no counterpart of. Ruby reads its `<internal:...>` sources
+        // while it boots, before a program sets `$VERBOSE`, and Metorex reads
+        // some of them the first time a program names what they define.
         if self
             .current_source_file
             .as_deref()
-            .is_some_and(|file| file.starts_with("<metorex>/"))
+            .is_some_and(|file| file.starts_with("<metorex>/") || file.starts_with("<internal:"))
         {
             return;
         }
@@ -281,12 +283,7 @@ impl VirtualMachine {
         else {
             return;
         };
-        let is_alias_of_another = old
-            .provenance
-            .original_name
-            .as_deref()
-            .is_some_and(|original| original != name);
-        let aliased = is_alias_of_another
+        let aliased = old.provenance.original_name.is_some()
             || class.method_names().iter().any(|other| {
                 other != name
                     && class

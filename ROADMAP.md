@@ -213,7 +213,7 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
   - [x] nokogiri, with crass and loofah
 - [ ] Rails: the rails repository's activesupport, activemodel, activerecord on SQLite, actionpack, actionview, actionmailer, activejob, actioncable, activestorage, railties, and rails, with globalid, rails-dom-testing, rails-html-sanitizer, and sprockets-rails
   - [x] activesupport
-  - [ ] activemodel: `scripts/gem_suite_results.tsv` holds MRI's counts for its 58 files and no Metorex counts
+  - [x] activemodel: `scripts/gem_suite_results.tsv` holds MRI's counts for its 58 files and no Metorex counts
     - Acceptance: `scripts/run_gem_suites.sh rails/activemodel` records Metorex counts for every file, and each matches MRI's
   - [ ] activerecord on SQLite: `scripts/gem_suite_results.tsv` holds MRI's counts for its 339 files and no Metorex counts
     - Acceptance: `scripts/run_gem_suites.sh rails/activerecord` records Metorex counts for every file, and each matches MRI's
