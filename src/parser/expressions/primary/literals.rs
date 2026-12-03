@@ -199,7 +199,7 @@ impl Parser<'_> {
     /// interpolations becomes `Regexp.new(<interpolated source>, flags)`, so
     /// the pattern is assembled where the literal is evaluated.
     pub(super) fn regex_expression(
-        &self,
+        &mut self,
         pattern: String,
         flags: String,
         position: Position,
@@ -223,11 +223,16 @@ impl Parser<'_> {
                 bytes: flags.contains('n'),
                 ..crate::regexp::Flags::default()
             };
-            if let Err(trouble) = crate::regexp::Pattern::compile(&pattern, written) {
-                return Err(MetorexError::syntax_error(
-                    format!("{}: /{}/", trouble.0, pattern),
-                    crate::error::SourceLocation::from(position),
-                ));
+            match crate::regexp::Pattern::compile(&pattern, written) {
+                Ok(read) => self
+                    .pattern_warnings
+                    .extend(read.warnings.into_iter().map(|warning| (position, warning))),
+                Err(trouble) => {
+                    return Err(MetorexError::syntax_error(
+                        format!("{}: /{}/", trouble.0, pattern),
+                        crate::error::SourceLocation::from(position),
+                    ));
+                }
             }
             return Ok(regex_literal(pattern, flags.replace('o', ""), position));
         }

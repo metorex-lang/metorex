@@ -140,6 +140,10 @@ impl<'a> Lexer<'a> {
                 line.push(ch);
                 self.advance();
             }
+            // A line ending in `\r\n` ends in `\n` alone in the body.
+            if self.peek() == Some('\n') && line.ends_with('\r') {
+                line.pop();
+            }
 
             let trimmed = if allow_indented_terminator {
                 line.trim_start()

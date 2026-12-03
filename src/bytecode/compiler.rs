@@ -2152,11 +2152,7 @@ impl Compiler {
         position: Position,
     ) -> Result<(), &'static str> {
         let test = to as u8;
-        let integer_sides = [start, end]
-            .into_iter()
-            .filter(|side| matches!(side, Expression::IntLiteral { .. }))
-            .count();
-        let flip = wide(Some(self.unit.flip_flop(position, integer_sides)))?;
+        let flip = wide(Some(self.unit.flip_flop(position)))?;
         self.emit(Instruction::FlipFlopState { to: test, flip }, position);
         let running = self.emit(Instruction::JumpIfTrue { test, target: 0 }, position);
         self.flip_flop_side(start, to, position)?;

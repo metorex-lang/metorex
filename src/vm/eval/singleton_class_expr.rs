@@ -180,7 +180,19 @@ impl VirtualMachine {
                 if let Some(existing) = self.primitive_singleton_classes.get(&key) {
                     return Rc::clone(existing);
                 }
-                let sc = Class::new(singleton_class_display_name(receiver), None);
+                // An exception's singleton class sits above the exception's
+                // own class, as an instance's does.
+                let sc = match (other, self.exception_class(receiver)) {
+                    (View::Exception(details), Some(class)) => Class::new(
+                        format!(
+                            "#<Class:#<{}:0x{:016x}>>",
+                            class.inspect_name(),
+                            Rc::as_ptr(details) as usize
+                        ),
+                        Some(class),
+                    ),
+                    _ => Class::new(singleton_class_display_name(receiver), None),
+                };
                 sc.set_class_var("__singleton__", Object::Bool(true));
                 sc.set_class_var("__attached__", receiver.clone());
                 self.primitive_singleton_kinds |= key.kind_bit();

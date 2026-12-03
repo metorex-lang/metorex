@@ -810,3 +810,23 @@ fn a_file_required_while_verbose_is_true_writes_its_verbose_parse_warnings() {
     let directory = format!("{manifest_dir}/tests/_examples/parse_warnings/");
     assert_eq!(written.replace(&directory, ""), VERBOSE_PARSE_WARNINGS);
 }
+
+#[test]
+fn cli_e_code_warns_as_ruby_reads_a_command_line() {
+    let output = metorex_cmd()
+        .args([
+            "-W",
+            "-e",
+            "x = 1; $_ = 'a'; p 1 if /a/; p 2 if 1..2; p 3 if 'a'; def f; y = 1; end; z = /a**/",
+        ])
+        .output()
+        .expect("failed to execute");
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        concat!(
+            "-e:1: warning: string literal in condition\n",
+            "-e:1: warning: assigned but unused variable - y\n",
+            "-e:1: warning: regular expression has redundant nested repeat operator '*': /a**/\n",
+        )
+    );
+}

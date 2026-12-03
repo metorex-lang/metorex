@@ -60,7 +60,7 @@ module Kernel
     IO.select readers, writers, errored, timeout
   end
 
-  private :select
+  module_function :select
 
   # Ruby calls into the operating system by number here. Metorex does not
   # reach the system call layer at all, which is what Ruby itself reports on
@@ -68,7 +68,7 @@ module Kernel
   def syscall(*args)
     raise NotImplementedError, "syscall() function is unimplemented on this machine"
   end
-  private :syscall
+  module_function :syscall
 
   # Hand each interpreter event to `callable` with the event's name, the
   # file, the line, the method, the binding and the class, until it is set
@@ -87,7 +87,7 @@ module Kernel
     point.enable
     callable
   end
-  private :set_trace_func
+  module_function :set_trace_func
 
   # The report MRI raises for code `eval` refuses, as prism words and lays
   # out each error under the source line it sits on: the class to raise and

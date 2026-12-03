@@ -96,6 +96,7 @@ module RbConfig
   CONFIG["libdir"] = "#{prefix}/lib"
   CONFIG["rubylibprefix"] = "#{CONFIG["libdir"]}/metorex"
   CONFIG["rubylibdir"] = "#{CONFIG["rubylibprefix"]}/#{CONFIG["ruby_version"]}"
+  CONFIG["rubyarchdir"] = CONFIG["archdir"] = "#{CONFIG["rubylibdir"]}/#{CONFIG["arch"]}"
   CONFIG["sitelibdir"] = "#{prefix}/lib/metorex/#{RUBY_VERSION}"
   CONFIG["sitearchdir"] = "#{CONFIG["sitelibdir"]}/#{RUBY_PLATFORM}"
   CONFIG["rubyhdrdir"] = __header_directory__()

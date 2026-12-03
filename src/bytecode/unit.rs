@@ -74,9 +74,8 @@ pub struct Unit {
     /// The `when` arms written with literals that `WhenDispatch` goes to
     /// by value.
     pub when_tables: Vec<WhenTable>,
-    /// The flip-flops written as conditions: where each was written and how
-    /// many of its sides are Integer literals.
-    pub flip_flops: Vec<(Position, usize)>,
+    /// Where each flip-flop written as a condition was written.
+    pub flip_flops: Vec<Position>,
     /// The patterns `MatchPattern` matches, each with whether a value it does
     /// not match is refused, as `=>` refuses one.
     pub patterns: Vec<(crate::ast::MatchPattern, bool)>,
@@ -926,8 +925,8 @@ impl Unit {
         self.when_tables.len() - 1
     }
 
-    pub fn flip_flop(&mut self, position: Position, integer_sides: usize) -> usize {
-        self.flip_flops.push((position, integer_sides));
+    pub fn flip_flop(&mut self, position: Position) -> usize {
+        self.flip_flops.push(position);
         self.flip_flops.len() - 1
     }
 

@@ -1063,3 +1063,12 @@ fn a_substitution_block_returning_a_string_subclass_writes_its_characters() {
     let output = run_example("strings/gsub_block_returning_a_string_subclass.rb");
     assert_eq!(output, "\"b-b\"\n\"c-c\"\n\"d-a\"\n\"e-e\"\n");
 }
+
+#[test]
+fn heredoc_lines_ending_in_carriage_return_and_newline_end_in_newline() {
+    let output = run_example("strings/heredoc_body_with_carriage_returns.rb");
+    assert_eq!(
+        output,
+        "\"Hey\\r\\n\"\n\"Hey\\nJoe\\n\"\n\"Hey\\nJoe\\rx\\n\"\n\"Hey\\r\\n\"\n\"Hey\\n\"\n\"Hey 2\"\n"
+    );
+}

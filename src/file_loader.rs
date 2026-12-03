@@ -312,7 +312,13 @@ pub fn parse_file(source: &str, filename: &str) -> Result<Vec<Statement>, Metore
 }
 
 /// The warnings reading a file gave, each at the place it names.
-pub type ParseWarnings = Vec<(crate::lexer::Position, String)>;
+pub struct ParseWarnings {
+    /// What reading the source gave.
+    pub read: Vec<(crate::lexer::Position, String)>,
+    /// What compiling its regexp literals gave, which Ruby reports after
+    /// the rest.
+    pub patterns: Vec<(crate::lexer::Position, String)>,
+}
 
 /// A file's statements, with the warnings reading it gave whatever the
 /// verbosity.
@@ -324,7 +330,10 @@ pub fn parse_file_with_warnings(
 
     // Parse and return AST, converting parse errors to MetorexError
     let parsed = parser.parse();
-    let warnings = parser.default_warnings().to_vec();
+    let warnings = ParseWarnings {
+        read: parser.default_warnings().to_vec(),
+        patterns: parser.pattern_warnings().to_vec(),
+    };
     parsed
         .map(|statements| (statements, warnings))
         .map_err(|errors| {

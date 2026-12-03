@@ -183,8 +183,10 @@ impl VirtualMachine {
         }
         let (statements, warnings) = parsed?;
 
-        self.report_parse_warnings(&named_path.display().to_string(), &warnings);
-        self.report_verbose_parse_warnings(&named_path.display().to_string(), &source, false);
+        let named = named_path.display().to_string();
+        self.report_parse_warnings(&named, &warnings.read);
+        self.report_verbose_parse_warnings(&named, &source, None);
+        self.report_parse_warnings(&named, &warnings.patterns);
 
         // A file read while measurement is on is counted from here on, which
         // is why the file that turns measurement on is never in the report.

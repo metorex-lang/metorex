@@ -108,6 +108,9 @@ pub struct Parser<'source> {
     /// Whether the bodies of the methods read are kept encoded until first
     /// called. Their bytes last the whole run.
     pub(crate) hold_method_bodies: bool,
+    /// Whether the code was given with `-e`, where a regexp in a condition
+    /// matches `$_` and an integer in a flip-flop compares with `$.`.
+    pub(crate) command_line: bool,
     /// How many block bodies the parser sits inside. `BEGIN` belongs to the
     /// top level of a code unit, so one written inside a block is refused.
     pub(crate) block_body_depth: usize,
@@ -165,6 +168,9 @@ pub struct Parser<'source> {
     /// The warnings given whatever the verbosity, which `default_warnings`
     /// answers.
     pub(crate) default_warnings: Vec<(Position, String)>,
+    /// The warnings Ruby gives about a regexp literal as it compiles one,
+    /// which come after the warnings reading gave.
+    pub(crate) pattern_warnings: Vec<(Position, String)>,
 
     /// The token range of every block body read so far. A bare `it` inside
     /// one of these belongs to that block, not to the block enclosing it.
@@ -523,6 +529,11 @@ impl<'source> Parser<'source> {
         self.hold_method_bodies = true;
     }
 
+    /// Read the code as given with `-e`.
+    pub fn reading_command_line(&mut self) {
+        self.command_line = true;
+    }
+
     pub fn new(tokens: Vec<Token>) -> Self {
         Self::reading(TokenStream::new(tokens))
     }
@@ -555,6 +566,7 @@ impl<'source> Parser<'source> {
             class_body_def_depths: Vec::new(),
             evaluated_in_method: false,
             hold_method_bodies: false,
+            command_line: false,
             block_body_depth: 0,
             refuse_pattern_test: 0,
             pattern_names: std::collections::HashSet::new(),
@@ -570,6 +582,7 @@ impl<'source> Parser<'source> {
             method_anonymous_block: Vec::new(),
             warnings: Vec::new(),
             default_warnings: Vec::new(),
+            pattern_warnings: Vec::new(),
             block_body_ranges: Vec::new(),
             lambda_default_depth: 0,
             seeded_primary: None,
@@ -761,6 +774,12 @@ impl<'source> Parser<'source> {
     /// verbosity, such as a regexp literal written as a condition.
     pub fn default_warnings(&self) -> &[(Position, String)] {
         &self.default_warnings
+    }
+
+    /// The warnings the regexp literals read earned, which Ruby gives as it
+    /// compiles them, whatever the verbosity.
+    pub fn pattern_warnings(&self) -> &[(Position, String)] {
+        &self.pattern_warnings
     }
 
     pub fn warnings(&self) -> &[(Position, String)] {

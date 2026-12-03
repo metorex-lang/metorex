@@ -1887,7 +1887,7 @@ fn yaml_dump_writes_each_value_in_the_style_psych_chooses() {
 #[test]
 fn rbconfig_names_the_library_directories_under_the_prefix() {
     let output = run_example("stdlib/rbconfig_library_directories.rb");
-    assert_eq!(output, "true\ntrue\ntrue\ntrue\ntrue\n");
+    assert_eq!(output, "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n");
 }
 
 #[test]
@@ -2843,4 +2843,10 @@ fn test_stdlib_zlib_memory_levels_execution() {
 fn test_stdlib_random_formatter_on_random_and_securerandom_execution() {
     let output = run_example("stdlib/random_formatter_on_random_and_securerandom.rb");
     assert_eq!(output, "30\ntrue\n5\n6\ntrue\ntrue\ntrue\n4\n36\n");
+}
+
+#[test]
+fn kernel_functions_answer_on_kernel_and_stay_private_on_objects() {
+    let output = run_example("builtins/kernel_functions_answer_on_kernel.rb");
+    assert_eq!(output, "nil\ntrue\ntrue\n");
 }

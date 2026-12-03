@@ -173,6 +173,7 @@ impl VirtualMachine {
         let parsed = parser.parse();
         let source_warnings = parser.warnings().to_vec();
         let default_warnings = parser.default_warnings().to_vec();
+        let pattern_warnings = parser.pattern_warnings().to_vec();
         // Code the interpreter reads but MRI's parser refuses is refused as
         // MRI refuses it.
         let parsed = match parsed {
@@ -269,15 +270,18 @@ impl VirtualMachine {
         };
         // What reading the code found to warn about whatever the
         // verbosity, under the name the code runs as.
-        if !default_warnings.is_empty() {
-            let named = filename.clone().unwrap_or_else(|| {
-                format!(
-                    "(eval at {}:{})",
-                    self.file_for_frames().unwrap_or_default(),
-                    position.line
-                )
+        let warned_name =
+            (!default_warnings.is_empty() || !pattern_warnings.is_empty()).then(|| {
+                filename.clone().unwrap_or_else(|| {
+                    format!(
+                        "(eval at {}:{})",
+                        self.file_for_frames().unwrap_or_default(),
+                        position.line
+                    )
+                })
             });
-            let counted: Vec<_> = default_warnings
+        let counted_from = |warnings: &[(Position, String)]| -> Vec<(Position, String)> {
+            warnings
                 .iter()
                 .map(|(at, warning)| {
                     let mut shifted = *at;
@@ -285,8 +289,10 @@ impl VirtualMachine {
                         ((at.line as i64) - (lineno as i64) + named_lineno).max(0) as usize as u32;
                     (shifted, warning.clone())
                 })
-                .collect();
-            self.report_parse_warnings(&named, &counted);
+                .collect()
+        };
+        if let Some(named) = &warned_name {
+            self.report_parse_warnings(named, &counted_from(&default_warnings));
         }
         // What reading the code found to warn about, which a verbose run
         // reports under the name the code runs as.
@@ -299,6 +305,9 @@ impl VirtualMachine {
                     position,
                 );
             }
+        }
+        if let Some(named) = &warned_name {
+            self.report_parse_warnings(named, &counted_from(&pattern_warnings));
         }
         // A `frozen_string_literal` comment written after code names
         // nothing, and a verbose run says so.

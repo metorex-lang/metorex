@@ -384,6 +384,19 @@ impl VirtualMachine {
             }
             _ => Vec::new(),
         };
+        // Ruby records no backtrace for an exception whose own `backtrace`
+        // answers something when it is first raised.
+        let answers_its_own_backtrace = matches!(
+            exception.view(),
+            View::Exception(held) if held.borrow().backtrace.is_none()
+        ) && self
+            .lookup_method(&exception, "backtrace")
+            .is_some_and(|(_, method)| {
+                crate::vm::method_execution::written_by_the_program(&method)
+            })
+            && self
+                .send_to_object(exception.clone(), "backtrace", Vec::new(), position)
+                .is_ok_and(|answer| !matches!(answer.view(), View::Nil));
         let native_flags: Vec<bool> = flagged.iter().rev().map(|(_, native)| *native).collect();
         let merged: Vec<crate::vm::CallFrame> =
             flagged.into_iter().map(|(frame, _)| frame).collect();
@@ -412,7 +425,7 @@ impl VirtualMachine {
 
             // An exception that already carries a backtrace, from being
             // raised before or from `set_backtrace`, keeps it.
-            if exc.backtrace.is_some() {
+            if exc.backtrace.is_some() || answers_its_own_backtrace {
                 drop(exc);
                 return Object::Exception(exc_ref.clone());
             }

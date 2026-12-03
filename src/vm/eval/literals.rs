@@ -134,26 +134,6 @@ impl VirtualMachine {
         Ok(value)
     }
 
-    /// The Regexp a literal makes.
-    pub(crate) fn evaluate_regex_literal(
-        &mut self,
-        pattern: &str,
-        flags: &str,
-        position: Position,
-    ) -> Object {
-        // A repetition written on a repetition reads as one, which
-        // Ruby says so about where the pattern is read.
-        if pattern.contains("}+")
-            && let Ok(read) =
-                crate::vm::native_methods::regexp_methods::read_pattern(pattern, flags)
-        {
-            for warning in &read.warnings {
-                self.emit_warning_to_stderr(&format!("warning: {warning}"), position);
-            }
-        }
-        Object::Regex(Rc::new(pattern.to_string()), Rc::new(flags.to_string()))
-    }
-
     /// `__FILE__`.
     pub(crate) fn magic_file(&self) -> Object {
         Object::string(self.written_in_file())

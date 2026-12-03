@@ -744,7 +744,7 @@ impl VirtualMachine {
             Instruction::LoadRegex { to, pattern } => {
                 let regex = &unit.regexes[index(pattern)];
                 registers[register(to)] =
-                    self.evaluate_regex_literal(&regex.pattern, &regex.flags, position);
+                    Object::Regex(Rc::new(regex.pattern.clone()), Rc::new(regex.flags.clone()));
             }
             Instruction::LoadFile { to } => registers[register(to)] = self.magic_file(),
             Instruction::LoadDirectory { to } => registers[register(to)] = self.magic_dir(),
@@ -1615,12 +1615,11 @@ impl VirtualMachine {
                 }
             }
             Instruction::FlipFlopState { to, flip } => {
-                let (written_at, integer_sides) = unit.flip_flops[index(flip)];
                 registers[register(to)] =
-                    Object::Bool(self.flip_flop_running(written_at, integer_sides));
+                    Object::Bool(self.flip_flop_running(unit.flip_flops[index(flip)]));
             }
             Instruction::FlipFlopSet { on, flip } => {
-                self.set_flip_flop(unit.flip_flops[index(flip)].0, on != 0);
+                self.set_flip_flop(unit.flip_flops[index(flip)], on != 0);
             }
             Instruction::LineIs { to, constant } => {
                 let line = unit.constants[index(constant)].clone();

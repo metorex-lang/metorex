@@ -832,3 +832,12 @@ fn a_gem_library_found_ahead_of_its_metorex_build_loads_the_metorex_build() {
     let output = run_example("require/gem_library_found_ahead_of_its_metorex_build.rb");
     assert_eq!(output, "the build for metorex\n");
 }
+
+#[test]
+fn bundled_gems_warns_once_of_a_library_leaving_the_default_gems() {
+    let output = run_example("loading/bundled_gems_warns_of_a_library_leaving_the_default_gems.rb");
+    assert_eq!(
+        output,
+        "bundled_gems_warns_of_a_library_leaving_the_default_gems.rb:7: warning: tsort was loaded from the standard library, but will no longer be part of the default gems starting from Ruby 4.1.0 Install tsort from RubyGems.\n"
+    );
+}

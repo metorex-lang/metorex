@@ -356,11 +356,9 @@ impl VirtualMachine {
             let slot = Object::Int(name_index as i64 + 1);
             let name = original_group_name(name).to_string();
             let matched = found.get(*group).is_some();
-            match names.get(name.as_str()) {
+            match names.get(&group_name_slot(&name)) {
                 Some(_) if !matched => {}
-                _ => {
-                    names.insert(name.into(), slot);
-                }
+                _ => insert_group_name(&mut names, &name, slot),
             }
         }
         let Some(match_data_class) = self.globals().get("MatchData") else {
@@ -560,14 +558,13 @@ impl VirtualMachine {
                 let mut captures: crate::object::HashEntries = Default::default();
                 for (slot, name) in named_groups(pattern, flags) {
                     let number = Object::Int(slot as i64);
-                    match captures.get(name.as_str()).view() {
+                    match captures.get(&group_name_slot(&name)).view() {
                         Some(View::Array(existing)) => existing.borrow_mut().push(number),
-                        _ => {
-                            captures.insert(
-                                name.into(),
-                                Object::Array(Rc::new(RefCell::new(vec![number]))),
-                            );
-                        }
+                        _ => insert_group_name(
+                            &mut captures,
+                            &name,
+                            Object::Array(Rc::new(RefCell::new(vec![number]))),
+                        ),
                     }
                 }
                 Ok(Some(Object::Dict(Rc::new(RefCell::new(captures)))))
@@ -804,6 +801,22 @@ fn multibyte_width(named: &str, bytes: &[u8]) -> usize {
 
 /// The names a pattern gives its capture groups, in the order they are
 /// written.
+/// The slot a group's name takes as a key of a Hash, which for a name that
+/// reads as a number, as `.42` does, is not the name's own text.
+fn group_name_slot(name: &str) -> crate::object::Slot {
+    crate::vm::utils::object_to_dict_key(&Object::string(name.to_string())).unwrap_or_default()
+}
+
+/// Keys `value` by a group's name, as a String key.
+fn insert_group_name(pairs: &mut crate::object::HashEntries, name: &str, value: Object) {
+    let key = Object::string(name.to_string());
+    let slot = group_name_slot(name);
+    if !crate::vm::utils::is_primitive_key(&key) {
+        crate::vm::native_methods::remember_key_object(pairs, &slot, &key);
+    }
+    pairs.insert(slot, value);
+}
+
 fn group_names(pattern: &str) -> Vec<String> {
     let letters: Vec<char> = pattern.chars().collect();
     let mut names = Vec::new();

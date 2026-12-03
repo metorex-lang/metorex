@@ -732,22 +732,10 @@ impl VirtualMachine {
         )
     }
 
-    /// Whether the flip-flop written at `position` is on. The first time it
-    /// is read, a number written as one of its `integer_sides` sides is
-    /// warned about in verbose mode: it is compared against the line the
-    /// last read left off at, which is rarely what the program meant.
-    pub(crate) fn flip_flop_running(&mut self, position: Position, integer_sides: usize) -> bool {
+    /// Whether the flip-flop written at `position` is on.
+    pub(crate) fn flip_flop_running(&mut self, position: Position) -> bool {
         let site = self.flip_flop_site(position);
-        if let Some(running) = self.flip_flops.get(&site) {
-            return *running;
-        }
-        self.flip_flops.insert(site, false);
-        if matches!(self.globals().get("VERBOSE").view(), Some(View::Bool(true))) {
-            for _ in 0..integer_sides {
-                self.emit_warning_to_stderr("warning: integer literal in flip-flop", position);
-            }
-        }
-        false
+        *self.flip_flops.entry(site).or_insert(false)
     }
 
     /// Turn the flip-flop written at `position` on or off.

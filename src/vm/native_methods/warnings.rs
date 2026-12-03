@@ -21,7 +21,15 @@ impl VirtualMachine {
 
     /// Write the warnings MRI gives reading `source` only when `$VERBOSE` is
     /// true, such as a local assigned and never read, as prism words them.
-    pub fn report_verbose_parse_warnings(&mut self, named: &str, source: &str, main_script: bool) {
+    /// `main_script` holds the command line switches prism reads the main
+    /// script under, `"e"` for code given with `-e`, and is None for a
+    /// required file.
+    pub fn report_verbose_parse_warnings(
+        &mut self,
+        named: &str,
+        source: &str,
+        main_script: Option<&str>,
+    ) {
         if !matches!(self.globals().get("VERBOSE").view(), Some(View::Bool(true))) {
             return;
         }

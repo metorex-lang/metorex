@@ -221,12 +221,14 @@ impl Parser<'_> {
     /// `and`, `or` and parentheses.
     pub(crate) fn warn_literal_condition(&mut self, condition: &Expression) {
         match condition {
+            Expression::RegexLiteral { .. } if self.command_line => {}
             Expression::RegexLiteral { position, .. } => self
                 .default_warnings
                 .push((*position, "regex literal in condition".to_string())),
             Expression::StringLiteral { position, .. } => self
                 .default_warnings
                 .push((*position, "string literal in condition".to_string())),
+            Expression::Range { .. } if self.command_line => {}
             Expression::Range { start, end, .. } => {
                 for bound in [start, end] {
                     if let Expression::IntLiteral { position, .. } = bound.as_ref() {

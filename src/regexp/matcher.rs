@@ -69,7 +69,7 @@ const STEPS_BEFORE_REMEMBERING: u64 = 4096;
 
 /// How many pieces deep one match may go. Each sits on a stack frame, and a
 /// pattern that would nest further than this is one no answer is waiting for.
-const NESTING_LIMIT: u32 = 200_000;
+const NESTING_LIMIT: u32 = 2_000_000;
 
 /// How many pieces deep a match goes on one stack before it moves on to a
 /// fresh one, and how large each fresh one is. A stack's pages are only

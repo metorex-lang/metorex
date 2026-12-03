@@ -818,21 +818,6 @@ impl VirtualMachine {
             // Like `#backtrace`, nil until the exception is raised, and the
             // same Array on every call afterwards.
             "backtrace_locations" => {
-                // A class whose own `backtrace` answers something is one
-                // `raise` records no backtrace for, so it has no locations.
-                if self
-                    .lookup_method(receiver, "backtrace")
-                    .is_some_and(|(_, method)| {
-                        crate::vm::method_execution::written_by_the_program(&method)
-                    })
-                    && !matches!(
-                        self.send_to_object(receiver.clone(), "backtrace", Vec::new(), position)?
-                            .view(),
-                        View::Nil
-                    )
-                {
-                    return Ok(Some(Object::Nil));
-                }
                 if let Some(cached) = exception.borrow().backtrace_locations_array.clone() {
                     return Ok(Some(cached));
                 }

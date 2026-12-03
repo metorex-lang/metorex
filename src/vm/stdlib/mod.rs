@@ -414,6 +414,7 @@ const EMBEDDED_LIBRARIES: &[(&[&str], &str)] = &[
     (&["continuation"], carried_source!("continuation.rb")),
     (&["pstore"], carried_source!("pstore.rb")),
     (&["benchmark"], carried_source!("benchmark.rb")),
+    (&["bundled_gems"], carried_source!("bundled_gems.rb")),
     (&["un"], carried_source!("un.rb")),
     (&["fileutils"], carried_source!("fileutils.rb")),
     (&["tmpdir"], carried_source!("tmpdir.rb")),

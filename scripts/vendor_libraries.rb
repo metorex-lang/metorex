@@ -1,7 +1,8 @@
 # Copies the default gems MRI writes in Ruby that metorex carries unchanged,
 # erb, ipaddr, json, net-http, net-protocol, open-uri, optparse, psych,
-# tempfile, tmpdir, uri, yaml, and openssl's buffering.rb, into
-# src/vm/stdlib, where
+# tempfile, tmpdir, uri, yaml, and openssl's buffering.rb, with
+# bundled_gems.rb, which Bundler loads to warn of a library leaving the
+# default gems, into src/vm/stdlib, where
 # `require` finds each file by feature name through the table in
 # src/vm/stdlib/mod.rs.
 #
@@ -51,6 +52,8 @@ versions = sources.map do |name, base, patterns|
   end
   "#{name} #{release.default_gem_version(name)}"
 end
+
+File.write(File.join(stdlib, "bundled_gems.rb"), File.read(File.join(lib, "bundled_gems.rb")))
 
 # RubyGems leaves an installed json of the version carried here to the
 # carried copy, and builds any other version for metorex.

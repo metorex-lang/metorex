@@ -472,11 +472,11 @@ impl SerializedReading<'_> {
 /// The warnings prism gives at its verbose level for `source`, each with the
 /// line it is on, as MRI writes them when `$VERBOSE` is true. The serialized
 /// result holds them ahead of the tree, which is not read.
-pub fn prism_verbose_warnings(source: &str, main_script: bool) -> Vec<(usize, String)> {
+pub fn prism_verbose_warnings(source: &str, main_script: Option<&str>) -> Vec<(usize, String)> {
     let options = serialized_options(&PrismReading {
         start_line: 1,
-        command_line: "",
-        main_script,
+        command_line: main_script.unwrap_or(""),
+        main_script: main_script.is_some(),
         partial_script: false,
         scopes: None,
         whole_file: true,

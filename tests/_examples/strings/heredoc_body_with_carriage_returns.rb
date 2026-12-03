@@ -1,0 +1,6 @@
+p eval("<<TEXT\nHey\r\r\nTEXT")
+p eval("<<TEXT\nHey\r\nJoe\r\nTEXT")
+p eval("<<~TEXT\n  Hey\r\n  Joe\rx\nTEXT")
+p eval("<<'TEXT'\nHey\r\r\nTEXT")
+p eval("<<-TEXT\nHey\r\n  TEXT")
+p eval("<<TEXT.chomp\nHey \#{1 + 1}\r\r\nTEXT")

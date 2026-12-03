@@ -361,3 +361,12 @@ fn an_exception_class_that_writes_its_own_backtrace_is_reported_with_it() {
         )
     );
 }
+
+#[test]
+fn an_exception_extended_after_it_was_raised_keeps_its_locations_and_class() {
+    let output = run_example("errors/extended_backtrace_locations_calls_super.rb");
+    assert_eq!(
+        output,
+        "[12, 19]\n[\"#<Class:#<NoMethodError:0x>>\", \"TrimmedBacktrace\", \"NoMethodError\"]\nnil\n"
+    );
+}

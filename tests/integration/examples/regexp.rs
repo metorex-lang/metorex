@@ -577,3 +577,38 @@ fn test_regexp_byte_escape_runs_spell_characters_execution() {
         "true\ntrue\ntrue\n\"x &#x2028; y\"\ntrue\n2\ntrue\n"
     );
 }
+
+#[test]
+fn a_group_name_that_reads_as_a_number_stays_a_string_key() {
+    let output = run_example("regexp/group_name_that_reads_as_a_number.rb");
+    assert_eq!(
+        output,
+        "{\".42\" => [1], \"a\" => [2]}\n\"a\"\n{\".42\" => \"a\", \"a\" => nil}\n"
+    );
+}
+
+#[test]
+fn a_long_subject_through_an_atomic_repetition_matches_or_fails_without_giving_up() {
+    let output = run_example("regexp/long_subject_through_an_atomic_repetition.rb");
+    assert_eq!(output, "nil\n0\n");
+}
+
+#[test]
+fn a_repetition_written_on_a_short_repetition_warns_as_ruby_reduces_it() {
+    let output = run_example("regexp/nested_repeat_warnings.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "warning: regular expression has redundant nested repeat operator '*': /a**/\n",
+            "warning: nested repeat operator '+' and '*' was replaced with '*' in regular expression: /(?:a+)*/\n",
+            "warning: nested repeat operator '*' and '??' was replaced with '+ and ??' in regular expression: /(?:a*)??/\n",
+            "warning: nested repeat operator '??' and '+' was replaced with '*?' in regular expression: /a??+/\n",
+            "warning: nested repeat operator '+?' and '??' was replaced with '*?' in regular expression: /(?:a+?)??/\n",
+            "warning: regular expression has redundant nested repeat operator '+': /a{1,}+/\n",
+            "warning: nested repeat operator '?' and '*' was replaced with '*' in regular expression: /a{0,1}*/\n",
+            "warning: nested repeat operator '+' and '*' was replaced with '*' in regular expression: /a+*/\n",
+            "flip_flop.rb:1: warning: integer literal in flip-flop\n",
+            "flip_flop.rb:1: warning: integer literal in flip-flop\n",
+        )
+    );
+}

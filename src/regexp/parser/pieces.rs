@@ -111,11 +111,15 @@ impl Parser {
 
     /// One item with whatever repetition follows it.
     pub(crate) fn parse_piece(&mut self) -> Read<Node> {
+        let opened = self.at;
         let atom = self.parse_atom()?;
-        self.parse_repetition(atom)
+        let plain_group = self.letters[opened..].starts_with(&['(', '?', ':']);
+        self.parse_repetition(atom, plain_group)
     }
 
-    pub(crate) fn parse_repetition(&mut self, atom: Node) -> Read<Node> {
+    /// The repetitions that follow `atom`. `plain_group` says the atom was
+    /// written as `(?:...)`, through which Ruby sees the repetition inside.
+    pub(crate) fn parse_repetition(&mut self, atom: Node, plain_group: bool) -> Read<Node> {
         self.skip_ignored();
         let (least, most) = match self.peek() {
             Some('*') => {
@@ -135,17 +139,14 @@ impl Parser {
                 // repetition rather than saying how this one gives ground.
                 Some((least, most)) if most == Some(least) => {
                     let repeated = self.repeat_node(atom, least, most, Greed::Greedy);
-                    return self.parse_repetition(repeated);
+                    return self.parse_repetition(repeated, false);
                 }
                 // A `+` after a counted range is a repetition of a
-                // repetition rather than a refusal to give ground, which
-                // Ruby says so about.
+                // repetition rather than a refusal to give ground.
                 Some((least, most)) if self.peek() == Some('+') => {
-                    self.warnings.push(
-                        "nested repeat operator '+' and '{n}' was replaced with '*'".to_string(),
-                    );
+                    self.note_nested_repeat(&atom, plain_group, least, most, Greed::Greedy);
                     let repeated = self.repeat_node(atom, least, most, Greed::Greedy);
-                    return self.parse_repetition(repeated);
+                    return self.parse_repetition(repeated, false);
                 }
                 Some(counted) => counted,
                 None => return Ok(atom),
@@ -170,12 +171,58 @@ impl Parser {
         {
             return Err(Trouble("min repeat greater than max repeat".to_string()));
         }
+        self.note_nested_repeat(&atom, plain_group, least, most, greed);
         let repeated = self.repeat_node(atom, least, most, greed);
         // `a**` is a repetition of a repetition, which Ruby reads as one.
-        self.parse_repetition(repeated)
+        self.parse_repetition(repeated, false)
     }
 
     /// One piece repeated, remembering which group the repetition repeats.
+    /// Ruby's warning for a `?`, `*`, or `+` written on another, which it
+    /// reads as one repetition.
+    fn note_nested_repeat(
+        &mut self,
+        target: &Node,
+        plain_group: bool,
+        least: u32,
+        most: Option<u32>,
+        greed: Greed,
+    ) {
+        let mut inner = target;
+        while plain_group && let Node::Group(held) = inner {
+            inner = held;
+        }
+        let Node::Repeat {
+            least: inner_least,
+            most: inner_most,
+            greed: inner_greed,
+            ..
+        } = inner
+        else {
+            return;
+        };
+        let (Some(inner_kind), Some(outer_kind)) = (
+            ShortRepeat::of(*inner_least, *inner_most, *inner_greed),
+            ShortRepeat::of(least, most, greed),
+        ) else {
+            return;
+        };
+        let written: String = self.letters.iter().collect();
+        let warning = match inner_kind.reduced_with(outer_kind) {
+            Reduction::Kept => return,
+            Reduction::Redundant => format!(
+                "regular expression has redundant nested repeat operator '{}': /{written}/",
+                inner_kind.written()
+            ),
+            Reduction::Replaced(replacement) => format!(
+                "nested repeat operator '{}' and '{}' was replaced with '{replacement}' in regular expression: /{written}/",
+                inner_kind.written(),
+                outer_kind.written()
+            ),
+        };
+        self.warnings.push(warning);
+    }
+
     pub(crate) fn repeat_node(
         &self,
         atom: Node,
@@ -520,4 +567,60 @@ fn one_code_point_per_escape(source: &str) -> Vec<char> {
         at += 1;
     }
     written
+}
+
+/// A repetition Ruby writes with one or two letters: `?`, `*`, `+`, and the
+/// lazy `??`, `*?`, `+?`.
+#[derive(Clone, Copy)]
+struct ShortRepeat(usize);
+
+/// What Ruby makes of one short repetition written on another.
+enum Reduction {
+    Kept,
+    Redundant,
+    Replaced(&'static str),
+}
+
+const SHORT_REPEATS: [&str; 6] = ["?", "*", "+", "??", "*?", "+?"];
+
+/// Onigmo's table, by the inner repetition and then the outer one.
+const REDUCTIONS: [[Option<&str>; 6]; 6] = {
+    const DEL: Option<&str> = Some("");
+    const KEPT: Option<&str> = None;
+    [
+        [DEL, Some("*"), Some("*"), Some("??"), Some("*?"), KEPT],
+        [DEL, DEL, DEL, Some("+ and ??"), Some("+ and ??"), DEL],
+        [Some("*"), Some("*"), DEL, KEPT, Some("+ and ??"), DEL],
+        [DEL, Some("*?"), Some("*?"), DEL, Some("*?"), Some("*?")],
+        [DEL, DEL, DEL, DEL, DEL, DEL],
+        [KEPT, KEPT, KEPT, Some("*?"), Some("*?"), DEL],
+    ]
+};
+
+impl ShortRepeat {
+    fn of(least: u32, most: Option<u32>, greed: Greed) -> Option<Self> {
+        let shape = match (least, most) {
+            (0, Some(1)) => 0,
+            (0, None) => 1,
+            (1, None) => 2,
+            _ => return None,
+        };
+        match greed {
+            Greed::Greedy => Some(Self(shape)),
+            Greed::Lazy => Some(Self(shape + 3)),
+            Greed::Possessive => None,
+        }
+    }
+
+    fn written(self) -> &'static str {
+        SHORT_REPEATS[self.0]
+    }
+
+    fn reduced_with(self, outer: Self) -> Reduction {
+        match REDUCTIONS[self.0][outer.0] {
+            None => Reduction::Kept,
+            Some("") => Reduction::Redundant,
+            Some(replacement) => Reduction::Replaced(replacement),
+        }
+    }
 }

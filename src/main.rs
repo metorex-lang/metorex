@@ -181,7 +181,11 @@ fn run_inline(cli: &Cli, code: &str, named: &str) -> ! {
             .or_else(metorex::vm::locale_encoding_name);
         let lexer = Lexer::new(code).with_source_encoding(source_encoding.clone());
         let tokens = lexer.tokenize();
-        let parsed = Parser::new(tokens).parse();
+        let mut parser = Parser::new(tokens);
+        parser.reading_command_line();
+        let parsed = parser.parse();
+        let warnings = parser.default_warnings().to_vec();
+        let pattern_warnings = parser.pattern_warnings().to_vec();
         let prism_refused = prism_refuses_main_script(code, cli);
         let mut vm = VirtualMachine::new();
         apply_cli_flags(&mut vm, cli);
@@ -195,6 +199,9 @@ fn run_inline(cli: &Cli, code: &str, named: &str) -> ! {
             process::exit(vm.run_at_exit_handlers(1, None));
         }
         let program = parsed.unwrap_or_default();
+        vm.report_parse_warnings(named, &warnings);
+        vm.report_verbose_parse_warnings(named, code, Some("e"));
+        vm.report_parse_warnings(named, &pattern_warnings);
         // `--ast` dumps code given with `-e` the way it dumps a file.
         if cli.ast {
             for statement in &program {
@@ -328,6 +335,7 @@ fn real_main_after_inline(cli: Cli) {
     parser.hold_method_bodies();
     let parsed = parser.parse();
     let warnings = parser.default_warnings().to_vec();
+    let pattern_warnings = parser.pattern_warnings().to_vec();
     drop(parser);
     let errors = parsed.as_ref().err().cloned().unwrap_or_default();
     if let Some(messages) =
@@ -340,7 +348,8 @@ fn real_main_after_inline(cli: Cli) {
         process::exit(vm.run_at_exit_handlers(1, None));
     }
     vm.report_parse_warnings(filename, &warnings);
-    vm.report_verbose_parse_warnings(filename, &source, true);
+    vm.report_verbose_parse_warnings(filename, &source, Some(""));
+    vm.report_parse_warnings(filename, &pattern_warnings);
     let program = parsed.unwrap_or_default();
 
     if cli.debug {
