@@ -71,14 +71,6 @@ RUN case "$TARGETARCH" in \
 # unpacked, so what it holds is found without being told where to look.
 ENV PATH=/usr/local/ruby/bin:$PATH
 
-ENV RUSTUP_HOME=/usr/local/rustup \
-    CARGO_HOME=/usr/local/cargo \
-    PATH=/usr/local/cargo/bin:$PATH
-
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-  | sh -s -- -y --default-toolchain stable --profile minimal \
-       --component rustfmt --component clippy --component llvm-tools-preview
-
 # The container runs as an account of its own rather than as root, since a
 # test that asks what a file refuses passes for root whatever the file says.
 # The account is given the ids the host builds under, so what it writes to the
@@ -87,11 +79,31 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 ARG UID=1000
 ARG GID=1000
 # The base image already has an `ubuntu` account with id 1000, the id a Linux
-# host's first user and the Harness CI checkout both build under, so whatever
-# account holds the id is removed first.
+# host's first user and the Jenkins pods build under, so whatever account
+# holds the id is removed first.
 RUN if existing=$(getent passwd "$UID"); then userdel --remove "${existing%%:*}"; fi \
   && if ! getent group "$GID" >/dev/null; then groupadd --gid "$GID" builder; fi \
   && useradd --uid "$UID" --gid "$GID" --create-home --shell /bin/bash builder
+
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH
+
+# The toolchain is installed by that account, so it can build with it and
+# the volume mounted over the registry takes the same ownership. Changing
+# ownership after a root install rewrites every file of the toolchain, which
+# under rootless BuildKit takes longer than the stage allows. The build
+# directory and the directory the spec suite compiles C extensions into
+# belong to it too, so the volume mounted over each can be written to.
+RUN mkdir -p "$RUSTUP_HOME" "$CARGO_HOME/registry" /work/target /work/ruby/spec/ext \
+  && chown "$UID:$GID" "$RUSTUP_HOME" "$CARGO_HOME" "$CARGO_HOME/registry" \
+       /work /work/target /work/ruby /work/ruby/spec /work/ruby/spec/ext
+
+USER builder
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+  | sh -s -- -y --default-toolchain stable --profile minimal \
+       --component rustfmt --component clippy --component llvm-tools-preview
 
 # Coverage compiles the tests its own way, so the tool CI measures with is
 # part of the image rather than something to install when a run needs it.
@@ -103,19 +115,5 @@ RUN cargo install cargo-llvm-cov --locked
 # report for Jenkins.
 RUN cargo install cargo-nextest --locked
 
-# The toolchain is left writable so that account can build with it, and the
-# registry belongs to it in the image, so the volume mounted over that path
-# when the container runs takes the same ownership.
-RUN chmod -R a+rwX "$CARGO_HOME" "$RUSTUP_HOME" \
-  && mkdir -p "$CARGO_HOME/registry" \
-  && chown -R "$UID:$GID" "$CARGO_HOME/registry"
-
-# The build directory and the directory the spec suite compiles C extensions
-# into belong to that account in the image, so the volume mounted over each
-# when the container runs takes the same ownership and can be written to.
-RUN mkdir -p /work/target /work/ruby/spec/ext \
-  && chown "$UID:$GID" /work /work/target /work/ruby /work/ruby/spec /work/ruby/spec/ext
-
-USER builder
 WORKDIR /work
 CMD ["cargo", "test"]
