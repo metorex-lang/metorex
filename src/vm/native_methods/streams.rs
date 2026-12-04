@@ -309,6 +309,7 @@ impl VirtualMachine {
                 self.note_waited_descriptor(number, false);
                 self.wait_for_other_threads(position);
                 self.raise_if_thread_killed(position)?;
+                self.deliver_pending_signals(position)?;
                 if self.open_streams.number_of(handle).is_none() {
                     return Err(closed_in_another_thread(position));
                 }
@@ -620,6 +621,7 @@ impl VirtualMachine {
                             self.note_waited_descriptor(number, true);
                             self.wait_for_other_threads(position);
                             self.raise_if_thread_killed(position)?;
+                            self.deliver_pending_signals(position)?;
                             if self.open_streams.number_of(handle).is_none() {
                                 return Err(closed_in_another_thread(position));
                             }
@@ -661,6 +663,7 @@ impl VirtualMachine {
                         self.note_waited_descriptor(number, false);
                         self.wait_for_other_threads(position);
                         self.raise_if_thread_killed(position)?;
+                        self.deliver_pending_signals(position)?;
                         if self.open_streams.number_of(handle).is_none() {
                             return Err(crate::vm::errors::simple_exception(
                                 "IOError",
@@ -696,6 +699,7 @@ impl VirtualMachine {
                         self.note_waited_descriptor(number, false);
                         self.wait_for_other_threads(position);
                         self.raise_if_thread_killed(position)?;
+                        self.deliver_pending_signals(position)?;
                         if self.open_streams.number_of(handle).is_none() {
                             return Err(crate::vm::errors::simple_exception(
                                 "IOError",
@@ -958,6 +962,7 @@ impl VirtualMachine {
                                 self.note_waited_descriptor(number, false);
                                 self.wait_for_other_threads(position);
                                 self.raise_if_thread_killed(position)?;
+                                self.deliver_pending_signals(position)?;
                                 if self.open_streams.number_of(handle).is_none() {
                                     break;
                                 }

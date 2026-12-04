@@ -279,6 +279,7 @@ impl VirtualMachine {
                     self.note_wake_deadline(deadline);
                     self.wait_for_other_threads(position);
                     self.raise_if_thread_killed(position)?;
+                    self.deliver_pending_signals(position)?;
                     // A `Timeout.timeout` limit that passes while the read
                     // waits ends the read where it stands.
                     self.raise_expired_timeout(position)?;

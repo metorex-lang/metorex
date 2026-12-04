@@ -403,3 +403,9 @@ fn test_sockets_getc_waits_for_a_byte() {
         )
     );
 }
+
+#[test]
+fn a_unix_datagram_socket_connects_to_a_path_and_writes_to_it() {
+    let output = run_example("sockets/unix_datagram_connect_and_write.rb");
+    assert_eq!(output, "7\n\"READY=1\"\n0\n\"STATUS=up\"\nErrno::ENOENT\n");
+}

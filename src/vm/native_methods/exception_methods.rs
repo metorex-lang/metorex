@@ -535,11 +535,15 @@ impl VirtualMachine {
             // whatever `to_s` answers, and as the class name alone when that
             // is empty.
             "inspect" => {
+                let mut binary = false;
                 let rendered = match self
                     .send_to_object(receiver.clone(), "to_s", vec![], position)?
                     .view()
                 {
-                    View::String(text) => text.as_str().to_string(),
+                    View::String(text) => {
+                        binary = text.reads_bytes();
+                        text.as_str().to_string()
+                    }
                     other => other.to_string(),
                 };
                 let class_name = {
@@ -550,11 +554,17 @@ impl VirtualMachine {
                         None => details.exception_type.clone(),
                     }
                 };
-                Ok(Some(Object::string(if rendered.is_empty() {
+                let inspected = if rendered.is_empty() {
                     class_name
                 } else {
                     format!("#<{}: {}>", class_name, rendered)
-                })))
+                };
+                // A message of bytes keeps them, in the binary encoding.
+                Ok(Some(if binary {
+                    Object::binary_string(inspected)
+                } else {
+                    Object::string(inspected)
+                }))
             }
             // Ruby's `#full_message` is the rendering an uncaught exception
             // gets on stderr: the backtrace plus the detailed message, with

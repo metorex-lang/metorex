@@ -30,6 +30,29 @@ impl VirtualMachine {
         Ok(Object::Int(named as i64))
     }
 
+    /// Points a datagram socket in the Unix family at the path its
+    /// messages go to when none is named with them.
+    pub(crate) fn socket_unix_datagram_connect(
+        &mut self,
+        handle: u64,
+        text: String,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        let socket = self
+            .open_sockets
+            .unix_datagrams
+            .get(&handle)
+            .ok_or_else(|| refused(position, "connect on a closed socket".to_string()))?;
+        socket.connect(&text).map_err(|problem| {
+            crate::vm::errors::simple_exception(
+                errno_class(&problem),
+                &format!("connect({text}): {problem}"),
+                position,
+            )
+        })?;
+        Ok(Object::Int(0))
+    }
+
     pub(crate) fn socket_unix_datagram_send(
         &mut self,
         handle: u64,
@@ -100,6 +123,7 @@ impl VirtualMachine {
                     self.note_wake_deadline(deadline);
                     self.wait_for_other_threads(position);
                     self.raise_if_thread_killed(position)?;
+                    self.deliver_pending_signals(position)?;
                     if self.other_threads_are_waiting() {
                         deadline = (std::time::Instant::now() + WAIT_LIMIT).min(waited_enough);
                     }
@@ -266,6 +290,7 @@ impl VirtualMachine {
                     self.note_wake_deadline(deadline);
                     self.wait_for_other_threads(position);
                     self.raise_if_thread_killed(position)?;
+                    self.deliver_pending_signals(position)?;
                     if self.other_threads_are_waiting() {
                         deadline = (std::time::Instant::now() + WAIT_LIMIT).min(waited_enough);
                     }

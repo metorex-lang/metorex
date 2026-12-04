@@ -235,3 +235,9 @@ fn term_stops_a_worker_forked_from_a_thread() {
     let output = run_example("signals/term_stops_a_worker_forked_from_a_thread.rb");
     assert_eq!(output, "\"ping\\n\"\n\"stopped\\n\"\ntrue\n");
 }
+
+#[test]
+fn a_chld_trap_runs_while_the_main_thread_waits_on_a_read_beside_another_thread() {
+    let output = run_example("signals/chld_trap_runs_in_a_forked_child_blocked_on_a_read.rb");
+    assert_eq!(output, "reaped every child\ntrue\n");
+}

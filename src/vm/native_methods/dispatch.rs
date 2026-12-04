@@ -322,6 +322,11 @@ impl VirtualMachine {
             {
                 return Ok(Some(result));
             }
+            if let Some(result) =
+                self.call_inherited_class_methods(class_rc, method_name, arguments, position)?
+            {
+                return Ok(Some(result));
+            }
         }
 
         // An instance of a Module subclass is a module: give it the Module

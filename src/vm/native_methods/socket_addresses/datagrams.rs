@@ -131,6 +131,7 @@ impl VirtualMachine {
                     self.note_wake_deadline(deadline);
                     self.wait_for_other_threads(position);
                     self.raise_if_thread_killed(position)?;
+                    self.deliver_pending_signals(position)?;
                     // A turn handed to a thread that could still send
                     // buys more time, up to the ceiling.
                     if self.other_threads_are_waiting() {

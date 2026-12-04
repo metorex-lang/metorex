@@ -1274,3 +1274,12 @@ fn gsub_bang_writes_a_block_result_as_utf8_after_binary_text_was_appended() {
         "#<Encoding:UTF-8>\n\"http://example.com/Café/b\"\ntrue\n26\n\"aéc\"\n\"abü\"\n"
     );
 }
+
+#[test]
+fn exception_inspect_keeps_the_bytes_of_a_binary_message() {
+    let output = run_example("encodings/exception_inspect_keeps_a_binary_message.rb");
+    assert_eq!(
+        output,
+        "#<Encoding:BINARY (ASCII-8BIT)>\n43\n\"#<RuntimeError: Bad protocol HTTP/1.1\\xC2\\x9B31m>\"\ntrue\n52\n"
+    );
+}

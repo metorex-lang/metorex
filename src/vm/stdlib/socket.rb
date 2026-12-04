@@ -1388,7 +1388,11 @@ class Addrinfo
   # A socket connected to this address. The connection is handed to a block
   # when one is given, and closed after it.
   def connect(timeout: nil)
-    held = if @afamily == Socket::AF_UNIX
+    held = if @afamily == Socket::AF_UNIX && @socktype == Socket::SOCK_DGRAM
+             opened = Socket.new :UNIX, :DGRAM
+             opened.connect to_sockaddr
+             opened
+           elsif @afamily == Socket::AF_UNIX
              Socket.unix @address
            elsif @socktype == Socket::SOCK_DGRAM
              # A socket carrying each message on its own is pointed at the
@@ -2950,6 +2954,12 @@ class Socket
 
   def connect(sockaddr)
     return connect_unix(sockaddr) if unix? && !datagram?
+    if unix?
+      path = Socket.unpack_sockaddr_un sockaddr
+      Socket.__net__ "unix_dgram_connect", @handle, path, 0
+      @connected_to = path
+      return 0
+    end
     port, address = Socket.unpack_sockaddr_in sockaddr
     if datagram?
       @handle = Socket.__net__("udp_open", 0, "0.0.0.0", 0) if @handle.nil?
@@ -3174,7 +3184,10 @@ class Socket
   # characters, keeping the encoding it was tagged with.
   def recv(length = nil, flags = 0, buffer = nil)
     held =
-      if datagram?
+      if datagram? && unix?
+        Socket.__net__("unix_dgram_receive", @handle, "",
+                       length.nil? ? 0 : length.to_i)[0]
+      elsif datagram?
         Socket.__net__("udp_receive", @handle, flags.to_i.to_s,
                        length.nil? ? 0 : length.to_i)[0]
       else

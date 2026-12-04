@@ -96,3 +96,12 @@ fn test_oop_class_method_super_no_parens_execution() {
     let output = run_example("oop/class_method_super_no_parens.rb");
     assert_eq!(output, CLASS_METHOD_SUPER_OUTPUT);
 }
+
+#[test]
+fn a_core_class_subclass_answers_and_supers_to_its_native_class_methods() {
+    let output = run_example("oop/core_subclass_inherits_native_class_methods.rb");
+    assert_eq!(
+        output,
+        "#<Encoding:UTF-8>\n[\"utf-8\"]\n#<Encoding:BINARY (ASCII-8BIT)>\n\"x\"\n{}\nMoment\n"
+    );
+}

@@ -784,6 +784,16 @@ impl VirtualMachine {
         {
             return Ok(Some(result));
         }
+        if matches!(self_object.view(), View::Class(_))
+            && let Some(result) = self.call_inherited_class_methods(
+                self_class,
+                method_name,
+                &evaluated_args,
+                position,
+            )?
+        {
+            return Ok(Some(result));
+        }
         // Past Module and Object a class object's ancestors end in
         // Kernel, whose methods metorex writes natively, among the
         // methods every object has or as functions.

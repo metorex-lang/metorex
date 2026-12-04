@@ -265,6 +265,7 @@ impl VirtualMachine {
                     self.note_wake_deadline(deadline);
                     self.wait_for_other_threads(position);
                     self.raise_if_thread_killed(position)?;
+                    self.deliver_pending_signals(position)?;
                     if self.other_threads_are_waiting() {
                         deadline = (std::time::Instant::now() + WAIT_LIMIT).min(waited_enough);
                     }

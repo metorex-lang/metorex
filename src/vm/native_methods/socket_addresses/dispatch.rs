@@ -77,6 +77,7 @@ impl VirtualMachine {
             "send_fd" => self.socket_send_descriptor(handle, port, position),
             "receive_fd" => self.socket_receive_descriptor(handle, position),
             "unix_dgram_open" => self.socket_unix_datagram_open(text, position),
+            "unix_dgram_connect" => self.socket_unix_datagram_connect(handle, text, position),
             "unix_dgram_send" => self.socket_unix_datagram_send(handle, text, position),
             "unix_dgram_receive" => self.socket_unix_datagram_receive(handle, port, position),
             "kind_of_handle" => self.socket_kind_of_handle(handle),

@@ -52,6 +52,35 @@ impl VirtualMachine {
         answered
     }
 
+    /// The class method a core superclass of `class_rc` writes natively,
+    /// such as `Encoding.find` for a subclass of Encoding, once the class's
+    /// own native class methods leave the name unanswered.
+    pub(crate) fn call_inherited_class_methods(
+        &mut self,
+        class_rc: &Rc<Class>,
+        method_name: &str,
+        arguments: &[Object],
+        position: Position,
+    ) -> Result<Option<Object>, MetorexError> {
+        // An instance built for the superclass would not be one of this class.
+        if matches!(method_name, "new" | "allocate") {
+            return Ok(None);
+        }
+        let mut ancestor = class_rc.superclass();
+        while let Some(parent) = ancestor {
+            if matches!(parent.name(), "Object" | "BasicObject" | "Module" | "Class") {
+                break;
+            }
+            if let Some(result) =
+                self.call_class_methods(&parent, method_name, arguments, position)?
+            {
+                return Ok(Some(result));
+            }
+            ancestor = parent.superclass();
+        }
+        Ok(None)
+    }
+
     fn call_class_methods_body(
         &mut self,
         class_rc: &Rc<Class>,
