@@ -43,6 +43,7 @@ impl VirtualMachine {
                         position,
                     ));
                 }
+                self.prepare_pattern_argument(arguments.first(), receiver, position)?;
                 let (pattern, flags) = match pattern_of(&arguments[0]) {
                     Some(held) => held,
                     None => {
@@ -148,9 +149,11 @@ impl VirtualMachine {
             "gsub" | "sub" if !holds_valid_text(string_value) => {
                 Err(broken_text_error(string_value, position))
             }
-            "gsub" | "sub" => self
-                .substitute(receiver, string_value, method_name, arguments, position)
-                .map(Some),
+            "gsub" | "sub" => {
+                self.prepare_pattern_argument(arguments.first(), receiver, position)?;
+                self.substitute(receiver, string_value, method_name, arguments, position)
+                    .map(Some)
+            }
 
             "empty?" => {
                 if !arguments.is_empty() {

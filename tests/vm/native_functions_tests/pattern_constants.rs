@@ -75,8 +75,9 @@ end
 }
 
 #[test]
-fn a_pattern_naming_a_class_nothing_defines_matches_nothing() {
-    let result = run(r#"
+fn a_pattern_naming_a_class_nothing_defines_raises_name_error() {
+    let message = run_err(
+        r#"
 def named(value)
   case value
   when NoSuchClassAnywhere then :found
@@ -85,9 +86,10 @@ def named(value)
 end
 
 named 1
-"#);
-    assert_eq!(
-        result.map(|value| value.to_string()),
-        Some(":other".to_string())
+"#,
+    );
+    assert!(
+        message.contains("uninitialized constant NoSuchClassAnywhere"),
+        "{message}"
     );
 }

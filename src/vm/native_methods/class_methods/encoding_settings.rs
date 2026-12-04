@@ -14,6 +14,11 @@ thread_local! {
 /// Whether the encoding named `named` is a dummy: one Ruby names and tags
 /// strings with but cannot convert through.
 pub(crate) fn is_dummy_encoding(named: &str) -> bool {
+    // The encodings nearly every string is in answer without reading the
+    // whole table, which this is asked of on each pattern match.
+    if matches!(named, "UTF-8" | "ASCII-8BIT" | "BINARY" | "US-ASCII") {
+        return false;
+    }
     crate::vm::init::ENCODING_NAMES
         .iter()
         .any(|(_, display, dummy)| *dummy && *display == named)

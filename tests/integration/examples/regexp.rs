@@ -612,3 +612,12 @@ fn a_repetition_written_on_a_short_repetition_warns_as_ruby_reduces_it() {
         )
     );
 }
+
+#[test]
+fn a_lazy_repetition_inside_an_optional_group_fails_once_per_place() {
+    let output = run_example("regexp/lazy_alternation_before_a_literal_fails_once_per_place.rb");
+    assert_eq!(
+        output,
+        "nil\n24001\n\"y\"\n{\"a\" => \"x\", \"b\" => \"y\"}\n"
+    );
+}

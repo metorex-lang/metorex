@@ -33,6 +33,7 @@ impl VirtualMachine {
                         position,
                     ));
                 }
+                self.prepare_pattern_argument(arguments.first(), receiver, position)?;
                 let limit = match arguments.get(1) {
                     None => 0i64,
                     Some(other) => {

@@ -77,6 +77,34 @@ const NESTING_LIMIT: u32 = 2_000_000;
 const NESTING_PER_STACK: u32 = 10_000;
 const STACK_SEGMENT_BYTES: usize = 64 * 1024 * 1024;
 
+/// A hasher for the places a match failed at, whose keys are two digests and
+/// a position the engine worked out itself, so mixing a word at a time keeps
+/// them apart without the work SipHash does.
+#[derive(Default)]
+pub struct PlaceHasher(u64);
+
+impl std::hash::Hasher for PlaceHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_u64(u64::from(*byte));
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+
+    fn write_usize(&mut self, word: usize) {
+        self.write_u64(word as u64);
+    }
+}
+
+type PlaceHashing = std::hash::BuildHasherDefault<PlaceHasher>;
+
 pub struct Matcher<'a> {
     letters: &'a [char],
     /// Where the search began, which `\G` stands for.
@@ -109,7 +137,7 @@ pub struct Matcher<'a> {
     /// Whether the pattern is one whose failures can be remembered, and the
     /// places it failed to carry on from: what was left to match, and where.
     can_remember: bool,
-    failures: std::collections::HashSet<(u64, u64, usize)>,
+    failures: std::collections::HashSet<(u64, u64, usize), PlaceHashing>,
 }
 
 impl<'a> Matcher<'a> {
@@ -135,7 +163,7 @@ impl<'a> Matcher<'a> {
             nesting: 0,
             captures: names.len() > 1,
             can_remember: root.failures_can_be_remembered(),
-            failures: std::collections::HashSet::new(),
+            failures: std::collections::HashSet::default(),
         }
     }
 

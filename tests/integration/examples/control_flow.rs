@@ -714,3 +714,18 @@ fn a_case_with_thousands_of_arms_assigning_the_same_locals_runs() {
     let output = run_example("control_flow/case_with_many_arms_assigning_the_same_locals.rb");
     assert_eq!(output, "[2999, 5998]\n[nil, nil]\n");
 }
+
+#[test]
+fn a_when_clause_naming_an_undefined_constant_raises_name_error() {
+    let output = run_example("control_flow/case_when_reads_each_constant_in_order.rb");
+    assert_eq!(
+        output,
+        concat!(
+            ":integer\n",
+            "uninitialized constant Outer::Inner::Encoder::NotDefinedAnywhere\n",
+            "uninitialized constant Outer::NotDefinedEither\n",
+            ":string\n",
+            ":string\n",
+        )
+    );
+}

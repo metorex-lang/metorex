@@ -155,6 +155,21 @@ pub(crate) fn subject_encoding(object: &Object) -> Option<String> {
 }
 
 impl VirtualMachine {
+    /// `prepare_match_subject` for an argument that may or may not be a
+    /// pattern: a string argument is matched as it is spelled and needs no
+    /// check.
+    pub(crate) fn prepare_pattern_argument(
+        &mut self,
+        argument: Option<&Object>,
+        subject: &Object,
+        position: Position,
+    ) -> Result<(), MetorexError> {
+        let Some((written, flags)) = argument.and_then(super::string_methods::pattern_of) else {
+            return Ok(());
+        };
+        self.prepare_match_subject(&Rc::new(written), &flags, subject, position)
+    }
+
     /// Check that a pattern can match the string it is handed, the way Ruby
     /// settles the encoding a match runs in: a string its encoding cannot
     /// read is refused, a pattern and a string whose encodings do not meet

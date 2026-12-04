@@ -280,8 +280,12 @@ impl Node {
             Node::Concat(pieces) | Node::Alternate(pieces) => {
                 pieces.iter().all(Node::failures_can_be_remembered)
             }
-            Node::Repeat { node, .. } => {
-                node.shortest_reach() > 0 && node.failures_can_be_remembered()
+            // A turn that reads nothing ends the repetition only if it also
+            // left the groups as they were, which no remembered failure
+            // records. A repetition of one turn at most carries on to what
+            // follows it either way.
+            Node::Repeat { node, most, .. } => {
+                (node.shortest_reach() > 0 || *most == Some(1)) && node.failures_can_be_remembered()
             }
             Node::Capture { node, .. }
             | Node::Group(node)

@@ -1256,3 +1256,21 @@ fn a_string_subclass_appended_to_an_empty_binary_string_gives_it_its_encoding() 
         )
     );
 }
+
+#[test]
+fn every_regexp_search_refuses_a_string_that_cannot_be_read_alongside_ascii() {
+    let output = run_example("encodings/regexp_refuses_ascii_incompatible_strings.rb");
+    assert_eq!(
+        output,
+        "incompatible encoding regexp match (US-ASCII regexp with UTF-16LE string)\n".repeat(7)
+    );
+}
+
+#[test]
+fn gsub_bang_writes_a_block_result_as_utf8_after_binary_text_was_appended() {
+    let output = run_example("encodings/gsub_bang_block_writes_utf8_replacements.rb");
+    assert_eq!(
+        output,
+        "#<Encoding:UTF-8>\n\"http://example.com/Café/b\"\ntrue\n26\n\"aéc\"\n\"abü\"\n"
+    );
+}

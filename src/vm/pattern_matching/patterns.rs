@@ -5,6 +5,31 @@ use crate::object::View;
 use crate::vm::specialized::LiteralKind;
 
 impl VirtualMachine {
+    /// Read `A::B::C` as the expression would: the first name from where the
+    /// pattern is written and each one after it from the one before, so an
+    /// autoload is settled and a missing name raises NameError.
+    fn read_constant_path(
+        &mut self,
+        path: &str,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        let (top_level, path) = match path.strip_prefix("::") {
+            Some(rest) => (true, rest),
+            None => (false, path),
+        };
+        let mut names = path.split("::");
+        let first = names.next().unwrap_or(path);
+        let mut held = if top_level {
+            self.read_top_level_constant(first, position)?
+        } else {
+            self.read_identifier(first, position)?
+        };
+        for name in names {
+            held = self.read_scope_resolution(held, name, position)?;
+        }
+        Ok(held)
+    }
+
     /// Match a pattern against a value and collect variable bindings.
     /// Returns true if the pattern matches, false otherwise.
     /// The value a constant named in a pattern stands for. The lexical scope
@@ -202,44 +227,13 @@ impl VirtualMachine {
                 // with `===`: a class or module counts instances of itself
                 // and what includes it, a Regexp matches a String and a
                 // number compares equal.
-                if let Some(named) = self.constant_for_pattern(type_name) {
-                    return self.pattern_case_equal(&named, value, position);
-                }
-                let actual_type = value.type_name();
-
-                // Support both Ruby-style names (Integer, Hash) and internal names (Int, Dict)
-                let matches = match type_name.as_str() {
-                    // Direct type name matches
-                    name if name == actual_type => true,
-
-                    // Ruby-style aliases
-                    // A number too wide for a machine word is an Integer
-                    // just the same, so both spellings answer here.
-                    "Integer" => matches!(value.view(), View::Int(_) | View::BigInt(_)),
-                    "Float" => matches!(value.view(), View::Float(_)),
-                    "String" => matches!(value.view(), View::String(_)),
-                    "Array" => matches!(value.view(), View::Array(_)),
-                    "Hash" | "Dict" => matches!(value.view(), View::Dict(_)),
-                    "TrueClass" | "FalseClass" | "Boolean" => matches!(value.view(), View::Bool(_)),
-                    "NilClass" => matches!(value.view(), View::Nil),
-                    "Class" => matches!(value.view(), View::Class(_)),
-                    "Method" => matches!(value.view(), View::Method(_)),
-                    "Exception" => matches!(value.view(), View::Exception(_)),
-                    "Set" => matches!(value.view(), View::Set(_)),
-                    "Range" => matches!(value.view(), View::Range { .. }),
-
-                    // Check for class instances
-                    _ => {
-                        if let View::Instance(instance_rc) = value.view() {
-                            let instance = instance_rc.borrow();
-                            instance.class_name() == *type_name
-                        } else {
-                            false
-                        }
-                    }
+                // A name that reaches no constant is read as an expression
+                // is, which autoloads it, asks `const_missing` or raises.
+                let named = match self.constant_for_pattern(type_name) {
+                    Some(named) => named,
+                    None => self.read_constant_path(type_name, position)?,
                 };
-
-                Ok(matches)
+                self.pattern_case_equal(&named, value, position)
             }
 
             // Multiple pattern - OR matching (matches if any sub-pattern matches)
