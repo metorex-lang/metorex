@@ -84,3 +84,9 @@ fn test_builtins_random_source_generator_parens_execution() {
     let output = run_example("builtins/random_source/generator_parens.rb");
     assert_eq!(output, expected);
 }
+
+#[test]
+fn seeded_rand_draws_rubys_numbers() {
+    let output = run_example("builtins/seeded_rand_draws_rubys_numbers.rb");
+    assert_eq!(output, "[62501, 33003, 8, 0.00011437481734488664]\n");
+}

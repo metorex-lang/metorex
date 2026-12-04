@@ -259,6 +259,68 @@ impl VirtualMachine {
                     crate::vm::native_methods::pack_format::bytes_to_string(&buffer.bytes()),
                 ]))
             }
+            // `__prism_errors__(source, start_line, locals)` answers each
+            // error prism finds in `source` read as `eval` reads it, as
+            // [message, level, start offset, end offset, line], without loading
+            // prism's Ruby library, which MRI's `eval` leaves unloaded.
+            "__prism_errors__" => {
+                let source = string_bytes(arguments.first(), position)?;
+                let start_line = match arguments.get(1).view() {
+                    Some(View::Int(line)) => line as i32,
+                    _ => 1,
+                };
+                let locals: Vec<String> = match arguments.get(2).view() {
+                    Some(View::Array(names)) => names
+                        .borrow()
+                        .iter()
+                        .filter_map(|name| match name.view() {
+                            View::String(text) => Some(text.as_str().to_string()),
+                            View::Symbol(text) => Some(text.as_str().to_string()),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let options = serialized_options(&PrismReading {
+                    start_line,
+                    command_line: "",
+                    main_script: false,
+                    partial_script: false,
+                    scopes: Some(&locals),
+                    whole_file: false,
+                });
+                let mut buffer = PrismBuffer::new();
+                // SAFETY: the buffer was initialized by `PrismBuffer::new`,
+                // and the source and options live for the call.
+                unsafe {
+                    pm_serialize_parse(
+                        buffer.pointer(),
+                        source.as_ptr(),
+                        source.len(),
+                        options_pointer(&options),
+                    )
+                };
+                let errors = errors_in(&buffer.bytes()).unwrap_or_default();
+                Ok(Object::array(
+                    errors
+                        .into_iter()
+                        .map(|(message, level, start, end, line)| {
+                            let level = match level {
+                                1 => "argument",
+                                2 => "load",
+                                _ => "syntax",
+                            };
+                            Object::array(vec![
+                                crate::vm::native_methods::pack_format::bytes_to_string(&message),
+                                Object::symbol(level.to_string()),
+                                Object::Int(start as i64),
+                                Object::Int(end as i64),
+                                Object::Int(line),
+                            ])
+                        })
+                        .collect(),
+                ))
+            }
             "__prism_parse_success__" => {
                 let source = string_bytes(arguments.first(), position)?;
                 let options = string_bytes(arguments.get(1), position)?;
@@ -303,6 +365,26 @@ pub struct PrismReading<'a> {
     pub whole_file: bool,
 }
 
+/// The names a method's bare `*`, `**`, and `&` parameters bind to, which
+/// a `...` parameter binds all three of.
+const ANONYMOUS_PARAMETERS: [&str; 3] = [
+    crate::parser::ANONYMOUS_SPLAT,
+    crate::parser::ANONYMOUS_KWREST,
+    crate::parser::ANONYMOUS_BLOCK,
+];
+
+/// Prism's flags for the arguments a scope with these locals can hand on:
+/// positionals, keywords, and the block for the anonymous parameters it
+/// binds, and `...` when it binds all three.
+fn scope_forwarding(names: &[String]) -> u8 {
+    let flags = ANONYMOUS_PARAMETERS
+        .iter()
+        .zip([0x1, 0x2, 0x4])
+        .filter(|(anonymous, _)| names.iter().any(|name| name == *anonymous))
+        .fold(0u8, |flags, (_, flag)| flags | flag);
+    if flags == 0x7 { flags | 0x8 } else { flags }
+}
+
 /// The options prism reads, laid out the way its Ruby library's
 /// `dump_options` lays them out, for Ruby 4.0.
 fn serialized_options(reading: &PrismReading) -> Vec<u8> {
@@ -331,12 +413,15 @@ fn serialized_options(reading: &PrismReading) -> Vec<u8> {
     bytes.push(u8::from(reading.partial_script));
     bytes.push(0);
     match reading.scopes {
-        Some(locals) => {
+        Some(names) => {
+            let forwarding = scope_forwarding(names);
+            let locals: Vec<&String> = names
+                .iter()
+                .filter(|name| !ANONYMOUS_PARAMETERS.contains(&name.as_str()))
+                .collect();
             bytes.extend(1u32.to_ne_bytes());
             bytes.extend((locals.len() as u32).to_ne_bytes());
-            // Every kind of argument forwarding is taken as available, so a
-            // scope that has one is never refused for using it.
-            bytes.push(0x0f);
+            bytes.push(forwarding);
             for name in locals {
                 bytes.extend((name.len() as u32).to_ne_bytes());
                 bytes.extend(name.as_bytes());
@@ -461,11 +546,15 @@ impl SerializedReading<'_> {
         Some(start)
     }
 
-    fn embedded_string(&mut self) -> Option<String> {
+    fn embedded_bytes(&mut self) -> Option<Vec<u8>> {
         let length = self.varuint()?;
         let text = self.bytes.get(self.at..self.at + length)?;
         self.at += length;
-        Some(String::from_utf8_lossy(text).into_owned())
+        Some(text.to_vec())
+    }
+
+    fn embedded_string(&mut self) -> Option<String> {
+        Some(String::from_utf8_lossy(&self.embedded_bytes()?).into_owned())
     }
 }
 
@@ -502,13 +591,10 @@ pub fn prism_verbose_warnings(source: &str, main_script: Option<&str>) -> Vec<(u
     verbose_warnings_in(&serialized).unwrap_or_default()
 }
 
-/// The verbose warnings in a serialized parse result, or None for one that
-/// does not read as prism lays them out.
-fn verbose_warnings_in(serialized: &[u8]) -> Option<Vec<(usize, String)>> {
-    let mut reading = SerializedReading {
-        bytes: serialized,
-        at: 0,
-    };
+/// The line prism's result starts on and the offset each line starts at,
+/// with the reading moved past the comments, magic comments, and the data
+/// section to the errors.
+fn diagnostics_in(reading: &mut SerializedReading) -> Option<(i64, Vec<usize>)> {
     // "PRISM", the version, and whether locations are left out.
     reading.skip(9)?;
     let encoding_length = reading.varuint()?;
@@ -528,6 +614,44 @@ fn verbose_warnings_in(serialized: &[u8]) -> Option<Vec<(usize, String)>> {
     if reading.byte()? != 0 {
         reading.location()?;
     }
+    Some((start_line, line_starts))
+}
+
+/// One error prism found: its message, its level (0 for a syntax error, 1
+/// for an argument error, 2 for a load error), the byte offsets it starts
+/// and ends at, and the line it starts on.
+type PrismError = (Vec<u8>, u8, usize, usize, i64);
+
+/// The errors in a serialized parse result, or None for one that does not
+/// read as prism lays them out.
+fn errors_in(serialized: &[u8]) -> Option<Vec<PrismError>> {
+    let mut reading = SerializedReading {
+        bytes: serialized,
+        at: 0,
+    };
+    let (start_line, line_starts) = diagnostics_in(&mut reading)?;
+    (0..reading.varuint()?)
+        .map(|_| {
+            reading.varuint()?;
+            let message = reading.embedded_bytes()?;
+            let start = reading.varuint()?;
+            let length = reading.varuint()?;
+            let level = reading.byte()?;
+            let line_index = line_starts.partition_point(|line_start| *line_start <= start);
+            let line = start_line + line_index as i64 - 1;
+            Some((message, level, start, start + length, line))
+        })
+        .collect()
+}
+
+/// The verbose warnings in a serialized parse result, or None for one that
+/// does not read as prism lays them out.
+fn verbose_warnings_in(serialized: &[u8]) -> Option<Vec<(usize, String)>> {
+    let mut reading = SerializedReading {
+        bytes: serialized,
+        at: 0,
+    };
+    let (start_line, line_starts) = diagnostics_in(&mut reading)?;
     for _ in 0..reading.varuint()? {
         reading.varuint()?;
         reading.embedded_string()?;

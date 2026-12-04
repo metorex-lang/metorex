@@ -369,3 +369,39 @@ fn test_node_id_for_a_location_in_evaluated_code() {
     let output = run_example("eval/node_id_for_a_location_in_evaluated_code.rb");
     assert_eq!(output, "[\"views/show.html.erb\", 1]\ntrue\n");
 }
+
+#[test]
+fn refused_code_leaves_prism_unloaded() {
+    let output = run_example("eval/refused_code_leaves_prism_unloaded.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "(eval):1: syntax errors found\n",
+            "> 1 | puts )(\n",
+            "    |      ^ unexpected ')', ignoring it\n",
+            "    |      ^ unexpected ')', expecting end-of-input\n",
+            "    |        ^ expected a matching `)`\n",
+            "nil\n",
+            "(eval):2: syntax errors found\n",
+        )
+    );
+}
+
+#[test]
+fn forwarding_follows_the_anonymous_parameters() {
+    let output = run_example("eval/forwarding_follows_the_anonymous_parameters.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "forwarding.rb:7: syntax error found\n",
+            "  5 | x = 1\n",
+            "  6 | \n",
+            "> 7 | foo(...)\n",
+            "    |     ^~~ unexpected ... when the parent method is not forwarding\n",
+            "[1] {key: 2} 3\n",
+            "[4, 5] {} \n",
+            "> 1 | shown(...)\n",
+            "    |       ^~~ unexpected ... when the parent method is not forwarding\n",
+        )
+    );
+}

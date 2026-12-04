@@ -93,9 +93,10 @@ module Kernel
   # out each error under the source line it sits on: the class to raise and
   # the message, or nil when prism finds nothing to refuse.
   def __syntax_error_report__(code, path, start_line, locals)
-    require "prism"
-    result = Prism.parse(code, filepath: path, line: start_line, scopes: [locals.map(&:to_sym)])
-    errors = result.errors
+    errors = __prism_errors__(code, start_line, locals.map(&:to_s)).map do |message, level, start, finish, line|
+      SyntaxReport::Error.new(message.force_encoding(code.encoding), level,
+                              SyntaxReport::Location.new(start, finish, line))
+    end
     return nil if errors.empty?
 
     highlight = 0
@@ -129,6 +130,8 @@ module Kernel
     BOLD = "\e[1m"
     RED = "\e[1;31m"
     RESET = "\e[m"
+    Location = Struct.new(:start_offset, :end_offset, :start_line)
+    Error = Struct.new(:message, :level, :location)
 
     def initialize(code, start_line, highlight)
       @code = code.b

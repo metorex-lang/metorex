@@ -745,3 +745,9 @@ fn error_highlight_reads_a_file_again_once_it_changes() {
     let output = run_example("errors/error_highlight_reads_an_edited_file_again.rb");
     assert_eq!(output, "[2, 6, 11]\n[2, 6, 11]\n[3, 8, 23]\n");
 }
+
+#[test]
+fn error_highlight_loads_prism_as_ruby_does() {
+    let output = run_example("errors/error_highlight_loads_prism_as_ruby_does.rb");
+    assert_eq!(output, "nil\nnil\nnil\n\"constant\"\n");
+}

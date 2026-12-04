@@ -476,9 +476,9 @@ unset CI
 if [ "$(uname)" = Darwin ]; then
   export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 fi
-# Minitest runs a file's tests in an order drawn from this seed, so both
-# engines run them in the same order and a test that depends on another
-# counts the same under each.
+# Minitest and RSpec run a file's tests in an order drawn from this seed,
+# so both engines run them in the same order and a test that depends on
+# another counts the same under each.
 export SEED="${SEED:-1}"
 
 RESULTS="$WORK_DIR/results.tsv"

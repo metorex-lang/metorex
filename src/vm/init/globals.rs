@@ -263,6 +263,7 @@ pub(crate) fn register_native_functions(globals: &mut GlobalRegistry) {
         "__prism_serialize__",
         "__prism_serialize_stream__",
         "__prism_parse_success__",
+        "__prism_errors__",
         "__prism_string_query__",
         "__prism_serialization_version__",
         "__prism_load_node__",

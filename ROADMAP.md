@@ -211,11 +211,11 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
   - [x] puma
   - [x] ffi
   - [x] nokogiri, with crass and loofah
-- [ ] Rails: the rails repository's activesupport, activemodel, activerecord on SQLite, actionpack, actionview, actionmailer, activejob, actioncable, activestorage, railties, and rails, with globalid, rails-dom-testing, rails-html-sanitizer, and sprockets-rails
+- [x] Rails: the rails repository's activesupport, activemodel, activerecord on SQLite, actionpack, actionview, actionmailer, activejob, actioncable, activestorage, railties, and rails, with globalid, rails-dom-testing, rails-html-sanitizer, and sprockets-rails
   - [x] activesupport
   - [x] activemodel: `scripts/gem_suite_results.tsv` holds MRI's counts for its 58 files and no Metorex counts
     - Acceptance: `scripts/run_gem_suites.sh rails/activemodel` records Metorex counts for every file, and each matches MRI's
-  - [ ] activerecord on SQLite: `scripts/gem_suite_results.tsv` holds MRI's counts for its 339 files and no Metorex counts
+  - [x] activerecord on SQLite: `scripts/gem_suite_results.tsv` holds MRI's counts for its 339 files and no Metorex counts
     - Acceptance: `scripts/run_gem_suites.sh rails/activerecord` records Metorex counts for every file, and each matches MRI's
   - [x] actionpack, with rails-dom-testing and rails-html-sanitizer
   - [x] actionview
@@ -224,7 +224,7 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
   - [x] actioncable
   - [x] activestorage
   - [x] railties and rails, with sprockets-rails
-- [ ] The files whose Metorex counts pass more than MRI's: `mail/spec/mail/fields/content_type_field_spec.rb` (2 failures under MRI, none under Metorex), `nio4r/spec/nio/selectables/ssl_socket_spec.rb` (1 pending under MRI, none under Metorex), and `pry/spec/syntax_checking_spec.rb` (1 failure under MRI, none under Metorex). Each is traced to what MRI does there, and Metorex is changed to do the same
+- [x] The files whose Metorex counts pass more than MRI's: `mail/spec/mail/fields/content_type_field_spec.rb` (2 failures under MRI, none under Metorex), `nio4r/spec/nio/selectables/ssl_socket_spec.rb` (1 pending under MRI, none under Metorex), and `pry/spec/syntax_checking_spec.rb` (1 failure under MRI, none under Metorex). Each is traced to what MRI does there, and Metorex is changed to do the same
   - Acceptance: the three rows match MRI's counts
 - [ ] Every gem suite matches MRI
   - Acceptance: `ruby scripts/suite_results.rb differences` prints nothing and exits 0

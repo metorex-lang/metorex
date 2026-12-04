@@ -1058,6 +1058,7 @@ module ErrorHighlight
       loc = opts[:backtrace_location]
       point_type = opts.fetch(:point_type, :name)
       if loc
+        load_prism
         # The place an error was raised names the call that raised it more
         # closely than its line does.
         hint = exc.__spot_hint__
@@ -1071,7 +1072,9 @@ module ErrorHighlight
       else
         point_type = :args if TypeError === exc || ArgumentError === exc
         # An exception `raise` recorded no backtrace for names no place.
-        return nil unless exc.backtrace_locations
+        return nil unless exc.backtrace_locations&.first
+
+        load_prism
         hint = exc.__spot_hint__
         return nil unless hint
 
@@ -1092,6 +1095,13 @@ module ErrorHighlight
          ArgumentError # eval'ed code
     return nil
   end
+
+  # Ruby reads the node at a place in the code with prism, loading its
+  # library, which the code being reported on can then see as `Prism`.
+  def self.load_prism
+    require "prism"
+  end
+  private_class_method :load_prism
 
   # How many files' trees are kept, so the frames of one backtrace that
   # share files parse each of them once.
