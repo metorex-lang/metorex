@@ -164,10 +164,9 @@ impl VirtualMachine {
         let mut parser = crate::parser::Parser::new(tokens)
             .inside_eval()
             .with_outer_locals(outer_locals);
-        if self
-            .current_method_frame
-            .is_some_and(|frame| frame != crate::vm::core::TOP_LEVEL_FRAME)
-        {
+        // A block is written in the method `__method__` names there, whatever
+        // method runs it.
+        if self.enclosing_method_names().is_some() {
             parser = parser.evaluated_in_method();
         }
         let parsed = parser.parse();

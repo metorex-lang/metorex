@@ -39,3 +39,12 @@ fn a_block_keyword_default_that_raises_passes_the_error_on() {
         )
     );
 }
+
+#[test]
+fn eval_refuses_a_yield_in_a_block_written_outside_every_method() {
+    let output = run_example("blocks/eval_yield_in_a_block_outside_a_method.rb");
+    assert_eq!(
+        output,
+        "\"Invalid yield\"\n\"Invalid yield\"\n\"Invalid yield\"\n:given\n"
+    );
+}

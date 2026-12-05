@@ -140,18 +140,18 @@ fn tcp_server_sockets_listen_on_every_address_of_the_host_on_one_port() {
     let output = run_example("sockets/tcp_server_sockets_listen_on_every_address.rb");
     assert_eq!(
         output,
-        concat!(
-            "128\n",
-            "[[\"::\", true], [\"0.0.0.0\", false]]\n",
-            "1\n",
-            "[true, true]\n",
-            "[[\"127.0.0.1\", false]]\n",
-            "1\n",
-            "[true]\n",
-            "[[\"::1\", true], [\"127.0.0.1\", false]]\n",
-            "1\n",
-            "[true, true]\n",
-        )
+        format!("{}\n", libc::SOMAXCONN)
+            + concat!(
+                "[[\"::\", true], [\"0.0.0.0\", false]]\n",
+                "1\n",
+                "[true, true]\n",
+                "[[\"127.0.0.1\", false]]\n",
+                "1\n",
+                "[true]\n",
+                "[[\"::1\", true], [\"127.0.0.1\", false]]\n",
+                "1\n",
+                "[true, true]\n",
+            )
     );
 }
 
@@ -238,7 +238,15 @@ fn ip_address_list_names_the_address_of_every_interface() {
 #[test]
 fn an_ipv6_address_keeps_the_interface_it_names_after_a_percent_sign() {
     let output = run_example("sockets/addrinfo_with_an_ipv6_scope.rb");
-    assert_eq!(output, "#<Addrinfo: fe80::1%lo0>\n\"fe80::1%lo0\"\ntrue\n");
+    let loopback = if cfg!(target_os = "linux") {
+        "lo"
+    } else {
+        "lo0"
+    };
+    assert_eq!(
+        output,
+        format!("#<Addrinfo: fe80::1%{loopback}>\n\"fe80::1%{loopback}\"\ntrue\n")
+    );
 }
 
 #[test]

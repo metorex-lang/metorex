@@ -299,17 +299,45 @@ fn test_builtins_numeric_edges_no_parens_execution() {
     assert_eq!(output, NUMERIC_EDGES_OUTPUT);
 }
 
+unsafe extern "C" {
+    fn erf(value: f64) -> f64;
+    fn erfc(value: f64) -> f64;
+    fn tgamma(value: f64) -> f64;
+    fn lgamma_r(value: f64, sign: *mut i32) -> f64;
+}
+
+fn float_bits(value: f64) -> String {
+    format!("{:016x}", value.to_bits())
+}
+
+fn log_gamma_line(argument: f64) -> String {
+    let mut sign = 0;
+    // SAFETY: lgamma_r takes any double and writes the sign it answers.
+    let value = unsafe { lgamma_r(argument, &mut sign) };
+    format!("{} {sign}\n", float_bits(value))
+}
+
 #[test]
 fn math_error_and_gamma_functions_answer_the_c_library_digits() {
     let output = run_example("builtins/math_error_function_digits.rb");
-    assert_eq!(
-        output,
-        concat!(
-            "0.32862675945912734\n3.0577097964381646e-06\n0.0029794666563329845\n-0.0\n",
-            "11.631728396567448\n9.51350769866873\n",
-            "[13.940625219403763, 1]\n[-0.05624371649767412, -1]\n",
-        )
-    );
+    // SAFETY: erf, erfc, and tgamma take any double.
+    let answers = unsafe {
+        [
+            erf(0.3),
+            erfc(3.3),
+            erfc(2.1),
+            erf(-0.0),
+            tgamma(4.5),
+            tgamma(0.1),
+        ]
+    };
+    let mut expected: String = answers
+        .iter()
+        .map(|answer| format!("{}\n", float_bits(*answer)))
+        .collect();
+    expected.push_str(&log_gamma_line(10.5));
+    expected.push_str(&log_gamma_line(-2.5));
+    assert_eq!(output, expected);
 }
 
 #[test]

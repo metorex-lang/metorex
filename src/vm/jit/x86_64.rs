@@ -10,12 +10,12 @@
 //! the function.
 
 use super::{
-    AT_OFFSET, Action, COLLECTION_DUE_OFFSET, COMPILED_IN_OFFSET, Callee, Comparison, DEOPTIMIZE,
-    EPOCH_OFFSET, Emitted, FALSE_BITS, Helper, Holding, IntegerOperation, LARGEST_INLINE_WORD,
-    Link, NIL_BITS, Planned, REGISTERS_OFFSET, RETURNED, RUN_INSTRUCTION_OFFSET,
-    SIGNAL_PENDING_OFFSET, STATEMENT_INDEX_OFFSET, STATEMENTS_BETWEEN_CLOCK_READS,
-    STATEMENTS_RUN_OFFSET, STEP_OFFSET, Shared, SharedLayout, Source, Start, TABLE_OFFSET,
-    TRUE_BITS,
+    AT_OFFSET, Action, CELLS_OFFSET, COLLECTION_DUE_OFFSET, COMPILED_IN_OFFSET, Callee, Comparison,
+    DEOPTIMIZE, EPOCH_OFFSET, Emitted, FALSE_BITS, Helper, Holding, IntegerOperation,
+    LARGEST_INLINE_WORD, Link, NIL_BITS, Planned, REGISTERS_OFFSET, RETURNED,
+    RUN_INSTRUCTION_OFFSET, SIGNAL_PENDING_OFFSET, STATEMENT_INDEX_OFFSET,
+    STATEMENTS_BETWEEN_CLOCK_READS, STATEMENTS_RUN_OFFSET, STEP_OFFSET, Shared, SharedLayout,
+    Source, Start, TABLE_OFFSET, TRUE_BITS,
 };
 
 /// Where a branch goes once its target's place is known.
@@ -356,6 +356,48 @@ impl Emitter {
         self.store_register(RAX, destination);
     }
 
+    /// rcx = the cell of the local in `slot`, or `slow` when the run does
+    /// not hold it.
+    fn local_cell(&mut self, slot: u16, slow: Label) {
+        // mov rcx, [rbx + CELLS_OFFSET]; mov rcx, [rcx + slot * 8]
+        self.bytes(&[0x48, 0x8B, 0x4B, CELLS_OFFSET as u8, 0x48, 0x8B, 0x89]);
+        self.bytes(&(u32::from(slot) * 8).to_le_bytes());
+        // test rcx, rcx; jz slow
+        self.bytes(&[0x48, 0x85, 0xC9]);
+        self.jump_if(JUMP_IF_EQUAL, slow);
+    }
+
+    /// Copy the value of the local in `slot` to register `to`, reading it
+    /// `offset` bytes past where its cell points.
+    fn get_local(&mut self, at: usize, to: u8, slot: u16, offset: u32) {
+        let slow = self.cold_call(at, Callee::Helper(Helper::GetLocal));
+        let destination = u32::from(to) * 8;
+        self.local_cell(slot, slow);
+        // mov rax, [rcx + offset]
+        self.bytes(&[0x48, 0x8B, 0x81]);
+        self.bytes(&offset.to_le_bytes());
+        self.unless_inline(RAX, slow);
+        self.load_register(RSI, destination);
+        self.unless_inline(RSI, slow);
+        self.store_register(RAX, destination);
+    }
+
+    /// Copy register `from` to the local in `slot`, writing it `offset`
+    /// bytes past where its cell points.
+    fn set_local(&mut self, at: usize, from: u8, slot: u16, offset: u32) {
+        let slow = self.cold_call(at, Callee::Helper(Helper::SetLocal));
+        self.local_cell(slot, slow);
+        self.load_register(RAX, u32::from(from) * 8);
+        self.unless_inline(RAX, slow);
+        // mov rsi, [rcx + offset]
+        self.bytes(&[0x48, 0x8B, 0xB1]);
+        self.bytes(&offset.to_le_bytes());
+        self.unless_inline(RSI, slow);
+        // mov [rcx + offset], rax
+        self.bytes(&[0x48, 0x89, 0x81]);
+        self.bytes(&offset.to_le_bytes());
+    }
+
     fn branch_if_holding(&mut self, test: u8, when: Holding, target: usize) {
         self.load_register(RAX, u32::from(test) * 8);
         // cmp rax, NIL_BITS
@@ -519,8 +561,8 @@ pub(super) fn emit(steps: &[Planned]) -> Option<Emitted> {
             } => code.integer(at, *operation, *to, *left, *right, starts_statement),
             Action::Store { to, bits } => code.store(at, *to, *bits),
             Action::Move { to, from } => code.move_value(at, *to, *from),
-            Action::GetLocal { .. } => code.call(at, Callee::Helper(Helper::GetLocal)),
-            Action::SetLocal { .. } => code.call(at, Callee::Helper(Helper::SetLocal)),
+            Action::GetLocal { to, slot, offset } => code.get_local(at, *to, *slot, *offset),
+            Action::SetLocal { from, slot, offset } => code.set_local(at, *from, *slot, *offset),
             Action::BranchIf { test, when, target } => {
                 code.branch_if_holding(*test, *when, *target);
             }

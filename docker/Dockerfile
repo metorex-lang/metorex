@@ -24,7 +24,8 @@ ENV LANG=C.UTF-8
 # and `libxslt1-dev` are the libraries nokogiri's extension links against.
 # activestorage's tests analyze and transform images, video, and PDFs with
 # `imagemagick`, `libvips-tools`, `ffmpeg`, and `poppler-utils`, and skip the
-# tests whose tool is missing.
+# tests whose tool is missing. `zlib1g-dev` is the zlib an extconf.rb links
+# against when it checks for a library.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
        binutils \
@@ -48,6 +49,7 @@ RUN apt-get update \
        time \
        tzdata \
        tzdata-legacy \
+       zlib1g-dev \
   && rm -rf /var/lib/apt/lists/*
 
 # The mspec driver runs under Ruby, and the vendored suite is written for the

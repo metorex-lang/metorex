@@ -224,3 +224,12 @@ fn test_new_on_a_module_subclass_makes_a_module_of_that_class() {
         "nil\ntrue\n:logging\n\"logger\"\n[#<Named logger>, \"logger\", Named, true, true]\n[]\n[true, true, false]\n"
     );
 }
+
+#[test]
+fn a_singleton_class_opened_in_a_block_is_in_the_nesting_of_its_methods() {
+    let output = run_example("oop/eval_def_in_a_singleton_class_method.rb");
+    assert_eq!(
+        output,
+        "Gauge\nGauge\n[:define_reading, :reading]\nfalse\n[#<Class:Gauge>, Gauge]\n"
+    );
+}

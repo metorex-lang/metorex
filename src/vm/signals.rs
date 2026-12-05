@@ -6,7 +6,7 @@ use crate::object::{OptionView, View};
 /// The signals `Signal.list` reports, in the order Ruby lists them. Numbers
 /// come from libc so each platform reports its own values.
 pub(crate) fn signal_table() -> Vec<(&'static str, i32)> {
-    let mut table = vec![
+    vec![
         ("EXIT", 0),
         ("HUP", libc::SIGHUP),
         ("INT", libc::SIGINT),
@@ -43,10 +43,9 @@ pub(crate) fn signal_table() -> Vec<(&'static str, i32)> {
         // Ruby lists the older spelling of SIGCHLD alongside it. It comes
         // last so a lookup by number answers the name the signal goes by.
         ("CLD", libc::SIGCHLD),
-    ];
-    #[cfg(target_vendor = "apple")]
-    table.push(("INFO", libc::SIGINFO));
-    table
+        #[cfg(target_vendor = "apple")]
+        ("INFO", libc::SIGINFO),
+    ]
 }
 
 /// The number a signal name stands for. Accepts the bare name and the `SIG`

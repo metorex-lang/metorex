@@ -1035,7 +1035,7 @@ static inline void *ruby_xmalloc_checked(void *made) {
 }
 static inline void *ruby_xmalloc(size_t size) { return ruby_xmalloc_checked(malloc(size ? size : 1)); }
 static inline void *ruby_xmalloc2(size_t count, size_t size) {
-  return ruby_xmalloc_checked(malloc(count * size ? count * size : 1));
+  return ruby_xmalloc(count * size);
 }
 static inline void *ruby_xcalloc(size_t count, size_t size) {
   return ruby_xmalloc_checked(calloc(count ? count : 1, size ? size : 1));
@@ -1044,7 +1044,7 @@ static inline void *ruby_xrealloc(void *held, size_t size) {
   return ruby_xmalloc_checked(realloc(held, size ? size : 1));
 }
 static inline void *ruby_xrealloc2(void *held, size_t count, size_t size) {
-  return ruby_xmalloc_checked(realloc(held, count * size ? count * size : 1));
+  return ruby_xrealloc(held, count * size);
 }
 static inline void ruby_xfree(void *held) { free(held); }
 #define xmalloc ruby_xmalloc

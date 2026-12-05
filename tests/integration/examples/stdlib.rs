@@ -2007,6 +2007,12 @@ fn a_gzip_header_carries_the_time_it_was_written() {
 #[test]
 fn mkmf_checks_link_against_the_interpreter_and_write_the_extconf_header() {
     let output = run_example("stdlib/mkmf_checks_and_extconf_header.rb");
+    // gcc takes a `-Wno-` flag it does not know, and clang refuses it.
+    let (unknown_flag_check, unknown_flag_kept) = if cfg!(target_os = "linux") {
+        ("yes", "true")
+    } else {
+        ("no", "false")
+    };
     assert_eq!(
         output,
         concat!(
@@ -2017,30 +2023,35 @@ fn mkmf_checks_link_against_the_interpreter_and_write_the_extconf_header() {
             "checking for rb_no_function_has_this_name()... no\n",
             "false\n",
             "checking for whether -Wall is accepted as CFLAGS... yes\n",
-            "checking for whether -Wno-flag-the-compiler-knows is accepted as CFLAGS... no\n",
-            "true\n",
-            "false\n",
-            "true\n",
-            "false\n",
-            "\"-Werror\"\n",
-            "nil\n",
-            "String\n",
-            "creating extconf.h\n",
-            "#ifndef EXTCONF_H\n",
-            "#define EXTCONF_H\n",
-            "#define HAVE_RB_HASH_NEW_CAPA 1\n",
-            "#define HAVE_RB_ENC_INTERNED_STR 1\n",
-            "#define THE_ANSWER 42\n",
-            "#endif\n",
-            "creating Makefile\n",
-            "RUBY_EXTCONF_H = extconf.h\n",
-            "true\n",
-            "false\n",
-            "true\n",
-            "true\n",
-            "true\n",
-            "true\n",
         )
+        .to_owned()
+            + &format!(
+                "checking for whether -Wno-flag-the-compiler-knows is accepted as CFLAGS... {unknown_flag_check}\n"
+            )
+            + "true\n"
+            + &format!("{unknown_flag_kept}\n")
+            + concat!(
+                "true\n",
+                "false\n",
+                "\"-Werror\"\n",
+                "nil\n",
+                "String\n",
+                "creating extconf.h\n",
+                "#ifndef EXTCONF_H\n",
+                "#define EXTCONF_H\n",
+                "#define HAVE_RB_HASH_NEW_CAPA 1\n",
+                "#define HAVE_RB_ENC_INTERNED_STR 1\n",
+                "#define THE_ANSWER 42\n",
+                "#endif\n",
+                "creating Makefile\n",
+                "RUBY_EXTCONF_H = extconf.h\n",
+                "true\n",
+                "false\n",
+                "true\n",
+                "true\n",
+                "true\n",
+                "true\n",
+            )
     );
 }
 

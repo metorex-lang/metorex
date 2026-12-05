@@ -1354,5 +1354,7 @@ fn descriptor_ready(number: libc::c_int, wanted: Readiness, waited: i64) -> bool
     // SAFETY: `watched` is one entry, which is what the count handed
     // alongside it says.
     let answered = unsafe { libc::poll(&mut watched, 1, waited as libc::c_int) };
-    answered > 0 && watched.revents != 0
+    // A descriptor that is not open is not ready, as `select` answers, and
+    // the wait that follows raises EBADF for it.
+    answered > 0 && watched.revents & !libc::POLLNVAL != 0
 }

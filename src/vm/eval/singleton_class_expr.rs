@@ -329,7 +329,9 @@ impl VirtualMachine {
             .define_named("self", Object::Class(Rc::clone(singleton_cls)));
         self.def_scope_stack.push(Rc::clone(singleton_cls));
 
-        let apply_result = self.apply_written_class_body(singleton_cls, body, position);
+        let apply_result = self.with_body_nesting(singleton_cls, |vm| {
+            vm.apply_written_class_body(singleton_cls, body, position)
+        });
         let last = match &apply_result {
             Ok(value) => value.clone(),
             Err(_) => Object::Nil,
