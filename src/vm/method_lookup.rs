@@ -248,6 +248,10 @@ impl VirtualMachine {
             self.recording_call_cache = Some(Rc::clone(cache));
         } else if let Some(kind) = self.value_kind_deciding_dispatch(&receiver) {
             let class = self.builtins().class_of(&receiver);
+            if let Some(method) = cache.peek(&class) {
+                cache.count_hit();
+                return self.invoke_method(class, method, receiver, arguments, position);
+            }
             if cache.answered_natively(&class, kind)
                 && let Some(answer) =
                     self.answer_natively(&class, &receiver, method_name, &arguments, position)?
@@ -306,6 +310,8 @@ impl VirtualMachine {
             View::Symbol(_) => ReceiverKind::Symbol,
             View::Array(_) => ReceiverKind::Array,
             View::Dict(_) => ReceiverKind::Hash,
+            View::Range { .. } => ReceiverKind::Range,
+            View::Regex(..) => ReceiverKind::Regexp,
             _ => return None,
         })
     }

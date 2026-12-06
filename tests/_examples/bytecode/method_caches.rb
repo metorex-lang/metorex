@@ -28,10 +28,10 @@ end
 
 # The lookups and the cached answers the block's calls made.
 def counted
-  before = RubyVM.stat.values_at(:method_cache_misses, :method_cache_hits).map(&:to_i)
+  hits_before, misses_before = __method_cache_counts__
   yield
-  after = RubyVM.stat.values_at(:method_cache_misses, :method_cache_hits).map(&:to_i)
-  after.zip(before).map { |late, early| late - early }
+  hits_after, misses_after = __method_cache_counts__
+  [misses_after - misses_before, hits_after - hits_before]
 end
 
 point = Point.new(1)

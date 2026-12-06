@@ -1102,9 +1102,15 @@ impl Scope {
         };
         // A scope's own locals come before the ones it can see through the
         // scopes enclosing it, which is the order Ruby reports them in.
-        let mut names: Vec<String> = Vec::new();
-        self.visit_in_order(|name, _, _| {
-            if !self.inherited_names.iter().any(|held| held == name) && holds_a_local(name) {
+        let mut names: Vec<String> = Vec::with_capacity(self.variables.len() + 4);
+        self.visit_in_order(|name, cell, _| {
+            // A frame local reserved without a cell holds nil.
+            let holds_a_definition =
+                cell.is_some_and(|cell| names_a_definition_under(name, &cell.borrow()));
+            if !holds_a_definition
+                && !self.inherited_names.iter().any(|held| held == name)
+                && (self.hidden_names.is_empty() || !self.hidden_names.contains(name))
+            {
                 names.push(name.to_string());
             }
         });

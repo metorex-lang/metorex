@@ -50,6 +50,8 @@ pub enum ReceiverKind {
     Symbol,
     Array,
     Hash,
+    Range,
+    Regexp,
 }
 
 /// One class and the method a call on its instances reached. The weak

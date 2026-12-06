@@ -47,14 +47,14 @@ pub(crate) fn line_start_past_the_end(
 /// The two halves of a pattern around a `\G`, which stands for where the
 /// previous match ended. None when the pattern carries none.
 pub(crate) fn previous_match_split(pattern: &str) -> Option<(String, String)> {
-    let letters: Vec<char> = pattern.chars().collect();
+    // Every byte of a character past ASCII is 0x80 or above, so the bytes of
+    // one are never read as a backslash or a `G`.
+    let bytes = pattern.as_bytes();
     let mut at = 0;
-    while at + 1 < letters.len() {
-        if letters[at] == '\\' {
-            if letters[at + 1] == 'G' {
-                let before: String = letters[..at].iter().collect();
-                let after: String = letters[at + 2..].iter().collect();
-                return Some((before, after));
+    while at + 1 < bytes.len() {
+        if bytes[at] == b'\\' {
+            if bytes[at + 1] == b'G' {
+                return Some((pattern[..at].to_string(), pattern[at + 2..].to_string()));
             }
             at += 2;
             continue;

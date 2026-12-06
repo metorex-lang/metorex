@@ -667,3 +667,18 @@ fn a_yielded_block_sets_the_last_match_and_line_of_the_method_it_was_written_in(
         "nil\n\"b\"\n\"inn\"\n\"y\"\nnil\n\"line\"\nnil\nnil\nnil\n"
     );
 }
+
+#[test]
+fn escapes_next_to_multibyte_characters_set_the_pattern_encoding_and_split_at_a_previous_match_anchor()
+ {
+    let output = run_example("regexp/escapes_read_past_multibyte_characters.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[[#<Encoding:US-ASCII>, false], [#<Encoding:US-ASCII>, false], [#<Encoding:UTF-8>, true], [#<Encoding:UTF-8>, true], [#<Encoding:UTF-8>, true], [#<Encoding:US-ASCII>, false]]\n",
+            "[\"é\", \"é\"]\n",
+            "\"xxé\"\n",
+            "\"é-a\"\n",
+        )
+    );
+}

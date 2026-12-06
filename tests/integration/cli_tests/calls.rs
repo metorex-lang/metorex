@@ -73,3 +73,18 @@ fn a_send_naming_a_reader_reads_the_variable_without_a_call() {
     assert!(!report.contains("-> Tables.keys"), "{report}");
     assert!(!report.contains("-> Tables#count"), "{report}");
 }
+
+#[test]
+fn a_call_on_a_regexp_or_a_range_is_answered_from_the_call_site_until_a_method_is_added() {
+    let (printed, _) = run_counted("value_receiver_calls");
+    assert_eq!(
+        printed,
+        concat!(
+            "[Regexp, Range]\n",
+            "202\n",
+            "[:own, Range]\n",
+            "[Regexp, Range]\n",
+            "[:reopened, :reopened_range]\n"
+        )
+    );
+}

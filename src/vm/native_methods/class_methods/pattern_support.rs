@@ -63,39 +63,31 @@ fn pattern_escape(character: char) -> Option<&'static str> {
 /// escapes that stand for a byte or a codepoint as well as the characters
 /// written directly.
 pub(crate) fn pattern_reaches_beyond_ascii(source: &str) -> bool {
-    let escapes_a_value = source
-        .as_bytes()
-        .windows(2)
-        .any(|pair| pair[0] == b'\\' && matches!(pair[1], b'u' | b'x'));
-    if source.is_ascii() && !escapes_a_value {
-        return false;
-    }
-    let letters: Vec<char> = source.chars().collect();
+    // A character past ASCII is written in bytes of 0x80 and above, and the
+    // escapes read here are written in ASCII, so the source is read a byte
+    // at a time.
+    let letters = source.as_bytes();
     let mut at = 0;
     while at < letters.len() {
         let letter = letters[at];
         if !letter.is_ascii() {
             return true;
         }
-        if letter == '\\' && at + 1 < letters.len() {
+        if letter == b'\\' && at + 1 < letters.len() {
             match letters[at + 1] {
                 // A `\u` escape names a codepoint, which reaches past ASCII
                 // only when the codepoint itself does.
-                'u' => {
-                    let (points, next) = unicode_escape_points(&letters, at + 2);
+                b'u' => {
+                    let (points, next) = unicode_escape_points(letters, at + 2);
                     if points.iter().any(|held| *held >= 0x80) {
                         return true;
                     }
                     at = next;
                     continue;
                 }
-                'x' => {
-                    let digits: String = letters[at + 2..]
-                        .iter()
-                        .take(2)
-                        .take_while(|held| held.is_ascii_hexdigit())
-                        .collect();
-                    if let Ok(value) = u32::from_str_radix(&digits, 16)
+                b'x' => {
+                    let digits = hex_digits(letters, at + 2, 2);
+                    if let Ok(value) = u32::from_str_radix(digits, 16)
                         && value >= 0x80
                     {
                         return true;
@@ -105,6 +97,8 @@ pub(crate) fn pattern_reaches_beyond_ascii(source: &str) -> bool {
                 }
                 _ => {}
             }
+            // An escaped character past ASCII leaves its later bytes to be
+            // read next, and they reach past ASCII as the character does.
             at += 2;
             continue;
         }
@@ -272,26 +266,32 @@ fn group_name_opener(letters: &[char], at: usize) -> Option<char> {
 }
 
 /// The codepoints a `\u` escape names, and where the pattern carries on.
-fn unicode_escape_points(letters: &[char], at: usize) -> (Vec<u32>, usize) {
-    if letters.get(at) == Some(&'{') {
-        let Some(closing) = letters[at + 1..].iter().position(|held| *held == '}') else {
+fn unicode_escape_points(letters: &[u8], at: usize) -> (Vec<u32>, usize) {
+    if letters.get(at) == Some(&b'{') {
+        let Some(closing) = letters[at + 1..].iter().position(|held| *held == b'}') else {
             return (Vec::new(), at + 1);
         };
-        let inside: String = letters[at + 1..at + 1 + closing].iter().collect();
+        let inside = String::from_utf8_lossy(&letters[at + 1..at + 1 + closing]);
         let points = inside
             .split_whitespace()
             .filter_map(|held| u32::from_str_radix(held, 16).ok())
             .collect();
         return (points, at + closing + 2);
     }
-    let digits: String = letters[at..]
-        .iter()
-        .take(4)
-        .take_while(|held| held.is_ascii_hexdigit())
-        .collect();
-    let counted = digits.len();
+    let digits = hex_digits(letters, at, 4);
     (
-        u32::from_str_radix(&digits, 16).ok().into_iter().collect(),
-        at + counted,
+        u32::from_str_radix(digits, 16).ok().into_iter().collect(),
+        at + digits.len(),
     )
+}
+
+/// The hex digits that start at `at`, at most `most` of them.
+fn hex_digits(letters: &[u8], at: usize, most: usize) -> &str {
+    let counted = letters[at..]
+        .iter()
+        .take(most)
+        .take_while(|held| held.is_ascii_hexdigit())
+        .count();
+    // Hex digits are ASCII, so the bytes are text.
+    std::str::from_utf8(&letters[at..at + counted]).unwrap_or_default()
 }
