@@ -10,6 +10,7 @@ impl VirtualMachine {
         &mut self,
         receiver: &Object,
         string_value: &Rc<crate::object::StringValue>,
+        subject: &str,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -71,16 +72,15 @@ impl VirtualMachine {
                 position,
             ));
         };
-        let subject = string_value.as_str().to_string();
         let mut answer = AnswerText::new(string_value.encoding_name());
         let read = crate::vm::native_methods::regexp_methods::read_subject(
-            &subject,
+            subject,
             string_value.encoding_name(),
         );
         let mut cursor = 0usize;
         let mut last: Option<usize> = None;
         while cursor <= subject.len() {
-            let Some(captured) = compiled.captures_in(&read, &subject, cursor) else {
+            let Some(captured) = compiled.captures_in(&read, subject, cursor) else {
                 break;
             };
             let Some(whole) = captured.get(0) else { break };
@@ -89,7 +89,7 @@ impl VirtualMachine {
             }
             if crate::vm::native_methods::regexp_methods::line_start_past_the_end(
                 &compiled,
-                &subject,
+                subject,
                 whole.start(),
                 whole.end(),
             ) {
@@ -108,13 +108,13 @@ impl VirtualMachine {
             // A block, or a Hash's default proc, may read `$~`, which names
             // the match it was handed.
             if block.is_some() || matches!(arguments.get(1).view(), Some(View::Dict(_))) {
-                self.regexp_match_data_in(&source, &flags, &subject, cursor, None, position)?;
+                self.regexp_match_data_in(&source, &flags, subject, cursor, None, position)?;
             }
             let (piece, piece_encoding, piece_holds_bytes) = self.replacement_text(
                 receiver,
                 arguments.get(1),
                 block,
-                &subject,
+                subject,
                 &captured,
                 position,
             )?;
@@ -159,7 +159,7 @@ impl VirtualMachine {
         // The block may have matched patterns of its own, so the last match
         // this call made is put back as the one `$~` names.
         if let Some(start) = last {
-            self.regexp_match_data_in(&source, &flags, &subject, start, None, position)?;
+            self.regexp_match_data_in(&source, &flags, subject, start, None, position)?;
         }
         Ok(Object::String(Rc::new(
             answer.into_string(string_value.holds_bytes()),

@@ -581,6 +581,10 @@ pub struct VirtualMachine {
     /// The text the last recorded match was made in, read into its
     /// characters.
     pub(crate) last_match_reading: Option<(Rc<str>, Rc<crate::regexp::ReadSubject>)>,
+    /// The text a `gsub` or `scan` is walking, which each match it records
+    /// is made in, so the two above can hold this buffer and know it again
+    /// by where it lies.
+    pub(crate) match_walk_text: Option<Rc<str>>,
     pub(crate) next_yaml_emitter: usize,
     /// How many `trace_object_allocations_start` calls are still open.
     pub(crate) allocation_tracing_depth: usize,
@@ -969,6 +973,7 @@ impl VirtualMachine {
             match_subject_encoding: None,
             last_match_subject: None,
             last_match_reading: None,
+            match_walk_text: None,
             next_yaml_emitter: 0,
             allocation_tracing_depth: 0,
             allocation_sites: HashMap::new(),

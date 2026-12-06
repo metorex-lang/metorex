@@ -939,14 +939,51 @@ fn multibyte_reading(text: &str, encoding: &str) -> Option<(String, Vec<usize>)>
 
 /// The frozen String a match was recorded in, with what it was made from.
 pub(crate) struct MatchSubject {
-    text: String,
+    text: Rc<str>,
     encoding: Option<String>,
     holds_bytes: bool,
     ascii: bool,
     string: Object,
 }
 
+/// Whether `text` holds what `held` does. A kept buffer is never written to
+/// and is alive while it is kept, so a slice lying where it lies, at the
+/// same length, is that buffer and needs no comparison byte by byte.
+fn same_text(held: &str, text: &str) -> bool {
+    std::ptr::eq(held, text) || held == text
+}
+
 impl VirtualMachine {
+    /// Run a walk through `text`, which `walk` is handed as one shared
+    /// buffer. Each match the walk records is made in that buffer, which the
+    /// kept subject and reading then hold, so the next one finds them by
+    /// where the buffer lies rather than by comparing the whole text again.
+    pub(crate) fn walking_text<T>(
+        &mut self,
+        text: &str,
+        walk: impl FnOnce(&mut Self, &Rc<str>) -> T,
+    ) -> T {
+        let shared = self.shared_text(text);
+        let outer = self.match_walk_text.replace(Rc::clone(&shared));
+        let answer = walk(self, &shared);
+        self.match_walk_text = outer;
+        answer
+    }
+
+    /// A buffer holding `text`: one already kept, when `text` lies in it,
+    /// and a new one otherwise.
+    fn shared_text(&self, text: &str) -> Rc<str> {
+        [
+            self.match_walk_text.as_ref(),
+            self.last_match_reading.as_ref().map(|(held, _)| held),
+            self.last_match_subject.as_ref().map(|held| &held.text),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|held| std::ptr::eq(&***held, text))
+        .map_or_else(|| Rc::from(text), Rc::clone)
+    }
+
     /// The frozen String a MatchData made in `text` holds: the one the last
     /// match recorded when it was made in the same text, so each match of a
     /// walk through a long string does not copy the string again.
@@ -954,7 +991,7 @@ impl VirtualMachine {
         if let Some(held) = &self.last_match_subject
             && held.holds_bytes == holds_bytes
             && held.encoding.as_deref() == encoding
-            && held.text == text
+            && same_text(&held.text, text)
         {
             return held.string.clone();
         }
@@ -968,7 +1005,7 @@ impl VirtualMachine {
         made.freeze();
         let string = Object::String(Rc::new(made));
         self.last_match_subject = Some(MatchSubject {
-            text: text.to_string(),
+            text: self.shared_text(text),
             encoding: encoding.map(str::to_string),
             holds_bytes,
             ascii: text.is_ascii(),
@@ -980,19 +1017,19 @@ impl VirtualMachine {
     /// `text` read into its characters, kept for the next match in it.
     fn match_reading(&mut self, text: &str) -> Rc<crate::regexp::ReadSubject> {
         if let Some((held, read)) = &self.last_match_reading
-            && **held == *text
+            && same_text(held, text)
         {
             return Rc::clone(read);
         }
         let read = Rc::new(crate::regexp::ReadSubject::of(text));
-        self.last_match_reading = Some((Rc::from(text), Rc::clone(&read)));
+        self.last_match_reading = Some((self.shared_text(text), Rc::clone(&read)));
         read
     }
 
     /// Whether `text`, the text of the last recorded match, is ASCII.
     fn match_subject_is_ascii(&self, text: &str) -> bool {
         match &self.last_match_subject {
-            Some(held) if held.text == text => held.ascii,
+            Some(held) if same_text(&held.text, text) => held.ascii,
             _ => text.is_ascii(),
         }
     }

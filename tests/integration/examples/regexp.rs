@@ -621,3 +621,40 @@ fn a_lazy_repetition_inside_an_optional_group_fails_once_per_place() {
         "nil\n24001\n\"y\"\n{\"a\" => \"x\", \"b\" => \"y\"}\n"
     );
 }
+
+#[test]
+fn reserved_expansion_patterns_match_long_subjects() {
+    let output = run_example("regexp/reserved_expansions_match_long_subjects.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "{+a}/{b}-{+c}\n",
+            "[nil, [nil, 1, 9597], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], [nil, 1, 9598], nil]\n",
+            "{+a}/{b,c}/{+d}\n",
+            "[nil, [nil, 1, 0, 7196], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], [nil, 1, 0, 7197], nil]\n",
+            "{+base}#{a}\n",
+            "[nil, [nil, 14997], nil, nil, [15000, nil], nil, nil, [nil, 14998], nil, nil, nil, [nil, 14998], nil]\n",
+        )
+    );
+}
+
+#[test]
+fn walks_record_each_match_in_a_long_subject() {
+    let output = run_example("regexp/walks_record_each_match_in_a_long_subject.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "5001\n",
+            "\"######\"\n",
+            "5000\n",
+            "14997\n",
+            "14997\n",
+            "\"ba,ba,ba,\"\n",
+            "[[0, \"012\", 2], [3, \"012\", 2]]\n",
+            "5997\n",
+            "5997\n",
+            "[[\"k\", \"v\", 0], [\"k\", \"v\", 4]]\n",
+            "11996\n",
+        )
+    );
+}

@@ -2842,6 +2842,23 @@ fn bundle_init_writes_a_gemfile_from_the_template_bundler_carries() {
 }
 
 #[test]
+fn bundle_init_writes_a_template_removed_from_the_carried_directory() {
+    let output =
+        run_example("bundler/bundle_init_writes_a_template_removed_from_the_carried_directory.rb");
+    assert_eq!(
+        output,
+        "Writing new Gemfile to DIRECTORY/Gemfile\n\
+         # frozen_string_literal: true\n\
+         \n\
+         source \"https://rubygems.org\"\n\
+         \n\
+         # gem \"rails\"\n\
+         left in place\n\
+         []\n"
+    );
+}
+
+#[test]
 fn test_stdlib_zlib_memory_levels_execution() {
     let output = run_example("stdlib/zlib_memory_levels.rb");
     assert_eq!(

@@ -68,81 +68,83 @@ impl VirtualMachine {
                         position,
                     ));
                 };
-                let subject = string_value.as_str().to_string();
-                let groups = compiled.group_count() - 1;
-                let mut found: Vec<Object> = Vec::new();
-                // Where each match began, so the walk can report it as the
-                // last match while the block runs.
-                let mut reached: Vec<usize> = Vec::new();
-                let read = crate::vm::native_methods::regexp_methods::read_subject(
-                    &subject,
-                    string_value.encoding_name(),
-                );
-                let mut cursor = 0usize;
-                while let Some(captured) = compiled.captures_in(&read, &subject, cursor) {
-                    let Some(whole) = captured.get(0) else { break };
-                    if anchored && whole.start() != cursor {
-                        break;
-                    }
-                    reached.push(whole.start());
-                    // What a match took is written in the encoding of the
-                    // String it was found in.
-                    let piece =
-                        |text: &str| Object::String(Rc::new(string_value.spelled_like(text)));
-                    if groups == 0 {
-                        found.push(piece(whole.as_str()));
-                    } else {
-                        let taken: Vec<Object> = (1..=groups)
-                            .map(|index| match captured.get(index) {
-                                Some(held) => piece(held.as_str()),
-                                None => Object::Nil,
-                            })
-                            .collect();
-                        found.push(Object::array(taken));
-                    }
-                    if whole.end() > whole.start() {
-                        cursor = whole.end();
-                        continue;
-                    }
-                    // An empty match moves on by one character, and the one at
-                    // the very end closes the walk.
-                    if whole.end() >= subject.len() {
-                        break;
-                    }
-                    cursor = read.next_start(whole.end());
-                }
-                let last = reached.last().copied();
-                let answer = match self.pending_block.take().view() {
-                    Some(View::Block(block)) => {
-                        for (index, item) in found.into_iter().enumerate() {
-                            // `$~` and the readings taken from it name the
-                            // match the block is being handed.
-                            let at = reached.get(index).copied().unwrap_or(0);
-                            self.regexp_match_data_in(
-                                &source, &flags, &subject, at, None, position,
-                            )?;
-                            // A match with groups arrives as one Array, which
-                            // a block of several parameters spreads out.
-                            self.execute_block_callable(block, vec![item], position)?;
+                let text = string_value.as_str().to_string();
+                self.walking_text(&text, |vm, subject| {
+                    let groups = compiled.group_count() - 1;
+                    let mut found: Vec<Object> = Vec::new();
+                    // Where each match began, so the walk can report it as the
+                    // last match while the block runs.
+                    let mut reached: Vec<usize> = Vec::new();
+                    let read = crate::vm::native_methods::regexp_methods::read_subject(
+                        subject,
+                        string_value.encoding_name(),
+                    );
+                    let mut cursor = 0usize;
+                    while let Some(captured) = compiled.captures_in(&read, subject, cursor) {
+                        let Some(whole) = captured.get(0) else { break };
+                        if anchored && whole.start() != cursor {
+                            break;
                         }
-                        receiver.clone()
+                        reached.push(whole.start());
+                        // What a match took is written in the encoding of the
+                        // String it was found in.
+                        let piece =
+                            |text: &str| Object::String(Rc::new(string_value.spelled_like(text)));
+                        if groups == 0 {
+                            found.push(piece(whole.as_str()));
+                        } else {
+                            let taken: Vec<Object> = (1..=groups)
+                                .map(|index| match captured.get(index) {
+                                    Some(held) => piece(held.as_str()),
+                                    None => Object::Nil,
+                                })
+                                .collect();
+                            found.push(Object::array(taken));
+                        }
+                        if whole.end() > whole.start() {
+                            cursor = whole.end();
+                            continue;
+                        }
+                        // An empty match moves on by one character, and the one at
+                        // the very end closes the walk.
+                        if whole.end() >= subject.len() {
+                            break;
+                        }
+                        cursor = read.next_start(whole.end());
                     }
-                    _ => Object::array(found),
-                };
-                // The walk leaves the last match behind it, whatever the block
-                // matched while it ran.
-                match last {
-                    Some(at) => {
-                        self.regexp_match_data_in(&source, &flags, &subject, at, None, position)?;
+                    let last = reached.last().copied();
+                    let answer = match vm.pending_block.take().view() {
+                        Some(View::Block(block)) => {
+                            for (index, item) in found.into_iter().enumerate() {
+                                // `$~` and the readings taken from it name the
+                                // match the block is being handed.
+                                let at = reached.get(index).copied().unwrap_or(0);
+                                vm.regexp_match_data_in(
+                                    &source, &flags, subject, at, None, position,
+                                )?;
+                                // A match with groups arrives as one Array, which
+                                // a block of several parameters spreads out.
+                                vm.execute_block_callable(block, vec![item], position)?;
+                            }
+                            receiver.clone()
+                        }
+                        _ => Object::array(found),
+                    };
+                    // The walk leaves the last match behind it, whatever the block
+                    // matched while it ran.
+                    match last {
+                        Some(at) => {
+                            vm.regexp_match_data_in(&source, &flags, subject, at, None, position)?;
+                        }
+                        None => {
+                            vm.globals_mut().set(
+                                crate::vm::native_methods::regexp_methods::LAST_MATCH,
+                                Object::Nil,
+                            );
+                        }
                     }
-                    None => {
-                        self.globals_mut().set(
-                            crate::vm::native_methods::regexp_methods::LAST_MATCH,
-                            Object::Nil,
-                        );
-                    }
-                }
-                Ok(Some(answer))
+                    Ok(Some(answer))
+                })
             }
             // A pattern is matched against characters, so a string whose
             // bytes spell nothing has nothing to match against.
@@ -151,8 +153,18 @@ impl VirtualMachine {
             }
             "gsub" | "sub" => {
                 self.prepare_pattern_argument(arguments.first(), receiver, position)?;
-                self.substitute(receiver, string_value, method_name, arguments, position)
-                    .map(Some)
+                let text = string_value.as_str().to_string();
+                self.walking_text(&text, |vm, subject| {
+                    vm.substitute(
+                        receiver,
+                        string_value,
+                        subject,
+                        method_name,
+                        arguments,
+                        position,
+                    )
+                })
+                .map(Some)
             }
 
             "empty?" => {
