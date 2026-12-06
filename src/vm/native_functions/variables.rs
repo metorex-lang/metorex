@@ -92,8 +92,21 @@ impl VirtualMachine {
                             .is_some_and(|value| self.name_is_a_definition(name, &value))
             })
             .collect();
-        let mut seen = std::collections::HashSet::new();
-        names.retain(|name| seen.insert(name.clone()));
+        if names.len() <= NAMES_DEDUPLICATED_IN_ORDER {
+            let mut unique: Vec<String> = Vec::with_capacity(names.len());
+            for name in names {
+                if !unique.contains(&name) {
+                    unique.push(name);
+                }
+            }
+            return unique;
+        }
+        let mut seen = crate::fast_hash::NameSet::default();
+        names.retain(|name| seen.insert(crate::fast_hash::shared_name(name)));
         names
     }
 }
+
+/// How many local names are searched in order for one listed twice before a
+/// set is kept of them instead.
+const NAMES_DEDUPLICATED_IN_ORDER: usize = 16;

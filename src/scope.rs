@@ -1214,25 +1214,13 @@ impl Scope {
     /// The cells of every name the scope chain shows, closer scopes first,
     /// for a block written here to close over.
     pub fn collect_all_var_refs(&self) -> Captures {
-        let mut gathered = Vec::new();
-        let mut seen = crate::fast_hash::NameSet::default();
-        self.gather_var_refs(&mut gathered, &mut seen);
-        Captures::new(gathered)
+        let mut gathered = Gathered::default();
+        self.gather_var_refs(&mut gathered);
+        Captures::new(gathered.entries)
     }
 
-    fn gather_var_refs(
-        &self,
-        gathered: &mut Vec<Capture>,
-        seen: &mut crate::fast_hash::NameSet<Rc<str>>,
-    ) {
-        let mut take = |name: &str, cell: &Rc<RefCell<Object>>| {
-            if seen.contains(name) {
-                return;
-            }
-            let shared = crate::fast_hash::shared_name(name);
-            seen.insert(Rc::clone(&shared));
-            gathered.push((shared, Rc::clone(cell)));
-        };
+    fn gather_var_refs(&self, gathered: &mut Gathered) {
+        let mut take = |name: &str, cell: &Rc<RefCell<Object>>| gathered.take(name, cell);
         // This scope's own variables come first, in the order they were
         // bound, then what it closed over, then what encloses it. A name
         // already taken stays with the closer scope, and the order is the
@@ -1259,8 +1247,40 @@ impl Scope {
         if !self.is_method_boundary
             && let Some(parent) = &self.parent
         {
-            parent.borrow().gather_var_refs(gathered, seen);
+            parent.borrow().gather_var_refs(gathered);
         }
+    }
+}
+
+/// The cells a block closes over, gathered closer scopes first, with each
+/// name taken once.
+#[derive(Default)]
+struct Gathered {
+    entries: Vec<Capture>,
+    /// The names taken, kept once there are more than `NAMES_FOUND_IN_ORDER`
+    /// of them to search in order.
+    seen: crate::fast_hash::NameSet<Rc<str>>,
+}
+
+impl Gathered {
+    fn take(&mut self, name: &str, cell: &Rc<RefCell<Object>>) {
+        let taken = if self.entries.len() <= NAMES_FOUND_IN_ORDER {
+            self.entries.iter().any(|(held, _)| **held == *name)
+        } else {
+            if self.seen.is_empty() {
+                self.seen
+                    .extend(self.entries.iter().map(|(held, _)| Rc::clone(held)));
+            }
+            self.seen.contains(name)
+        };
+        if taken {
+            return;
+        }
+        let shared = crate::fast_hash::shared_name(name);
+        if !self.seen.is_empty() {
+            self.seen.insert(Rc::clone(&shared));
+        }
+        self.entries.push((shared, Rc::clone(cell)));
     }
 }
 

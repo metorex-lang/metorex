@@ -998,6 +998,21 @@ impl VirtualMachine {
             self.put_last_match_and_line(running_match, running_line);
             return answered;
         };
+        let home_holds_nothing = matches!(
+            &self.parked_last_matches[at],
+            (_, held_match, held_line)
+                if matches!(held_match.view(), View::Nil) && matches!(held_line.view(), View::Nil)
+        );
+        if home_holds_nothing && !self.globals().holds_last_match_or_line() {
+            let answered = run(self);
+            if self.globals().holds_last_match_or_line() {
+                let (left_match, left_line) = self.take_last_match_and_line();
+                if let Some(parked) = self.parked_last_matches.get_mut(at) {
+                    *parked = (home, left_match, left_line);
+                }
+            }
+            return answered;
+        }
         let (running_match, running_line) = self.take_last_match_and_line();
         let (_, home_match, home_line) = std::mem::replace(
             &mut self.parked_last_matches[at],

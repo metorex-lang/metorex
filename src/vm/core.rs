@@ -674,7 +674,7 @@ pub struct VirtualMachine {
     pub(crate) traced_globals: HashMap<String, Vec<Object>>,
     /// Names the environment already held once the builtins were seeded.
     /// `local_variables` reports the names a program bound, not these.
-    pub(crate) seeded_global_names: HashSet<String>,
+    pub(crate) seeded_global_names: crate::fast_hash::NameSet<String>,
     /// Depth of nested wrapped `load(path, true)` calls. While >0, top-level
     /// `include` is suppressed (Ruby wraps the loaded scope in an anonymous
     /// module so includes don't pollute Object).

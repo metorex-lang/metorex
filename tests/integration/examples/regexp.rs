@@ -658,3 +658,12 @@ fn walks_record_each_match_in_a_long_subject() {
         )
     );
 }
+
+#[test]
+fn a_yielded_block_sets_the_last_match_and_line_of_the_method_it_was_written_in() {
+    let output = run_example("regexp/last_match_set_in_a_yielded_block.rb");
+    assert_eq!(
+        output,
+        "nil\n\"b\"\n\"inn\"\n\"y\"\nnil\n\"line\"\nnil\nnil\nnil\n"
+    );
+}
