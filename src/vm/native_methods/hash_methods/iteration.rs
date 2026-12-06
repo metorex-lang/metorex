@@ -30,19 +30,8 @@ impl VirtualMachine {
                 // Without a block the walk is an Enumerator, as Ruby's is.
                 let Some(View::Block(block)) = viewed.view() else {
                     let size = self.send_to_object(receiver.clone(), "size", vec![], position)?;
-                    let enumerator = self.globals().get("Enumerator").unwrap_or(Object::Nil);
                     return self
-                        .send_to_object(
-                            enumerator,
-                            "over",
-                            vec![
-                                receiver.clone(),
-                                Object::symbol(method_name.to_string()),
-                                Object::array(Vec::new()),
-                                size,
-                            ],
-                            position,
-                        )
+                        .enumerator_over(receiver.clone(), method_name, Vec::new(), size, position)
                         .map(Some);
                 };
                 let dict = dict_rc.borrow();

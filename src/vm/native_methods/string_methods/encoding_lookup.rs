@@ -77,9 +77,11 @@ impl VirtualMachine {
     }
 
     pub(crate) fn encoding_object(&mut self, name: &str) -> Object {
-        for (constant, display, _) in crate::vm::init::ENCODING_NAMES {
-            if display == name
-                && let Some(found) = self.globals().get(&format!("Encoding::{}", constant))
+        for (constant, display, _) in crate::vm::init::ENCODING_NAMES.iter() {
+            if *display == name
+                && let Some(found) = crate::fast_hash::with_joined("Encoding::", constant, |key| {
+                    self.globals().get(key)
+                })
             {
                 return found;
             }

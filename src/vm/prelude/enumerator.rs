@@ -347,9 +347,23 @@ class Enumerator
   # The same walk, with a count alongside each element. The count starts at
   # the offset given, and what the block answers reaches the method behind
   # the walk, which is what `chunk.with_index { }` reads.
-  def with_index(offset = 0, &block)
-    counted = __index_offset__ offset
-    return Enumerator.over(self, :with_index, [counted], @size) if block.nil?
+  def with_index(offset = (offset_left_out = true; 0), &block)
+    if block.nil?
+      return Enumerator.over(self, :with_index, offset_left_out ? [] : [offset], @size)
+    end
+    counted = offset.is_a?(Integer) ? offset : __index_offset__(offset)
+    # These Array methods yield one element at a time, which the block takes
+    # as it is.
+    if @generator.nil? && @arguments.empty? && @receiver.instance_of?(Array)
+      case @method_name
+      when :map, :collect, :each, :select, :filter, :reject, :flat_map, :filter_map
+        return @receiver.__send__(@method_name) do |value|
+          outcome = block.call(value, counted)
+          counted += 1
+          outcome
+        end
+      end
+    end
     each do |*values|
       outcome = block.call(packed(values), counted)
       counted += 1

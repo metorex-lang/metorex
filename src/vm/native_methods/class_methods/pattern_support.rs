@@ -63,6 +63,13 @@ fn pattern_escape(character: char) -> Option<&'static str> {
 /// escapes that stand for a byte or a codepoint as well as the characters
 /// written directly.
 pub(crate) fn pattern_reaches_beyond_ascii(source: &str) -> bool {
+    let escapes_a_value = source
+        .as_bytes()
+        .windows(2)
+        .any(|pair| pair[0] == b'\\' && matches!(pair[1], b'u' | b'x'));
+    if source.is_ascii() && !escapes_a_value {
+        return false;
+    }
     let letters: Vec<char> = source.chars().collect();
     let mut at = 0;
     while at < letters.len() {

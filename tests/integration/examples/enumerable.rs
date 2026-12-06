@@ -233,3 +233,29 @@ fn times_without_a_block_answers_an_enumerator() {
         "#<Enumerator: 3:times>\nEnumerator\n3\n[0, 1, 2]\n[1, 2, 3]\n0\n[]\n[3, 4]\n[[0, 1], [2]]\n"
     );
 }
+
+#[test]
+fn with_index_on_an_array_walk_counts_each_element() {
+    let output = run_example("enumerable/array_walks_with_index.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[[[1, 2], 0], [[3, 4], 1]]\n",
+            "[3, 8]\n",
+            "[\"1a\", \"2b\", \"3c\"]\n",
+            "[[\"a\", 2], [\"b\", 3], [\"c\", 4]]\n",
+            "[\"a\", \"b\", \"c\"]\n",
+            "[1, 3, 5]\n",
+            "[]\n",
+            "[1, 3, 5]\n",
+            "[1, 0, 2, 1]\n",
+            "[60, 70]\n",
+            "[\"a\", \"b\"]\n",
+            "[\"a\", \"b\"]\n",
+            "#<Enumerator: #<Enumerator: [\"x\", \"y\"]:map>:with_index>\n",
+            "[\"x\", \"yy\"]\n",
+            "#<Enumerator: #<Enumerator: [\"x\", \"y\"]:map>:with_index(3)>\n",
+            "[[\"x\", 1], [\"y\", 2]]\n",
+        )
+    );
+}

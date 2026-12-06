@@ -15,13 +15,6 @@ impl VirtualMachine {
         arguments: &[Object],
         position: crate::lexer::Position,
     ) -> Result<Object, crate::error::MetorexError> {
-        let viewed = self.globals().get("Enumerator");
-        let Some(enumerator @ View::Class(_)) = viewed.view() else {
-            return Err(crate::error::MetorexError::runtime_error(
-                "Enumerator is not defined",
-                crate::vm::utils::position_to_location(position),
-            ));
-        };
         // The size an Enumerator reports without walking it, which for a
         // collection is how many elements it holds. A search reports none,
         // since how far it runs depends on what it finds.
@@ -38,13 +31,46 @@ impl VirtualMachine {
             ),
             _ => Object::Nil,
         };
-        let call = vec![
+        self.enumerator_over(
             receiver.clone(),
-            Object::symbol(method_name.to_string()),
-            Object::array(arguments.to_vec()),
+            method_name,
+            arguments.to_vec(),
             size,
-        ];
-        self.send_to_object(enumerator.to_object(), "over", call, position)
+            position,
+        )
+    }
+
+    /// What the prelude's `Enumerator.over(receiver, method_name, arguments,
+    /// size)` answers, made without running it.
+    pub(crate) fn enumerator_over(
+        &mut self,
+        receiver: Object,
+        method_name: &str,
+        arguments: Vec<Object>,
+        size: Object,
+        position: crate::lexer::Position,
+    ) -> Result<Object, crate::error::MetorexError> {
+        let viewed = self.globals().get("Enumerator");
+        let Some(View::Class(enumerator)) = viewed.view() else {
+            return Err(crate::error::MetorexError::runtime_error(
+                "Enumerator is not defined",
+                crate::vm::utils::position_to_location(position),
+            ));
+        };
+        let made = crate::object::Instance::new(Rc::clone(enumerator));
+        {
+            let mut held = made.borrow_mut();
+            held.set_program_var("receiver".to_string(), receiver);
+            held.set_program_var(
+                "method_name".to_string(),
+                Object::symbol(method_name.to_string()),
+            );
+            held.set_program_var("arguments".to_string(), Object::array(arguments));
+            held.set_program_var("size".to_string(), size);
+            held.set_program_var("position".to_string(), Object::Int(0));
+            held.set_program_var("generator".to_string(), Object::Nil);
+        }
+        Ok(Object::Instance(made))
     }
 
     /// Whether an object answers to a name, asking it with `respond_to?` when

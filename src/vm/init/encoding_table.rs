@@ -3,7 +3,7 @@
 
 /// Each constant naming an encoding, with the encoding's name and whether
 /// it is a dummy, in the order `Encoding.list` gives the encodings.
-pub(crate) const ENCODING_NAMES: [(&str, &str, bool); 211] = [
+pub(crate) static ENCODING_NAMES: [(&str, &str, bool); 211] = [
     ("ASCII_8BIT", "ASCII-8BIT", false),
     ("BINARY", "ASCII-8BIT", false),
     ("CP65001", "UTF-8", false),
@@ -227,7 +227,7 @@ pub(crate) const ENCODING_NAMES: [(&str, &str, bool); 211] = [
 
 /// Each alias with the name of the encoding it stands for, in the order
 /// `Encoding.aliases` gives them.
-pub(crate) const ENCODING_ALIASES: [(&str, &str); 68] = [
+pub(crate) static ENCODING_ALIASES: [(&str, &str); 68] = [
     ("BINARY", "ASCII-8BIT"),
     ("CP437", "IBM437"),
     ("CP720", "IBM720"),

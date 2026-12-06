@@ -10,18 +10,19 @@ pub(crate) fn holds_valid_text(string_value: &crate::object::StringValue) -> boo
     // text a byte at a time, so every run of bytes spells characters in it.
     // One that still pairs its bytes is read for that shape all the same.
     let named = string_value.encoding_name();
+    match named {
+        "ASCII-8BIT" | "BINARY" => return true,
+        "US-ASCII" => return string_value.as_str().is_ascii(),
+        "UTF-8" | "UTF8-MAC" => {
+            return !string_value.holds_bytes()
+                || std::str::from_utf8(&string_value.bytes()).is_ok();
+        }
+        _ => {}
+    }
     if dummy_encoding(named) && !pairs_its_bytes(named) {
         return true;
     }
     match named {
-        "ASCII-8BIT" | "BINARY" => true,
-        "US-ASCII" => string_value.as_str().is_ascii(),
-        "UTF-8" if string_value.holds_bytes() => {
-            String::from_utf8(string_value.bytes().to_vec()).is_ok()
-        }
-        "UTF8-MAC" if string_value.holds_bytes() => {
-            String::from_utf8(string_value.bytes().to_vec()).is_ok()
-        }
         "EUC-JP" => euc_jp_reads(&binary_bytes(string_value)),
         // Shift_JIS spells half-width katakana with one byte of its own, so
         // the shape of a run says more than a plain lead-and-trail pairing.
