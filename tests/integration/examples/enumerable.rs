@@ -235,6 +235,27 @@ fn times_without_a_block_answers_an_enumerator() {
 }
 
 #[test]
+fn with_index_on_an_arrays_own_walk_matches_the_method_a_call_would_reach() {
+    let output = run_example("enumerable/array_walks_with_index_answered_natively.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[\"b\", 1]\n",
+            "[1, 2, 3]\n",
+            "[4611686018427387903, 4611686018427387903, 4611686018427387903]\n",
+            "[[:x, 1], [:y, 2]]\n",
+            "true\n",
+            "[:own_map, [\"c\", 0]]\n",
+            "[\"e\", \"f\"]\n",
+            ":map\n",
+            "[18446744073709551616]\n",
+            "[[[:a, 1], 0]]\n",
+            "[\"a\", \"bb\"]\n",
+        )
+    );
+}
+
+#[test]
 fn with_index_on_an_array_walk_counts_each_element() {
     let output = run_example("enumerable/array_walks_with_index.rb");
     assert_eq!(

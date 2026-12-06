@@ -4,6 +4,10 @@
 use super::*;
 use crate::object::{OptionView, View};
 
+/// The largest count `walk_array_with_index` starts from, leaving room to
+/// count every element an array can hold without leaving `i64`.
+const COUNT_WITHOUT_OVERFLOW: i64 = i64::MAX / 2;
+
 impl VirtualMachine {
     /// The Enumerator a method answers when it is called without the block it
     /// would have yielded to. It remembers the receiver and the call, so
@@ -71,6 +75,64 @@ impl VirtualMachine {
             held.set_program_var("generator".to_string(), Object::Nil);
         }
         Ok(Object::Instance(made))
+    }
+
+    /// `with_index` over an Array's own `map`, `collect`, or `each`, run
+    /// here rather than through a block of the prelude's, calling `block`
+    /// with each element and its count from `offset`. Answers None when the
+    /// enumerator walks anything else, or when the program put a method of
+    /// its own in place of the Array one.
+    pub(crate) fn walk_array_with_index(
+        &mut self,
+        enumerator: &Object,
+        block: &Object,
+        offset: &Object,
+        position: crate::lexer::Position,
+    ) -> Result<Option<Object>, crate::error::MetorexError> {
+        if let View::Instance(made) = enumerator.view()
+            && let Some((receiver, method_name)) = array_walk_of(&made.borrow())
+            && let (View::Array(elements), View::Int(mut counted)) =
+                (receiver.view(), offset.view())
+            && counted <= COUNT_WITHOUT_OVERFLOW
+            && !self.stands_in_for_array_method(&receiver, method_name)
+        {
+            let mut answers = Vec::new();
+            let mut index = 0;
+            while let Some(element) =
+                crate::vm::native_methods::array_methods::element_at(elements, index)
+            {
+                index += 1;
+                let counts = vec![element, Object::Int(counted)];
+                let answer = self.send_to_object(block.clone(), "call", counts, position)?;
+                counted += 1;
+                if method_name != "each" {
+                    answers.push(answer);
+                }
+            }
+            let walked = if method_name == "each" {
+                receiver.clone()
+            } else {
+                Object::array(answers)
+            };
+            return Ok(Some(walked));
+        }
+        Ok(None)
+    }
+
+    /// Whether a call of `method_name` on `receiver` reaches a method other
+    /// than the Array one: one the program wrote, an alias of another
+    /// method, or none at all once it is undefined.
+    fn stands_in_for_array_method(&self, receiver: &Object, method_name: &str) -> bool {
+        self.lookup_method(receiver, method_name)
+            .is_some_and(|(_, method)| {
+                method.is_undefined
+                    || crate::vm::method_execution::written_by_the_program(&method)
+                    || method
+                        .provenance
+                        .native_alias
+                        .as_deref()
+                        .is_some_and(|target| target != method_name)
+            })
     }
 
     /// Whether an object answers to a name, asking it with `respond_to?` when
@@ -175,4 +237,16 @@ pub(crate) fn carry_string_encoding(
         _ => {}
     }
     answer
+}
+
+/// The receiver an Enumerator walks and the Array method it walks it with,
+/// when that is `map`, `collect`, or `each`, called with nothing else.
+fn array_walk_of(made: &crate::object::Instance) -> Option<(Object, &'static str)> {
+    let walks_nothing_else = made.get_var("generator").is_none_or(|held| held.is_nil())
+        && matches!(made.get_var("arguments").view(), Some(View::Array(listed)) if listed.borrow().is_empty());
+    let shown = made.get_var("method_name")?.to_string();
+    let method_name = ["map", "collect", "each"]
+        .into_iter()
+        .find(|name| walks_nothing_else && shown.strip_prefix(':') == Some(*name))?;
+    Some((made.get_var("receiver")?.clone(), method_name))
 }

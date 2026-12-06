@@ -9,6 +9,26 @@ use std::rc::Rc;
 
 thread_local! {
     static LAST_VERSION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static CAPITALIZED_LOCALS_BOUND: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a scope on this thread has come to hold a local whose
+/// name could also name a constant. While it stays the same, a constant
+/// read that found no such local finds none again.
+pub fn capitalized_locals_bound() -> u64 {
+    CAPITALIZED_LOCALS_BOUND.with(std::cell::Cell::get)
+}
+
+/// Count `name` among `capitalized_locals_bound` when it could name a
+/// constant.
+fn note_bound(name: &str) {
+    if crate::class::names_a_constant(name) {
+        count_capitalized_local();
+    }
+}
+
+fn count_capitalized_local() {
+    CAPITALIZED_LOCALS_BOUND.with(|bound| bound.set(bound.get() + 1));
 }
 
 /// A version no scope on this thread has had, which is what lets a scope
@@ -184,6 +204,7 @@ pub struct Captures {
     /// Where each name sits, made the first time a name is looked up among
     /// more than `NAMES_FOUND_IN_ORDER`.
     places: std::cell::OnceCell<Box<crate::fast_hash::NameMap<Rc<str>, u32>>>,
+    names_a_constant: bool,
 }
 
 impl Captures {
@@ -191,6 +212,9 @@ impl Captures {
     pub fn new(mut entries: Vec<Capture>) -> Self {
         crate::parser::tighten(&mut entries);
         Captures {
+            names_a_constant: entries
+                .iter()
+                .any(|(name, _)| crate::class::names_a_constant(name)),
             entries: entries.into_boxed_slice(),
             places: std::cell::OnceCell::new(),
         }
@@ -602,6 +626,7 @@ impl Scope {
     /// has one, rather than allocating the name and the cell.
     pub fn define_named(&mut self, name: &str, value: Object) {
         self.version = next_version();
+        note_bound(name);
         if name == SELF {
             let cell = match self.spare_cells.pop() {
                 Some(cell) => {
@@ -638,6 +663,7 @@ impl Scope {
     /// Used when a closure defines a captured variable
     pub fn define_shared(&mut self, name: String, value: Rc<RefCell<Object>>) {
         self.version = next_version();
+        note_bound(&name);
         let Some(value) = self.bind_in_frame(&name, value) else {
             return;
         };
@@ -649,6 +675,7 @@ impl Scope {
     /// local, and `local_variables` reports it after the scope's own.
     pub fn define_inherited(&mut self, name: String, value: Rc<RefCell<Object>>) {
         self.version = next_version();
+        note_bound(&name);
         self.forget_hidden_and_hoisted(&name);
         if !self.inherited_names.contains(&name) {
             self.inherited_names.push(name.clone());
@@ -668,6 +695,9 @@ impl Scope {
 
     pub fn attach_captured(&mut self, captured: CapturedNames) {
         self.version = next_version();
+        if captured.names_a_constant {
+            count_capitalized_local();
+        }
         self.captured = Some(captured);
     }
 
@@ -693,6 +723,7 @@ impl Scope {
     /// Binding leave it out. The implicit `it` parameter is bound this way.
     pub fn define_hidden(&mut self, name: String, value: Object) {
         self.version = next_version();
+        note_bound(&name);
         self.hoisted_names.remove(&name);
         self.hidden_names.insert(name.clone());
         let cell = Rc::new(RefCell::new(value));
@@ -721,6 +752,7 @@ impl Scope {
     /// nil, and a block written before the assignment does not close over it.
     pub fn hoist(&mut self, name: &str) {
         self.version = next_version();
+        note_bound(name);
         if let Some(place) = self.frame_place(name) {
             self.frame_locals.get_mut()[place] = FrameLocal::Reserved(None);
             return;

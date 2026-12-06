@@ -3,6 +3,7 @@
 
 use crate::class::{Class, constant_state, method_state};
 use crate::object::Object;
+use crate::scope::capitalized_locals_bound;
 use std::cell::RefCell;
 use std::rc::Weak;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -50,6 +51,7 @@ struct Entry {
     scope: ConstantScope,
     constant_state: u64,
     method_state: u64,
+    capitalized_locals_bound: u64,
 }
 
 /// What a lookup found, and what a later read has to check again.
@@ -92,7 +94,10 @@ impl ConstantCache {
             })
             .and_then(|entry| match &entry.kept {
                 Kept::AheadOfLocals(value) => Some(value.clone()),
-                Kept::PastLocals(value) => matches!(local(), Local::Absent).then(|| value.clone()),
+                Kept::PastLocals(value) => (entry.capitalized_locals_bound
+                    == capitalized_locals_bound()
+                    || matches!(local(), Local::Absent))
+                .then(|| value.clone()),
                 Kept::InLocals => match local() {
                     Local::Plain(value) => Some(value),
                     _ => None,
@@ -110,6 +115,7 @@ impl ConstantCache {
             scope,
             constant_state: constant_state(),
             method_state: method_state(),
+            capitalized_locals_bound: capitalized_locals_bound(),
         }));
     }
 }

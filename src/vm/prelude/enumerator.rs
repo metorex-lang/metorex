@@ -352,6 +352,8 @@ class Enumerator
       return Enumerator.over(self, :with_index, offset_left_out ? [] : [offset], @size)
     end
     counted = offset.is_a?(Integer) ? offset : __index_offset__(offset)
+    walked = __walk_array_with_index__(block, counted)
+    return walked unless walked.nil?
     # These Array methods yield one element at a time, which the block takes
     # as it is.
     if @generator.nil? && @arguments.empty? && @receiver.instance_of?(Array)

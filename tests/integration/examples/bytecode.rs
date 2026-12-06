@@ -316,6 +316,12 @@ fn test_bytecode_constant_caches_execution() {
 }
 
 #[test]
+fn a_kept_constant_read_looks_again_once_a_method_of_its_name_is_defined() {
+    let output = run_example("bytecode/constant_beside_capitalized_method.rb");
+    assert_eq!(output, "[1, 0]\n[1, 1]\n[1, 0]\n2\n");
+}
+
+#[test]
 fn test_bytecode_stat_changes_no_constants_execution() {
     let output = run_example("bytecode/stat_changes_no_constants.rb");
     assert_eq!(output, "[0, 0]\n");

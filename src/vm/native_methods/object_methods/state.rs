@@ -139,6 +139,12 @@ impl VirtualMachine {
                     Object::Int(instructions as i64),
                 ])))
             }
+            // `Enumerator#with_index` over an Array, which answers nil when
+            // the enumerator walks anything else.
+            "__walk_array_with_index__" if arguments.len() == 2 => Ok(Some(
+                self.walk_array_with_index(receiver, &arguments[0], &arguments[1], position)?
+                    .unwrap_or(Object::Nil),
+            )),
             // The times a constant or an autoload changed and the constant
             // reads that looked the constant up.
             "__constant_cache_counts__" => Ok(Some(Object::array(vec![
