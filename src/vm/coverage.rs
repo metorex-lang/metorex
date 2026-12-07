@@ -10,6 +10,7 @@ use crate::error::MetorexError;
 use crate::lexer::Position;
 use crate::object::Object;
 use crate::vm::VirtualMachine;
+use std::rc::Rc;
 
 /// One measurement run: the lines of each file it has seen, counted where a
 /// line carries something to run and left out where it does not.
@@ -35,6 +36,26 @@ pub(crate) struct CoverageRun {
     /// For each file measured, the lines a statement starts on that Ruby
     /// counts on another line, where an assignment's value starts below it.
     moved: Vec<(String, std::collections::HashMap<usize, usize>)>,
+    /// Where the last line counted found its file, kept until a file is
+    /// added.
+    counted_last: Option<FoundFile>,
+    /// Where the last branch counted found its file, kept until a file is
+    /// added.
+    branched_last: Option<(Rc<str>, Option<usize>)>,
+}
+
+/// The places in `files` and `moved` of the file a path names, found for
+/// the path the running code was loaded under. The path is held, so no
+/// other one can take its address while this is kept.
+struct FoundFile {
+    path: Rc<str>,
+    lines_at: Option<usize>,
+    moved_at: Option<usize>,
+}
+
+/// The place in `entries` of the one kept under `path`.
+fn place_of<T>(entries: &[(String, T)], path: &str) -> Option<usize> {
+    entries.iter().position(|(held, _)| held == path)
 }
 
 /// A method as the `methods` mode reports it: where it sits, and how often it
@@ -63,6 +84,14 @@ struct MethodSpan {
     calls: u64,
 }
 
+impl CoverageRun {
+    /// Forget where files were found, before the list of them changes.
+    fn forget_places(&mut self) {
+        self.counted_last = None;
+        self.branched_last = None;
+    }
+}
+
 impl VirtualMachine {
     /// Start measuring, forgetting whatever an earlier run counted.
     pub(crate) fn coverage_start(&mut self, by_mode: bool, modes: Vec<String>, eval_too: bool) {
@@ -77,6 +106,8 @@ impl VirtualMachine {
             methods: Vec::new(),
             branches: Vec::new(),
             moved: Vec::new(),
+            counted_last: None,
+            branched_last: None,
         });
     }
 
@@ -107,6 +138,7 @@ impl VirtualMachine {
         let mut sites = FileBranches::default();
         register_branches(body, &mut sites);
         if let Some(run) = self.coverage.as_mut() {
+            run.forget_places();
             run.files.retain(|(held, _)| held != path);
             run.files.push((path.to_string(), lines));
             run.branches.retain(|(held, _)| held != path);
@@ -136,6 +168,7 @@ impl VirtualMachine {
         };
         let highest = highest.max(last_line);
         if !run.files.iter().any(|(held, _)| held == path) {
+            run.forget_places();
             run.files.push((path.to_string(), Vec::new()));
         }
         let Some((_, lines)) = run.files.iter_mut().find(|(held, _)| held == path) else {
@@ -156,22 +189,28 @@ impl VirtualMachine {
         if line == 0 {
             return;
         }
-        let Some(path) = self.current_source_file.as_deref().map(str::to_string) else {
+        let Some(path) = self.current_source_file.as_ref() else {
             return;
         };
         let Some(run) = self.coverage.as_mut() else {
             return;
         };
-        let line = run
-            .moved
-            .iter()
-            .find(|(held, _)| *held == path)
-            .and_then(|(_, moved)| moved.get(&line).copied())
+        let found = match &run.counted_last {
+            Some(found) if Rc::ptr_eq(&found.path, path) => found,
+            _ => run.counted_last.insert(FoundFile {
+                path: Rc::clone(path),
+                lines_at: place_of(&run.files, path),
+                moved_at: place_of(&run.moved, path),
+            }),
+        };
+        let line = found
+            .moved_at
+            .and_then(|at| run.moved[at].1.get(&line).copied())
             .unwrap_or(line);
-        let Some((_, lines)) = run.files.iter_mut().find(|(held, _)| *held == path) else {
+        let Some(at) = found.lines_at else {
             return;
         };
-        if let Some(Some(held)) = lines.get_mut(line - 1) {
+        if let Some(Some(held)) = run.files[at].1.get_mut(line - 1) {
             *held += 1;
         }
     }
@@ -182,15 +221,24 @@ impl VirtualMachine {
         if self.coverage.is_none() {
             return;
         }
-        let Some(path) = self.current_source_file.as_deref().map(str::to_string) else {
+        let Some(path) = self.current_source_file.as_ref() else {
             return;
         };
         let Some(run) = self.coverage.as_mut() else {
             return;
         };
-        let Some((_, file)) = run.branches.iter_mut().find(|(held, _)| *held == path) else {
+        let at = match &run.branched_last {
+            Some((held, at)) if Rc::ptr_eq(held, path) => *at,
+            _ => {
+                let at = place_of(&run.branches, path);
+                run.branched_last = Some((Rc::clone(path), at));
+                at
+            }
+        };
+        let Some(at) = at else {
             return;
         };
+        let file = &mut run.branches[at].1;
         let Some(&at) = file.by_offset.get(&(position.offset, position.line)) else {
             return;
         };

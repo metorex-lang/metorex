@@ -170,7 +170,7 @@ impl VirtualMachine {
                 // Without removing all three, the name would still surface
                 // in `#constants` because the constants list aggregates
                 // class_vars + autoloads + unrealized autoloads.
-                self.warn_deprecated_constant(class_rc, &const_name, position);
+                self.warn_deprecated_constant(class_rc, &const_name, position)?;
                 let mut removed = class_rc.remove_class_var(&const_name);
                 // Object's constants are top-level constants — drop the
                 // globals binding too so bare references stop resolving.

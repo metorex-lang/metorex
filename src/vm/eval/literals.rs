@@ -256,6 +256,46 @@ impl VirtualMachine {
         Ok(value)
     }
 
+    /// `read_scope_resolution`, answered from `cache` while the namespace
+    /// is the one it read last and nothing it read has changed.
+    pub(crate) fn read_scope_resolution_through(
+        &mut self,
+        ns_value: Object,
+        name: &str,
+        cache: &crate::bytecode::constant_cache::ScopedConstantCache,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        let namespace = match ns_value.view() {
+            View::Class(held) | View::Module(held)
+                if self.autoload_loading.is_empty() && !self.in_a_non_main_ractor() =>
+            {
+                Rc::clone(held)
+            }
+            _ => return self.read_scope_resolution(ns_value, name, position),
+        };
+        if let Some(value) = cache.find(&namespace) {
+            return Ok(value);
+        }
+        let value = self.read_scope_resolution(ns_value, name, position)?;
+        if self.scoped_read_keeps(&namespace, name) {
+            cache.store(&namespace, value.clone());
+        }
+        Ok(value)
+    }
+
+    /// Whether `Ns::Name` read out of `namespace` reads the same value again
+    /// while no constant, autoload, or ancestry changes: a constant bound
+    /// on the namespace or an ancestor, not private, not deprecated, and not
+    /// one of Object's, which the top-level constants answer.
+    fn scoped_read_keeps(&mut self, namespace: &Rc<crate::class::Class>, name: &str) -> bool {
+        namespace.name() != "Object"
+            && !crate::class::named_deprecated_somewhere(name)
+            && matches!(
+                self.const_entry_on(namespace, name, true, false),
+                Some((owner, Some(_))) if !owner.is_private_constant(name)
+            )
+    }
+
     /// The Range a literal makes of its evaluated ends. A range written with
     /// literal ends is one object, however many times the line it sits on is
     /// run, so the mark it carries is kept against where it was written.

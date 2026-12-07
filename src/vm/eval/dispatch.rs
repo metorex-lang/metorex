@@ -99,14 +99,31 @@ impl VirtualMachine {
                 block.reserved_names = reserved;
             }
             None => {
-                let names = self.visible_local_names();
                 let mut last = shared.reserved_names.borrow_mut();
-                block.reserved_names = match last.as_ref() {
-                    Some(held) if **held == names => Rc::clone(held),
-                    _ => {
-                        let made = Rc::new(names);
-                        *last = Some(Rc::clone(&made));
-                        made
+                let listed_again = last.as_ref().filter(|held| {
+                    self.environment()
+                        .current_scope_ref()
+                        .borrow()
+                        .lists_the_locals(held, |name| self.seeded_global_names.contains(name))
+                });
+                block.reserved_names = match listed_again {
+                    Some(held) => {
+                        debug_assert!(
+                            **held == self.visible_local_names(),
+                            "a method's scope lists the locals its last block here listed"
+                        );
+                        Rc::clone(held)
+                    }
+                    None => {
+                        let names = self.visible_local_names();
+                        match last.as_ref() {
+                            Some(held) if **held == names => Rc::clone(held),
+                            _ => {
+                                let made = Rc::new(names);
+                                *last = Some(Rc::clone(&made));
+                                made
+                            }
+                        }
                     }
                 };
                 drop(last);
@@ -622,7 +639,7 @@ impl VirtualMachine {
                     {
                         return self.private_constant_refused(class_rc, &owner, name, *position);
                     }
-                    self.warn_deprecated_constant(class_rc, name, *position);
+                    self.warn_deprecated_constant(class_rc, name, *position)?;
                     return Ok(v);
                 }
                 // Uninitialized constants dispatch const_missing —

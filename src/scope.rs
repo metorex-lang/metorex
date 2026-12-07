@@ -1187,6 +1187,34 @@ impl Scope {
         names
     }
 
+    /// Whether the locals a block written here lists are `listed`, told
+    /// without listing them. It says so only for a method's own scope that
+    /// holds nothing a block, a Binding or a hidden name brought in, where
+    /// no local holds a definition or a Method and none is named as
+    /// `seeded` says a builtin is, and answers false wherever it cannot
+    /// tell.
+    pub fn lists_the_locals(&self, listed: &[String], seeded: impl Fn(&str) -> bool) -> bool {
+        if !self.is_method_boundary
+            || self.captured.is_some()
+            || !self.reserved.is_empty()
+            || !self.inherited_names.is_empty()
+            || !self.hidden_names.is_empty()
+        {
+            return false;
+        }
+        let mut remaining = listed.iter();
+        let mut matches = true;
+        self.visit_in_order(|name, cell, _| {
+            if !matches || name == SELF {
+                return;
+            }
+            matches = !cell.is_some_and(|cell| holds_a_definition(name, &cell.borrow()))
+                && !seeded(name)
+                && remaining.next().is_some_and(|held| held == name);
+        });
+        matches && remaining.next().is_none()
+    }
+
     /// Whether this scope is a method's own.
     pub fn is_method_boundary(&self) -> bool {
         self.is_method_boundary
@@ -1342,6 +1370,12 @@ pub fn names_a_definition_under(name: &str, value: &Object) -> bool {
         View::Method(method) => method.name == name && method.receiver.is_none(),
         _ => names_a_definition(value),
     }
+}
+
+/// Whether `value` under `name` is a definition, or a Method, which only
+/// the classes a `def` installed it in can say is not a local.
+fn holds_a_definition(name: &str, value: &Object) -> bool {
+    names_a_definition_under(name, value) || matches!(value.view(), View::Method(_))
 }
 
 /// Whether a binding holds a definition rather than a local: a method, a

@@ -30,6 +30,10 @@ pub struct CallCache {
     /// The class and kind of the last receiver a native method answered
     /// after every check the lookup makes, and the method state then.
     native: RefCell<Option<(Weak<Class>, ReceiverKind, u64)>>,
+    /// The last class or module a call reached a method written on its
+    /// singleton class through, kept apart from its instances' entries, and
+    /// the method state then.
+    class_method: RefCell<Option<Entry>>,
 }
 
 /// What a receiver is, among the kinds a native answer is kept for. Values
@@ -125,6 +129,29 @@ impl CallCache {
     /// dispatch `class` decides.
     pub fn keep_native_answer(&self, class: &Rc<Class>, kind: ReceiverKind) {
         *self.native.borrow_mut() = Some((Rc::downgrade(class), kind, method_state()));
+    }
+
+    /// The method kept for a call on `receiving` itself, a class or a
+    /// module, under the current method state.
+    pub fn class_method_for(&self, receiving: &Rc<Class>) -> Option<Rc<Method>> {
+        match &*self.class_method.borrow() {
+            Some(entry)
+                if entry.state == method_state()
+                    && std::ptr::eq(entry.class.as_ptr(), Rc::as_ptr(receiving)) =>
+            {
+                entry.method.upgrade()
+            }
+            _ => None,
+        }
+    }
+
+    /// Keep `method` as what a call on `receiving` itself reaches.
+    pub fn keep_class_method(&self, receiving: &Rc<Class>, method: &Rc<Method>) {
+        *self.class_method.borrow_mut() = Some(Entry {
+            class: Rc::downgrade(receiving),
+            method: Rc::downgrade(method),
+            state: method_state(),
+        });
     }
 
     /// Count a call answered from the method `peek` found.

@@ -48,3 +48,20 @@ fn eval_refuses_a_yield_in_a_block_written_outside_every_method() {
         "\"Invalid yield\"\n\"Invalid yield\"\n\"Invalid yield\"\n:given\n"
     );
 }
+
+#[test]
+fn a_block_lists_the_locals_of_its_method_on_every_call() {
+    let output = run_example("blocks/block_locals_listed_again_each_call.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[:first, :kind, :later, :names]\n",
+            "[:first, :kind, :later, :names]\n",
+            "[:first, :kind, :later, :names]\n",
+            "[:first, :held]\n",
+            "[:first, :held]\n",
+            "[:first]\n",
+            "[:first]\n"
+        )
+    );
+}

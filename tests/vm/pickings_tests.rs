@@ -2,7 +2,7 @@
 // grouping methods
 
 use metorex::lexer::Lexer;
-use metorex::object::Object;
+use metorex::object::{Object, OptionView, View};
 use metorex::parser::Parser;
 use metorex::vm::VirtualMachine;
 
@@ -11,6 +11,21 @@ fn run(code: &str) -> Option<Object> {
     let stmts = Parser::new(tokens).parse().expect("parse failed");
     let mut vm = VirtualMachine::new();
     vm.execute_program(&stmts).expect("execution failed")
+}
+
+/// The String a program answers, run on a thread sized like the one the
+/// binary itself uses, for a program that nests deeper than the stack a
+/// test thread is given.
+fn written_on_a_deep_stack(code: &'static str) -> String {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || match run(code).view() {
+            Some(View::String(written)) => written.to_string(),
+            other => panic!("expected a string, got {other:?}"),
+        })
+        .expect("thread failed")
+        .join()
+        .expect("thread panicked")
 }
 
 fn run_err(code: &str) -> String {
@@ -418,7 +433,7 @@ fn lazy_chunk_without_a_block_takes_the_one_given_to_each() {
 #[test]
 fn lazy_flat_map_opens_up_another_lazy_walk() {
     assert_eq!(
-        run("[1, 2].lazy.flat_map { |n| [n, n].lazy }.force.inspect"),
-        Some(Object::string("[1, 1, 2, 2]"))
+        written_on_a_deep_stack("[1, 2].lazy.flat_map { |n| [n, n].lazy }.force.inspect"),
+        "[1, 1, 2, 2]"
     );
 }

@@ -59,9 +59,9 @@ impl VirtualMachine {
         class_rc: &Rc<Class>,
         name: &str,
         position: Position,
-    ) {
+    ) -> Result<(), MetorexError> {
         if !self.warning_category_enabled("deprecated") {
-            return;
+            return Ok(());
         }
         // The constant may be found on an ancestor, which is the class
         // that marked it and the one the warning names.
@@ -70,7 +70,7 @@ impl VirtualMachine {
             None => Rc::clone(class_rc),
         };
         if !owner.is_deprecated_constant(name) {
-            return;
+            return Ok(());
         }
         // Object's own constants are written `::NAME`.
         let holder = match constant_owner(&owner) {
@@ -78,12 +78,12 @@ impl VirtualMachine {
             named => named,
         };
         let message = format!(
-            "{}constant {}::{} is deprecated",
+            "{}constant {}::{} is deprecated\n",
             self.warning_prefix(0, position),
             holder,
             name
         );
-        self.emit_warning_to_stderr(&message, position);
+        self.warn_in_category(message, "deprecated", position)
     }
 
     /// `iterator?`, the old name of `block_given?`, which warns that it is

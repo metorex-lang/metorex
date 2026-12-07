@@ -259,10 +259,17 @@ impl VirtualMachine {
                 return Ok(answer);
             }
             self.recording_call_cache = Some(Rc::clone(cache));
-        } else if let View::Class(receiving_class) = receiver.view()
+        } else if let View::Class(receiving_class) | View::Module(receiving_class) = receiver.view()
             && !self.any_refinement_active()
         {
-            if cache.answered_natively(receiving_class, ReceiverKind::ClassObject) {
+            if let Some(method) = cache.class_method_for(receiving_class) {
+                cache.count_hit();
+                let class = Rc::clone(receiving_class);
+                return self.invoke_method(class, method, receiver, arguments, position);
+            }
+            if matches!(receiver.view(), View::Class(_))
+                && cache.answered_natively(receiving_class, ReceiverKind::ClassObject)
+            {
                 let class = self.builtins().class_of(&receiver);
                 if let Some(answer) =
                     self.answer_natively(&class, &receiver, method_name, &arguments, position)?
@@ -419,6 +426,11 @@ impl VirtualMachine {
                         location: crate::vm::utils::position_to_location(position),
                         message: msg,
                     });
+                }
+                if let Some(cache) = recording
+                    && !CALLER_CONSULTED.get()
+                {
+                    cache.keep_class_method(&class_rc, &method);
                 }
                 return self.invoke_method(class_rc, method, receiver.clone(), arguments, position);
             }

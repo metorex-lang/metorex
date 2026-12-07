@@ -5,7 +5,7 @@ use crate::class::{Class, constant_state, method_state};
 use crate::object::Object;
 use crate::scope::capitalized_locals_bound;
 use std::cell::RefCell;
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static MISSES: AtomicU64 = AtomicU64::new(0);
@@ -116,6 +116,50 @@ impl ConstantCache {
             constant_state: constant_state(),
             method_state: method_state(),
             capitalized_locals_bound: capitalized_locals_bound(),
+        }));
+    }
+}
+
+/// The value a constant read out of a namespace, as `Ns::Name` reads it,
+/// kept with the namespace while no constant, autoload, or ancestry has
+/// changed since.
+#[derive(Debug, Default)]
+pub struct ScopedConstantCache {
+    entry: RefCell<Option<Box<ScopedEntry>>>,
+}
+
+#[derive(Debug)]
+struct ScopedEntry {
+    namespace: Weak<Class>,
+    value: Object,
+    constant_state: u64,
+    method_state: u64,
+}
+
+impl ScopedConstantCache {
+    /// The value kept for `namespace`, while it is still current.
+    pub fn find(&self, namespace: &Rc<Class>) -> Option<Object> {
+        let held = self.entry.borrow();
+        let found = held
+            .as_ref()
+            .filter(|entry| {
+                entry.constant_state == constant_state()
+                    && entry.method_state == method_state()
+                    && std::ptr::eq(entry.namespace.as_ptr(), Rc::as_ptr(namespace))
+            })
+            .map(|entry| entry.value.clone());
+        if found.is_none() {
+            MISSES.fetch_add(1, Ordering::Relaxed);
+        }
+        found
+    }
+
+    pub fn store(&self, namespace: &Rc<Class>, value: Object) {
+        *self.entry.borrow_mut() = Some(Box::new(ScopedEntry {
+            namespace: Rc::downgrade(namespace),
+            value,
+            constant_state: constant_state(),
+            method_state: method_state(),
         }));
     }
 }

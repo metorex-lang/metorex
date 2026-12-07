@@ -475,3 +475,23 @@ fn rspec_is_undefined_until_it_is_required() {
     let output = run_example("constants/rspec_is_undefined_until_required.rb");
     assert_eq!(output, "nil\nnil\nnil\n");
 }
+
+#[test]
+fn a_scoped_constant_read_is_kept_until_the_constant_its_privacy_or_the_ancestry_changes() {
+    let output = run_example("constants/scoped_constant_reads_kept.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "1\n1\n0\n10\n10\n",
+            "2\n",
+            "private constant Limits::HIDDEN referenced\n",
+            "2\n",
+            "3\n",
+            "warning: constant Limits::OLD is deprecated\n",
+            "3\n",
+            "uninitialized constant Limits::ADDED\n",
+            "4\n4\n",
+            "5\n5\n5\n"
+        )
+    );
+}

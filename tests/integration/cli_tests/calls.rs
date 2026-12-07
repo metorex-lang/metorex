@@ -88,3 +88,26 @@ fn a_call_on_a_regexp_or_a_range_is_answered_from_the_call_site_until_a_method_i
         )
     );
 }
+
+#[test]
+fn a_call_on_a_class_or_a_module_is_answered_from_the_call_site_until_its_method_changes() {
+    let (printed, _) = run_counted("class_method_call_site_kept");
+    assert_eq!(
+        printed,
+        concat!(
+            "first\n",
+            "first\n",
+            "[word]\n",
+            "[word]\n",
+            "5\n",
+            "6\n",
+            "second\n",
+            "second\n",
+            "private method 'title' called for class Report\n",
+            "second\n",
+            "second\n",
+            "3\n",
+            "protected method 'counted' called for class Report\n"
+        )
+    );
+}

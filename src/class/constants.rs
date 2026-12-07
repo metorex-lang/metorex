@@ -120,6 +120,7 @@ impl Class {
     /// Mark `name` as a private constant — qualified access from outside
     /// the class raises NameError /private constant/.
     pub fn mark_private_constant(&self, name: impl Into<String>) {
+        constant_state_changed();
         self.rare_for_writing()
             .private_constants
             .borrow_mut()
@@ -134,6 +135,7 @@ impl Class {
     /// Remove the private flag from `name` (the inverse of
     /// `mark_private_constant`). Used by `Module#public_constant`.
     pub fn unmark_private_constant(&self, name: &str) {
+        constant_state_changed();
         if let Some(parts) = self.rare_given() {
             parts.private_constants.borrow_mut().remove(name);
         }
@@ -143,6 +145,7 @@ impl Class {
     /// value.
     pub fn mark_deprecated_constant(&self, name: impl Into<String>) {
         let name = name.into();
+        constant_state_changed();
         DEPRECATED_NAMES.with(|names| names.borrow_mut().insert(name.clone()));
         self.rare_for_writing()
             .deprecated_constants

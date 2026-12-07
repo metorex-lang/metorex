@@ -272,7 +272,7 @@ impl VirtualMachine {
                         }
                     };
                     if i + 1 == segments.len() {
-                        self.warn_deprecated_constant(&current, seg, position);
+                        self.warn_deprecated_constant(&current, seg, position)?;
                         value = resolved;
                     } else {
                         match resolved.view() {

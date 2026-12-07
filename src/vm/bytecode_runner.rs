@@ -1080,10 +1080,14 @@ impl VirtualMachine {
                 registers[register(to)] = self.read_top_level_constant(name, position)?;
             }
             Instruction::GetScopedConstant { namespace, name } => {
-                let name = &unit.names[index(name)].text;
+                let at = index(name);
                 let held = registers[register(namespace)].clone();
-                registers[register(namespace)] =
-                    self.read_scope_resolution(held, name, position)?;
+                registers[register(namespace)] = self.read_scope_resolution_through(
+                    held,
+                    &unit.names[at].text,
+                    &unit.scoped_constant_caches[at],
+                    position,
+                )?;
             }
             Instruction::GetClassVariable { to, name } => {
                 let name = &unit.names[index(name)].text;

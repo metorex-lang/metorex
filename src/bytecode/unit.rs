@@ -32,6 +32,9 @@ pub struct Unit {
     pub names: Vec<Name>,
     /// A cache for each name, which a `GetConstant` naming it reads through.
     pub constant_caches: Vec<crate::bytecode::constant_cache::ConstantCache>,
+    /// A cache for each name, which a `GetScopedConstant` naming it reads
+    /// through.
+    pub scoped_constant_caches: Vec<crate::bytecode::constant_cache::ScopedConstantCache>,
     /// A cache for each name, which an instance variable read or write
     /// naming it reads through.
     pub slot_caches: Vec<crate::object::shape::SlotCache>,
@@ -718,6 +721,7 @@ impl Unit {
         tighten(&mut self.constants);
         tighten(&mut self.names);
         tighten(&mut self.constant_caches);
+        tighten(&mut self.scoped_constant_caches);
         tighten(&mut self.slot_caches);
         tighten(&mut self.symbol_caches);
         tighten(&mut self.frozen_string_caches);
@@ -817,6 +821,7 @@ impl Unit {
     pub fn name(&mut self, name: Name) -> usize {
         self.names.push(name);
         self.constant_caches.push(Default::default());
+        self.scoped_constant_caches.push(Default::default());
         self.slot_caches.push(Default::default());
         self.symbol_caches.push(Default::default());
         self.frozen_string_caches.push(Default::default());

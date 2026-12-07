@@ -172,7 +172,7 @@ impl VirtualMachine {
             && !matches!(answer, Some(ConstantAnswer::Local))
             && let Some(owner) = self.lexical_constant_owner(name)
         {
-            self.warn_deprecated_constant(&owner, name, position);
+            self.warn_deprecated_constant(&owner, name, position)?;
         }
         // A lookup that loaded a file or ran a hook may have changed what
         // it read, so its answer is kept only when nothing changed.

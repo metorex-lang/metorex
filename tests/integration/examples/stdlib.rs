@@ -1740,6 +1740,19 @@ fn test_branch_coverage_counts_each_arm_of_each_conditional() {
 }
 
 #[test]
+fn coverage_counts_each_line_and_branch_into_its_own_file_as_files_are_loaded() {
+    let output = run_example("coverage/counts_across_files.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "first.rb\n[1, 4, 2, nil, 2, nil, nil]\n[[2, 2]]\n",
+            "later.rb\n[1, 1, nil]\n[]\n",
+            "second.rb\n[1, 3, nil]\n[[2, 1]]\n"
+        )
+    );
+}
+
+#[test]
 fn syntax_suggest_shows_the_lines_around_a_syntax_error() {
     let expected = "--> refused.rb\n\nunexpected integer, expecting end-of-input\n\n> 2  puts \"started\"\n> 3  puts 1 2\n";
     let output = run_example("stdlib/syntax_suggest_search.rb");
