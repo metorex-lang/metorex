@@ -588,10 +588,7 @@ impl<'a> Matcher<'a> {
         if self.steps > STEP_BUDGET || self.out_of_time() {
             return None;
         }
-        let remembering = self.can_remember
-            && !matches!(rest, Rest::Done)
-            && self.steps > self.letters.len() as u64 * 8 + STEPS_BEFORE_REMEMBERING;
-        if !remembering {
+        if !self.remembering(rest) {
             return self.carry_on_frame(rest, at);
         }
         let (first, second) = remaining_signature(rest);
@@ -787,6 +784,121 @@ impl<'a> Matcher<'a> {
         None
     }
 
+    /// A lazy repetition of alternatives whose first reads one character.
+    /// Each place the first alternative reaches tries what follows the
+    /// repetition before taking another turn, as a loop. From the furthest
+    /// place back, each then tries the other alternatives, which is the order
+    /// a turn at a time would try them in.
+    #[allow(clippy::too_many_arguments)]
+    fn repeat_lazily_led_by_a_letter<'r>(
+        &mut self,
+        node: &'a Node,
+        first: &'a Node,
+        others: &'a [Node],
+        least: u32,
+        most: Option<u32>,
+        done: u32,
+        at: usize,
+        rest: &'r Rest<'a, 'r>,
+    ) -> Option<usize> {
+        let room = |counted: u32| most.is_none_or(|limit| counted < limit);
+        // What is left to match from a place the repetition reached after
+        // some turns, as a failure there is remembered.
+        let turned = |counted: u32| {
+            let frame = Rest::Again {
+                node,
+                least,
+                most,
+                greed: Greed::Lazy,
+                clears: None,
+                done: counted,
+                from: 0,
+                writes: 0,
+                next: rest,
+            };
+            remaining_signature(&frame)
+        };
+        let mut run = 0;
+        // How many places from `at` on are left to try the other
+        // alternatives at: every place reached, unless the last of them is
+        // one the repetition already failed to carry on from.
+        let mut reached = loop {
+            let counted = done + run as u32;
+            let place = at + run;
+            self.steps += 1;
+            if self.remembering(rest) {
+                let (first_part, second_part) = turned(counted);
+                if self.failures.contains(&(first_part, second_part, place)) {
+                    break run;
+                }
+            }
+            if counted >= least {
+                let saved = self.saved();
+                if let Some(end) = self.carry_on(rest, place) {
+                    return Some(end);
+                }
+                self.restore(saved);
+                if self.timed_out || self.steps > STEP_BUDGET {
+                    return None;
+                }
+            }
+            if !room(counted) || self.reads_one_letter(first, place) != Some(true) {
+                break run + 1;
+            }
+            run += 1;
+        };
+        while reached > 0 {
+            reached -= 1;
+            let taken = reached;
+            let counted = done + taken as u32;
+            let place = at + taken;
+            if !room(counted) {
+                self.remember_failure(rest, turned(counted), place);
+                continue;
+            }
+            for branch in others {
+                let saved = self.saved();
+                let frame = Rest::Again {
+                    node,
+                    least,
+                    most,
+                    greed: Greed::Lazy,
+                    clears: None,
+                    done: counted + 1,
+                    from: place,
+                    writes: self.state_mark(),
+                    next: rest,
+                };
+                if let Some(end) = self.run(branch, place, &frame) {
+                    return Some(end);
+                }
+                self.restore(saved);
+            }
+            if self.timed_out || self.steps > STEP_BUDGET {
+                return None;
+            }
+            self.remember_failure(rest, turned(counted), place);
+        }
+        None
+    }
+
+    /// Whether a failure to carry on with `rest` is one to remember, which
+    /// it is once a pattern whose failures can be remembered has tried more
+    /// pieces than it would in step with the subject.
+    fn remembering(&self, rest: &Rest<'a, '_>) -> bool {
+        self.can_remember
+            && !matches!(rest, Rest::Done)
+            && self.steps > self.letters.len() as u64 * 8 + STEPS_BEFORE_REMEMBERING
+    }
+
+    /// Remember that what `signature` stands for failed at `place`, when the
+    /// match is remembering failures and is still running.
+    fn remember_failure(&mut self, rest: &Rest<'a, '_>, signature: (u64, u64), place: usize) {
+        if self.remembering(rest) && !self.timed_out && self.steps <= STEP_BUDGET {
+            self.failures.insert((signature.0, signature.1, place));
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn repeat<'r>(
         &mut self,
@@ -803,11 +915,16 @@ impl<'a> Matcher<'a> {
             return self.repeat_letters(node, least, most, greed, done, at, rest);
         }
         if clears.is_none()
-            && greed == Greed::Greedy
+            && greed != Greed::Possessive
             && let Node::Alternate(branches) = without_groups(node)
             && let Some((first, others)) = branches.split_first()
             && self.reads_one_letter(first, at).is_some()
         {
+            if greed == Greed::Lazy {
+                return self.repeat_lazily_led_by_a_letter(
+                    node, first, others, least, most, done, at, rest,
+                );
+            }
             return self.repeat_led_by_a_letter(node, first, others, least, most, done, at, rest);
         }
         let room = most.is_none_or(|counted| done < counted);

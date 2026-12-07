@@ -682,3 +682,31 @@ fn escapes_next_to_multibyte_characters_set_the_pattern_encoding_and_split_at_a_
         )
     );
 }
+
+#[test]
+fn a_parenthesis_between_a_nested_class_and_its_outer_class_is_a_character_of_the_class() {
+    let output = run_example("regexp/parentheses_inside_a_nested_class.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "\"[^(?-mix:[^a\\\\(\\\\)b])]\"\n",
+            "false\nfalse\ntrue\ntrue\n",
+            "\"unmatched close parenthesis: /[a]b)/\"\n",
+        )
+    );
+}
+
+#[test]
+fn a_lazy_repetition_of_alternatives_tries_what_follows_before_each_turn() {
+    let output = run_example("regexp/lazy_repeat_of_alternatives.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "true\ntrue\nfalse\n",
+            "\"ab\"\n\"a1\"\nnil\n",
+            "\"abz\"\nnil\n\"a12z\"\n\"12z\"\n",
+            "\"41\"\n{\"name\" => \"ab%2F\", \"rest\" => \"cd\"}\n",
+            "nil\n\"b\"\n11998\n",
+        )
+    );
+}

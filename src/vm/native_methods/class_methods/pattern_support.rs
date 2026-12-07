@@ -129,7 +129,7 @@ pub(crate) fn refuse_bad_pattern(
         ))
     };
     let mut at = 0;
-    let mut class_opened = false;
+    let mut classes_open = 0usize;
     let mut depth = 0usize;
     while at < letters.len() {
         match letters[at] {
@@ -193,16 +193,16 @@ pub(crate) fn refuse_bad_pattern(
             }
             // Under `x` a `#` outside a class comments out the rest of its
             // line, parentheses and all.
-            '#' if extended && !class_opened => {
+            '#' if extended && classes_open == 0 => {
                 at += letters[at..]
                     .iter()
                     .position(|held| *held == '\n')
                     .unwrap_or(letters.len() - at);
                 continue;
             }
-            '[' if !class_opened => class_opened = true,
-            ']' if class_opened => class_opened = false,
-            '(' if !class_opened => {
+            '[' => classes_open += 1,
+            ']' if classes_open > 0 => classes_open -= 1,
+            '(' if classes_open == 0 => {
                 // `(?#...)` is a comment, which runs to the first `)` and
                 // carries no group of its own.
                 if letters.get(at + 1) == Some(&'?') && letters.get(at + 2) == Some(&'#') {
@@ -227,7 +227,7 @@ pub(crate) fn refuse_bad_pattern(
                 }
                 depth += 1;
             }
-            ')' if !class_opened => {
+            ')' if classes_open == 0 => {
                 if depth == 0 {
                     return refuse("unmatched close parenthesis");
                 }
@@ -237,7 +237,7 @@ pub(crate) fn refuse_bad_pattern(
         }
         at += 1;
     }
-    if class_opened {
+    if classes_open > 0 {
         return refuse("premature end of char-class");
     }
     if depth > 0 {

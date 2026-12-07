@@ -52,6 +52,7 @@ struct CalledFacts {
     owner_path: std::cell::OnceCell<Rc<str>>,
     entered_file: std::cell::OnceCell<(Rc<str>, Option<String>)>,
     core_library: std::cell::OnceCell<bool>,
+    default_locals: std::cell::OnceCell<Vec<String>>,
 }
 
 /// `BodyFacts::namesake_uses_a_block` holding a yes.
@@ -99,6 +100,12 @@ impl BodyFacts {
     /// the first time it is asked.
     pub fn of_the_core_library(&self, found: impl FnOnce() -> bool) -> bool {
         *self.called().core_library.get_or_init(found)
+    }
+
+    /// The locals the method's parameter defaults assign, as `found`
+    /// answers the first time it is asked.
+    pub fn locals_defaults_assign(&self, found: impl FnOnce() -> Vec<String>) -> &[String] {
+        self.called().default_locals.get_or_init(found)
     }
 
     /// Whether the body reaches the block the method was given, as `found`

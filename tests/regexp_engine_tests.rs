@@ -369,3 +369,17 @@ fn a_pattern_that_would_run_forever_answers_instead() {
     let subject = format!("{}x", "a".repeat(40));
     assert!(!pattern.is_match_at(&subject, 0));
 }
+
+#[test]
+fn a_lazy_repetition_of_alternatives_stops_when_what_follows_runs_away() {
+    let pattern = compiled("^(?:a|%)*?(a*)*$");
+    let subject = format!("{}x", "a".repeat(40));
+    assert!(!pattern.is_match_at(&subject, 0));
+}
+
+#[test]
+fn a_lazy_repetition_of_alternatives_stops_when_another_alternative_runs_away() {
+    let pattern = compiled("^(?:x|a(a*)*b)*?$");
+    let subject = "a".repeat(40);
+    assert!(!pattern.is_match_at(&subject, 0));
+}

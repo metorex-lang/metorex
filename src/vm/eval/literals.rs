@@ -219,7 +219,14 @@ impl VirtualMachine {
             .get(name)
             .or_else(|| self.object_constant(name))
         {
-            self.refuse_unshareable_constant(&format!("Object::{name}"), false, &value, position)?;
+            if self.in_a_non_main_ractor() {
+                self.refuse_unshareable_constant(
+                    &format!("Object::{name}"),
+                    false,
+                    &value,
+                    position,
+                )?;
+            }
             return Ok(value);
         }
         // A name registered as an autoload at the top level is loaded

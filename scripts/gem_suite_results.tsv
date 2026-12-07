@@ -6,7 +6,7 @@ addressable/spec/addressable/origin_spec.rb	3	0	0	3	0	0
 addressable/spec/addressable/security_spec.rb	4	0	0	4	0	0
 addressable/spec/addressable/template_conformance_spec.rb	270	0	0	270	0	0
 addressable/spec/addressable/template_match_forms_spec.rb	29	0	0	29	0	0
-addressable/spec/addressable/template_match_spec.rb	653	0	0	653	6	0
+addressable/spec/addressable/template_match_spec.rb	653	0	0	653	0	0
 addressable/spec/addressable/template_named_values_spec.rb	46	0	0	46	0	0
 addressable/spec/addressable/template_spec.rb	1242	0	0	1242	0	0
 addressable/spec/addressable/unicode_normalization_spec.rb	13	0	0	13	0	0

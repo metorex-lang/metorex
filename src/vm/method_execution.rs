@@ -1193,6 +1193,14 @@ impl VirtualMachine {
                 &method.parameters,
                 &positional,
                 &method.signature.default_parameters,
+                method.body_facts.locals_defaults_assign(|| {
+                    method
+                        .signature
+                        .default_parameters
+                        .iter()
+                        .flat_map(|(_, default)| crate::ast::collect_assigned_locals_in(default))
+                        .collect()
+                }),
                 &method.signature.variadic_param,
             )?;
             let bound = self.bind_keyword_params(
@@ -1333,6 +1341,14 @@ impl VirtualMachine {
                 &function.parameters,
                 &positional,
                 &function.signature.default_parameters,
+                function.body_facts.locals_defaults_assign(|| {
+                    function
+                        .signature
+                        .default_parameters
+                        .iter()
+                        .flat_map(|(_, default)| crate::ast::collect_assigned_locals_in(default))
+                        .collect()
+                }),
                 &function.signature.variadic_param,
             )?;
             self.bind_keyword_params(
@@ -1646,7 +1662,13 @@ impl VirtualMachine {
         on_a_module: bool,
     ) -> (Rc<str>, Rc<str>, Rc<str>) {
         let slot = usize::from(on_a_module);
-        let cacheable = method.provenance.alias_origin.is_none();
+        // An alias is named for the module the method it copies was written
+        // in, which keeps its name once that name is permanent.
+        let cacheable = method
+            .provenance
+            .alias_origin
+            .as_ref()
+            .is_none_or(|origin| origin.has_permanent_name());
         if cacheable
             && let Some((callee, frame_name, defined, called_through)) =
                 &method.frame_names.slots().borrow()[slot]
@@ -1684,7 +1706,8 @@ impl VirtualMachine {
                 Rc::clone(&callee),
                 Rc::clone(&frame_name),
                 Rc::clone(&defined),
-                method.owner.is_none().then(|| Rc::from(class.name())),
+                (method.owner.is_none() && method.provenance.alias_origin.is_none())
+                    .then(|| Rc::from(class.name())),
             ));
         }
         (callee, frame_name, defined)

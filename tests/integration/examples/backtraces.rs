@@ -50,3 +50,16 @@ fn a_default_proc_run_by_an_index_keeps_the_frame_of_the_block_that_indexed() {
         )
     );
 }
+
+#[test]
+fn an_aliased_method_is_named_for_the_method_it_copies_on_every_call() {
+    let output = run_example("backtraces/alias_frame_names_across_calls.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "Report.title\nReport.title\n",
+            "Report#heading\nReport#heading\n",
+            "shout\nHelpers#shout\nHelpers#shout\n",
+        )
+    );
+}

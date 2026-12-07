@@ -226,7 +226,7 @@ The 100 most downloaded gems on rubygems.org (`rubygems.org/stats`, read on 2026
   - [x] railties and rails, with sprockets-rails
 - [x] The files whose Metorex counts pass more than MRI's: `mail/spec/mail/fields/content_type_field_spec.rb` (2 failures under MRI, none under Metorex), `nio4r/spec/nio/selectables/ssl_socket_spec.rb` (1 pending under MRI, none under Metorex), and `pry/spec/syntax_checking_spec.rb` (1 failure under MRI, none under Metorex). Each is traced to what MRI does there, and Metorex is changed to do the same
   - Acceptance: the three rows match MRI's counts
-- [ ] Every gem suite matches MRI
+- [x] Every gem suite matches MRI
   - Acceptance: `ruby scripts/suite_results.rb differences` prints nothing and exits 0
 - [x] The ruby-bench benchmarks that need gems run under `benchmarks/compare.rb`
   - Acceptance: the table has a row for each, with output matching CRuby's

@@ -280,3 +280,12 @@ fn with_index_on_an_array_walk_counts_each_element() {
         )
     );
 }
+
+#[test]
+fn with_index_over_an_array_walk_yields_without_calling_a_programs_proc_call() {
+    let output = run_example("enumerable/with_index_yields_without_proc_call.rb");
+    assert_eq!(
+        output,
+        "[\"a\", \"bb\"]\n[\"a\", \"b\"]\n[\"aa\", \"bbb\"]\n"
+    );
+}

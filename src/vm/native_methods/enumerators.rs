@@ -78,8 +78,8 @@ impl VirtualMachine {
     }
 
     /// `with_index` over an Array's own `map`, `collect`, or `each`, run
-    /// here rather than through a block of the prelude's, calling `block`
-    /// with each element and its count from `offset`. Answers None when the
+    /// here rather than through a block of the prelude's, yielding each
+    /// element and its count from `offset` to `block`. Answers None when the
     /// enumerator walks anything else, or when the program put a method of
     /// its own in place of the Array one.
     pub(crate) fn walk_array_with_index(
@@ -90,6 +90,7 @@ impl VirtualMachine {
         position: crate::lexer::Position,
     ) -> Result<Option<Object>, crate::error::MetorexError> {
         if let View::Instance(made) = enumerator.view()
+            && let View::Block(callable) = block.view()
             && let Some((receiver, method_name)) = array_walk_of(&made.borrow())
             && let (View::Array(elements), View::Int(mut counted)) =
                 (receiver.view(), offset.view())
@@ -103,7 +104,7 @@ impl VirtualMachine {
             {
                 index += 1;
                 let counts = vec![element, Object::Int(counted)];
-                let answer = self.send_to_object(block.clone(), "call", counts, position)?;
+                let answer = callable.call(self, counts, position)?;
                 counted += 1;
                 if method_name != "each" {
                     answers.push(answer);
