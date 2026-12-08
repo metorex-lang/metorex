@@ -307,6 +307,69 @@ The objects the last walk found:
 - In the three rows that run a program, malloc keeps 60 to 122 MB resident
   in pages that hold no block in use.
 
+### The 10 rows with the highest peak against CRuby
+
+The reports of 2026-12-07 on arm64 macOS, with Metorex built with rustc
+1.99.1, for the 10 rows whose peak is the largest multiple of CRuby's. Each
+row ran as `benchmarks/compare.rb` runs it, from the ruby-bench directory
+with the benchmark's bundle, for one warmup iteration and two more:
+
+```
+cd benchmarks/ruby-bench
+WARMUP_ITRS=1 MIN_BENCH_ITRS=2 MIN_BENCH_TIME=0 RUBOCOP_TARGET_RUBY_VERSION=2.7 \
+  BUNDLE_GEMFILE=benchmarks/graphql/Gemfile \
+  BUNDLE_PATH=../../target/benchmark_bundles BUNDLE_FROZEN=true \
+  METOREX_MEMORY_REPORT=1 ../../target/release/metorex benchmarks/graphql/benchmark.rb
+```
+
+The CRuby column is the README's CRuby peak, and the README's Metorex peak
+is the one without the report. In MB, with startup's number first where a
+row has two:
+
+| Row | CRuby peak | Metorex peak in the README | Peak resident | Syntax tree | Compiled units | JIT compiling | Other heap blocks | Headers | malloc's other pages | Machine code | Files | Stack | Accounted for |
+| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| graphql-native | 35 | 1033 | 1121.8 | 0.4, 4.7 | 0.9, 3.8 | 0.1 | 30.9, 495.8 | 120.3 | 450.2 | 0.1 | 13.1 | 0.5 | 100% |
+| hexapdf | 507 | 4967 | 3478.5 | 0.4, 7.2 | 0.9, 7.0 | 0.8 | 10.8, 157.2 | 36.1 | 3270.8 | 0.8 | 12.9 | 0.6 | 101% |
+| activerecord | 73 | 489 | 573.0 | 0.4, 23.2 | 0.9, 11.9 | 1.0 | 15.8, 302.4 | 75.8 | 123.1 | 0.8 | 15.1 | 0.8 | 100% |
+| liquid-c | 45 | 183 | 234.7 | 0.4, 4.8 | 0.9, 5.3 | 0.4 | 6.6, 155.4 | 20.1 | 24.4 | 0.5 | 13.9 | 0.7 | 100% |
+| sequel | 41 | 159 | 192.4 | 0.4, 8.8 | 0.9, 6.2 | 0.5 | 7.7, 91.8 | 27.7 | 31.5 | 0.5 | 14.3 | 0.5 | 99% |
+| shipit | 153 | 601 | 725.2 | 0.4, 60.0 | 0.9, 34.2 | 3.5 | 13.4, 377.6 | 78.6 | 129.6 | 3.0 | 19.6 | 1.8 | 100% |
+| graphql | 35 | 103 | 119.1 | 0.4, 4.7 | 0.9, 4.2 | 0.1 | 5.7, 57.5 | 14.7 | 15.7 | 0.4 | 12.9 | 0.5 | 99% |
+| railsbench | 136 | 352 | 417.3 | 0.4, 50.2 | 0.9, 22.9 | 2.2 | 8.2, 205.8 | 49.4 | 55.1 | 1.9 | 17.3 | 1.4 | 100% |
+| rubocop | 87 | 224 | 226.9 | 0.4, 37.0 | 0.9, 20.0 | 1.6 | 5.3, 88.1 | 24.7 | 24.0 | 6.8 | 15.4 | 1.4 | 99% |
+| lobsters | 347 | 754 | 882.3 | 0.4, 81.3 | 0.9, 35.5 | 3.9 | 13.9, 442.6 | 96.5 | 182.0 | 3.3 | 18.5 | 1.7 | 100% |
+
+The objects the last walk found:
+
+| Row | Objects' bytes | Largest classes |
+| :-- | --: | :-- |
+| graphql-native | 491.5 | 759,600 `GraphQL::Language::Nodes::Field`, 249.2 MB, 899,749 Strings, 106.2 MB, and 861,793 Arrays, 75.4 MB |
+| hexapdf | 138.2 | 280,399 Arrays, 44.1 MB, 133,727 `HexaPDF::Layout::TextFragment`, 31.6 MB, and 133,522 `HexaPDF::Layout::TextLayouter::Box`, 31.6 MB |
+| activerecord | 275.7 | 327,560 Hashes, 89.7 MB, 410,848 Strings, 55.2 MB, and 62,000 `Comment`, 27.9 MB |
+| liquid-c | 70.3 | 203,195 Strings, 54.8 MB, 25,926 Hashes, 7.0 MB, and 24,587 Arrays, 2.4 MB |
+| sequel | 61.7 | 287,347 Strings, 34.3 MB, 55,723 Arrays, 9.4 MB, and 11,367 Hashes, 8.3 MB |
+| shipit | 226.0 | 158,112 Hashes, 105.3 MB, 74,176 `TZInfo::TimezoneTransition`, 17.5 MB, and 118,559 Strings, 17.5 MB |
+| graphql | 44.4 | 71,137 `GraphQL::Language::Nodes::Field`, 23.3 MB, 90,542 Strings, 10.9 MB, and 22,043 Arrays, 2.7 MB |
+| railsbench | 111.7 | 108,379 Hashes, 41.8 MB, 125,747 Strings, 20.4 MB, and 74,176 `TZInfo::TimezoneTransition`, 17.5 MB |
+| rubocop | 19.7 | 6,608 Hashes, 4.2 MB, 26,190 Strings, 3.7 MB, and 19,172 Arrays, 3.7 MB |
+| lobsters | 295.1 | 219,500 Hashes, 136.9 MB, 279,705 Strings, 44.8 MB, and 129,204 Arrays, 26.3 MB |
+
+- In hexapdf, malloc keeps 3,270.8 MB resident in pages that hold no block
+  in use, 94% of the peak. The heap blocks in use are 220.4 MB, headers
+  included.
+- In graphql-native, the program's heap blocks outside the syntax tree and
+  the compiled units are 495.8 MB, and malloc's other pages are 450.2 MB.
+  The objects alive hold 491.5 MB, half of it in 759,600
+  `GraphQL::Language::Nodes::Field` objects, where graphql keeps 71,137.
+- In activerecord, shipit, railsbench, and lobsters, Hashes hold the most
+  bytes of any class, 41.8 to 136.9 MB.
+- shipit and railsbench each keep 74,176 `TZInfo::TimezoneTransition`
+  objects, 17.5 MB.
+- In the Rails rows and rubocop, the program's syntax tree and compiled
+  units are 35 to 117 MB together.
+- The report's headers are 9% to 14% of each row's peak, apart from
+  hexapdf's 1%.
+
 ## Threads
 
 Counts are not atomic, as `Rc`'s are not now. Metorex runs Ruby threads and
