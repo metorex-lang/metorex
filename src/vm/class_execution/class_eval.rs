@@ -410,6 +410,30 @@ impl VirtualMachine {
             .inside_eval()
             .with_outer_locals(self.visible_local_names());
         let statements = match parser.parse() {
+            // Code the interpreter reads but MRI's parser refuses is refused
+            // as MRI refuses it. The code is held as UTF-8, so prism reads
+            // only code whose source encoding UTF-8 bytes are written in.
+            Ok(statements)
+                if matches!(
+                    source_encoding.to_ascii_uppercase().as_str(),
+                    "UTF-8" | "US-ASCII"
+                ) && crate::vm::native_functions::prism_refuses(
+                    &code,
+                    &crate::vm::native_functions::PrismReading {
+                        start_line: named_line as i32,
+                        command_line: "",
+                        main_script: false,
+                        partial_script: true,
+                        scopes: Some(&parser.inherited_local_names()),
+                        whole_file: false,
+                    },
+                ) =>
+            {
+                match self.prism_syntax_report(&code, &filename, named_line, &parser, position)? {
+                    Some(error) => return Err(error),
+                    None => statements,
+                }
+            }
             Ok(statements) => statements,
             // A SyntaxError names the file and line the code was evaluated
             // as, worded as prism words it where prism refuses the code too.

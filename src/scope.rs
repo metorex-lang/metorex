@@ -10,6 +10,28 @@ use std::rc::Rc;
 thread_local! {
     static LAST_VERSION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static CAPITALIZED_LOCALS_BOUND: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Every name a scope, frame, or block's captures on this thread has
+    /// held, apart from `self`.
+    static NAMES_EVER_BOUND: RefCell<crate::fast_hash::NameSet<Box<str>>> =
+        RefCell::new(crate::fast_hash::NameSet::default());
+}
+
+/// Note `name` among the names a scope on this thread has held.
+fn note_name_held(name: &str) {
+    if name == SELF {
+        return;
+    }
+    NAMES_EVER_BOUND.with(|names| {
+        let mut names = names.borrow_mut();
+        if !names.contains(name) {
+            names.insert(Box::from(name));
+        }
+    });
+}
+
+/// Whether no scope on this thread has held `name`, so none binds it.
+fn never_bound(name: &str) -> bool {
+    name != SELF && NAMES_EVER_BOUND.with(|names| !names.borrow().contains(name))
 }
 
 /// How many times a scope on this thread has come to hold a local whose
@@ -22,6 +44,7 @@ pub fn capitalized_locals_bound() -> u64 {
 /// Count `name` among `capitalized_locals_bound` when it could name a
 /// constant.
 fn note_bound(name: &str) {
+    note_name_held(name);
     if crate::class::names_a_constant(name) {
         count_capitalized_local();
     }
@@ -112,6 +135,8 @@ pub struct Scope {
     /// What this scope binds `self` to, which it holds apart from the
     /// names in `variables` and lists ahead of them.
     self_cell: Option<Rc<RefCell<Object>>>,
+    /// Whether `variables` has held `self` since the scope was last emptied.
+    self_in_variables: bool,
 }
 
 /// A method's parameters, in the order they were written, and then the
@@ -142,6 +167,9 @@ impl FrameLayout {
                     .map_or(NO_PLACE, |place| place as u32)
             })
             .collect();
+        for name in &names {
+            note_name_held(name);
+        }
         FrameLayout {
             names: names.iter().map(|name| Rc::from(name.as_str())).collect(),
             place_of_slot,
@@ -205,16 +233,25 @@ pub struct Captures {
     /// more than `NAMES_FOUND_IN_ORDER`.
     places: std::cell::OnceCell<Box<crate::fast_hash::NameMap<Rc<str>, u32>>>,
     names_a_constant: bool,
+    /// Where `self` sits among the names.
+    self_at: Option<u32>,
 }
 
 impl Captures {
     /// Names and cells with no name given twice.
     pub fn new(mut entries: Vec<Capture>) -> Self {
+        for (name, _) in &entries {
+            note_name_held(name);
+        }
         crate::parser::tighten(&mut entries);
         Captures {
             names_a_constant: entries
                 .iter()
                 .any(|(name, _)| crate::class::names_a_constant(name)),
+            self_at: entries
+                .iter()
+                .position(|(name, _)| &**name == SELF)
+                .map(|at| at as u32),
             entries: entries.into_boxed_slice(),
             places: std::cell::OnceCell::new(),
         }
@@ -252,6 +289,11 @@ impl Captures {
 
     pub fn get(&self, name: &str) -> Option<&Rc<RefCell<Object>>> {
         self.get_index_of(name).map(|at| &self.entries[at].1)
+    }
+
+    /// The cell of `self` among the names.
+    fn receiver(&self) -> Option<&Rc<RefCell<Object>>> {
+        self.self_at.map(|at| &self.entries[at as usize].1)
     }
 
     pub fn contains_key(&self, name: &str) -> bool {
@@ -522,6 +564,7 @@ impl Scope {
             bound_before_frame: 0,
             spare_cells: Vec::new(),
             self_cell: None,
+            self_in_variables: false,
         }
     }
 
@@ -544,6 +587,7 @@ impl Scope {
             bound_before_frame: 0,
             spare_cells: Vec::new(),
             self_cell: None,
+            self_in_variables: false,
         }
     }
 
@@ -563,6 +607,7 @@ impl Scope {
         }
         self.parent = None;
         self.is_method_boundary = false;
+        self.self_in_variables = false;
         self.inherited_names.clear();
         if !self.hidden_names.is_empty() {
             self.hidden_names.clear();
@@ -626,7 +671,6 @@ impl Scope {
     /// has one, rather than allocating the name and the cell.
     pub fn define_named(&mut self, name: &str, value: Object) {
         self.version = next_version();
-        note_bound(name);
         if name == SELF {
             let cell = match self.spare_cells.pop() {
                 Some(cell) => {
@@ -638,6 +682,7 @@ impl Scope {
             self.self_cell = Some(cell);
             return;
         }
+        note_bound(name);
         if self.frame.is_some() && self.frame_place(name).is_some() {
             self.bind_in_frame(name, Rc::new(RefCell::new(value)));
             return;
@@ -652,7 +697,15 @@ impl Scope {
             }
             None => (name.to_string(), Rc::new(RefCell::new(value))),
         };
-        self.variables.insert(key, cell);
+        self.insert_variable(key, cell);
+    }
+
+    /// Bind `name` to `cell` among this scope's names.
+    fn insert_variable(&mut self, name: String, cell: Rc<RefCell<Object>>) {
+        if name == SELF {
+            self.self_in_variables = true;
+        }
+        self.variables.insert(name, cell);
     }
 
     pub fn define(&mut self, name: String, value: Object) {
@@ -668,7 +721,7 @@ impl Scope {
             return;
         };
         self.forget_hidden_and_hoisted(&name);
-        self.variables.insert(name, value);
+        self.insert_variable(name, value);
     }
 
     /// Binds a name carried in from a Binding. It behaves like any other
@@ -683,7 +736,7 @@ impl Scope {
         let Some(value) = self.bind_in_frame(&name, value) else {
             return;
         };
-        self.variables.insert(name, value);
+        self.insert_variable(name, value);
     }
 
     /// Read and write through the names a block closed over, without
@@ -730,7 +783,7 @@ impl Scope {
         let Some(cell) = self.bind_in_frame(&name, cell) else {
             return;
         };
-        self.variables.insert(name, cell);
+        self.insert_variable(name, cell);
     }
 
     /// The implicit parameters this scope's block took, `it` or `_1` to
@@ -772,7 +825,7 @@ impl Scope {
             }
             None => (name.to_string(), Rc::new(RefCell::new(Object::Nil))),
         };
-        self.variables.insert(key, cell);
+        self.insert_variable(key, cell);
     }
 
     /// Keep a name this scope stopped hoisting for `hoist` to use again.
@@ -829,6 +882,11 @@ impl Scope {
     /// been assigned yet. Ruby's parser introduces a local at the assignment
     /// that writes it, so a block written above that line does not see one.
     pub fn is_only_hoisted(&self, name: &str) -> bool {
+        !never_bound(name) && self.is_only_hoisted_bound(name)
+    }
+
+    /// `is_only_hoisted`, for a name some scope has held.
+    fn is_only_hoisted_bound(&self, name: &str) -> bool {
         if self.self_ref(name).is_some() {
             return false;
         }
@@ -842,7 +900,7 @@ impl Scope {
             return false;
         }
         match &self.parent {
-            Some(parent) => parent.borrow().is_only_hoisted(name),
+            Some(parent) => parent.borrow().is_only_hoisted_bound(name),
             None => false,
         }
     }
@@ -874,16 +932,56 @@ impl Scope {
     /// Gets a variable value by traversing the scope chain
     /// Returns None if the variable is not found in any scope
     pub fn get(&self, name: &str) -> Option<Object> {
+        if name == SELF {
+            return self.receiver();
+        }
+        if never_bound(name) {
+            return None;
+        }
+        self.get_bound(name)
+    }
+
+    /// What `self` is here: `get("self")`, without comparing names in the
+    /// scopes that hold it only in their receiver cell or their captures.
+    fn receiver(&self) -> Option<Object> {
+        if let Some(cell) = &self.self_cell {
+            return Some(cell.borrow().clone());
+        }
+        if self.self_in_variables
+            && let Some(cell) = self.variables.get(SELF)
+        {
+            return Some(cell.borrow().clone());
+        }
+        if let Some(cell) = self.captured.as_ref().and_then(|held| held.receiver()) {
+            return Some(cell.borrow().clone());
+        }
+        self.parent.as_ref()?.borrow().receiver()
+    }
+
+    /// `get`, for a name some scope has held.
+    fn get_bound(&self, name: &str) -> Option<Object> {
         if let Some(value) = self.get_here(name) {
             return Some(value);
         }
-        self.parent.as_ref()?.borrow().get(name)
+        self.parent.as_ref()?.borrow().get_bound(name)
     }
 
     /// `get`, taking the root scope to bind no `name` while its address and
     /// version are what `root_lacks` holds, and noting them there when it
     /// finds that it binds none.
     pub fn get_through(
+        &self,
+        name: &str,
+        root_lacks: &std::cell::Cell<(usize, u64)>,
+    ) -> Option<Object> {
+        if never_bound(name) {
+            return None;
+        }
+        self.get_through_bound(name, root_lacks)
+    }
+
+    /// `get_through`, for a name some scope has held.
+    fn get_through_bound(
         &self,
         name: &str,
         root_lacks: &std::cell::Cell<(usize, u64)>,
@@ -902,7 +1000,7 @@ impl Scope {
         if let Some(value) = self.get_here(name) {
             return Some(value);
         }
-        parent.borrow().get_through(name, root_lacks)
+        parent.borrow().get_through_bound(name, root_lacks)
     }
 
     /// What this scope itself binds `name` to, or what it closed over.

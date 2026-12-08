@@ -20,23 +20,47 @@ impl VirtualMachine {
     ) -> Result<Object, MetorexError> {
         let tokens =
             crate::lexer::Lexer::with_start_line(source, lineno.max(1) as usize).tokenize();
-        let statements = crate::parser::Parser::new(tokens)
+        let mut parser = crate::parser::Parser::new(tokens)
             .inside_eval()
-            .with_outer_locals(self.visible_local_names())
-            .parse()
-            .map_err(|errors| {
-                let reported = errors
-                    .iter()
-                    .map(|error| error.to_string())
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                let file = named.clone().unwrap_or_default();
-                crate::vm::errors::syntax_error(
-                    format!("{file}: {reported}"),
-                    Some(&file),
-                    position,
+            .with_outer_locals(self.visible_local_names());
+        let parsed = parser.parse();
+        // Code the interpreter reads but MRI's parser refuses is refused as
+        // MRI refuses it.
+        if parsed.is_ok()
+            && crate::vm::native_functions::prism_refuses(
+                source,
+                &crate::vm::native_functions::PrismReading {
+                    start_line: lineno as i32,
+                    command_line: "",
+                    main_script: false,
+                    partial_script: true,
+                    scopes: Some(&parser.inherited_local_names()),
+                    whole_file: false,
+                },
+            )
+        {
+            let file = named.clone().unwrap_or_else(|| {
+                format!(
+                    "(eval at {}:{})",
+                    self.file_for_frames().unwrap_or_default(),
+                    position.line
                 )
-            })?;
+            });
+            if let Some(error) =
+                self.prism_syntax_report(source, &file, lineno, &parser, position)?
+            {
+                return Err(error);
+            }
+        }
+        let statements = parsed.map_err(|errors| {
+            let reported = errors
+                .iter()
+                .map(|error| error.to_string())
+                .collect::<Vec<_>>()
+                .join("; ");
+            let file = named.clone().unwrap_or_default();
+            crate::vm::errors::syntax_error(format!("{file}: {reported}"), Some(&file), position)
+        })?;
         // A value with no singleton class of its own has nowhere for a
         // method the code defines, as the block form refuses too.
         if crate::vm::native_methods::object_methods::refuses_a_singleton(&receiver)

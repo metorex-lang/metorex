@@ -257,6 +257,18 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
 - [x] Where the memory goes: the `METOREX_MEMORY_REPORT` report of each of the 10 rows with the highest peak against CRuby's (graphql-native, hexapdf, activerecord, liquid-c, sequel, shipit, graphql, railsbench, rubocop, and lobsters)
   - Acceptance: `docs/engine/memory-management.md` records each report, with its categories adding up to within 10% of the run's peak resident set size
 - [ ] Calls: keyword_args, send_bmethod, send_rubyfunc_block, and respond_to take no more than CRuby's time
+  - [ ] Locals are read and written by their slot in the frame rather than by name
+    - Acceptance: `Scope::get_here` and `NameHasher::get_index_of` are absent from send_bmethod's profile
+  - [ ] A call's frame is made without a heap allocation
+    - Acceptance: `METOREX_COUNTERS` reports 0 heap allocations per call of send_bmethod's `Object#zero`
+  - [ ] Keyword arguments are matched to the callee's parameters once per call site, with no Hash built
+    - Acceptance: `METOREX_COUNTERS` reports 0 heap allocations per call of keyword_args's `Object#add`
+  - [ ] A block literal is not built again on each call of the method holding it
+    - Acceptance: `METOREX_COUNTERS` reports no more heap allocations per call of send_rubyfunc_block's `C#ruby_func` than the block's captured cells
+  - [ ] `respond_to?` is answered from the class's method cache by symbol id
+    - Acceptance: `memcmp` and `Class::find_method` are absent from respond_to's profile
+  - [ ] The four rows take no more than CRuby's time
+    - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on keyword_args, send_bmethod, send_rubyfunc_block, and respond_to
 - [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's
 - [ ] Bytes and parsing: protoboeuf-encode, ruby-json, tinygql, graphql, and hexapdf take no more than CRuby's time, and hexapdf and graphql peak at no more than CRuby's
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's

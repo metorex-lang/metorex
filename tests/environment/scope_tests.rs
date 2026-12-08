@@ -440,3 +440,40 @@ fn a_name_only_hoisted_in_the_parent_is_only_hoisted_here() {
     assert!(scope.is_only_hoisted("later"));
     assert!(!scope.is_only_hoisted("unknown"));
 }
+
+#[test]
+fn self_bound_among_a_scopes_names_is_its_receiver() {
+    let mut parent = Scope::new();
+    parent.define("self".to_string(), Object::Int(7));
+    let child = Scope::with_parent(Rc::new(RefCell::new(parent)));
+    assert_eq!(child.get("self"), Some(Object::Int(7)));
+}
+
+#[test]
+fn self_a_block_closed_over_is_its_receiver() {
+    let mut scope = Scope::new();
+    let closed_over: metorex::scope::Capture =
+        (Rc::from("self"), Rc::new(RefCell::new(Object::Int(9))));
+    scope.attach_captured(Rc::new(metorex::scope::Captures::new(vec![closed_over])));
+    assert_eq!(scope.get("self"), Some(Object::Int(9)));
+}
+
+#[test]
+fn a_scope_with_no_receiver_answers_none_for_self() {
+    let scope = Scope::new();
+    assert_eq!(scope.get("self"), None);
+}
+
+#[test]
+fn a_name_no_scope_has_held_is_not_hoisted() {
+    let scope = Scope::new();
+    assert!(!scope.is_only_hoisted("a_name_no_scope_has_held"));
+}
+
+#[test]
+fn a_hoisted_name_in_a_parent_is_only_hoisted_in_its_child() {
+    let mut parent = Scope::new();
+    parent.hoist("hoisted_in_the_parent");
+    let child = Scope::with_parent(Rc::new(RefCell::new(parent)));
+    assert!(child.is_only_hoisted("hoisted_in_the_parent"));
+}

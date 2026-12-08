@@ -405,3 +405,49 @@ fn forwarding_follows_the_anonymous_parameters() {
         )
     );
 }
+
+/// The expected output of both `eval/self_parameter_refused` variants.
+const SELF_PARAMETER_REFUSED: &str = concat!(
+    "(eval):1: syntax errors found\n",
+    "> 1 | def m(self) = self\n",
+    "    | ^~~ expected an `end` to close the `def` statement\n",
+    "    |       ^~~~ unexpected 'self'; expected a `)` to close the parameters\n",
+    "    |           ^ unexpected ')', ignoring it\n",
+    "    |           ^ unexpected ')', expecting end-of-input\n",
+    "    |             ^ unexpected '=', ignoring it\n",
+    "    |                   ^ unexpected end-of-input, assuming it is closing the parent top level context\n",
+    "(eval):1: syntax errors found\n",
+    "> 1 | proc { |self| }\n",
+    "    |         ^ expected the block parameters to end with `|`\n",
+    "    |               ^ unexpected '}', assuming it is closing the parent '{'..'}' block\n",
+    "    |               ^ unexpected '}'; expected an expression after the operator\n",
+    "(eval):1: syntax errors found\n",
+    "> 1 | def m(self) = self\n",
+    "    | ^~~ expected an `end` to close the `def` statement\n",
+    "    |       ^~~~ unexpected 'self'; expected a `)` to close the parameters\n",
+    "    |           ^ unexpected ')', ignoring it\n",
+    "    |           ^ unexpected ')', expecting end-of-input\n",
+    "    |             ^ unexpected '=', ignoring it\n",
+    "    |                   ^ unexpected end-of-input, assuming it is closing the parent top level context\n",
+    "(eval):1: syntax errors found\n",
+    "> 1 | ->(self) {}\n",
+    "    | ^~ expected a lambda block beginning with `do` to end with `end`\n",
+    "    |    ^ expected a `do` keyword or a `{` to open the lambda block\n",
+    "    |    ^ expected a matching `)`\n",
+    "    |        ^ unexpected ')', ignoring it\n",
+    "    |        ^ unexpected ')', expecting end-of-input\n",
+    "    |            ^ unexpected end-of-input, assuming it is closing the parent top level context\n",
+    "3\n",
+);
+
+#[test]
+fn test_eval_self_parameter_refused_execution() {
+    let output = run_example("eval/self_parameter_refused.rb");
+    assert_eq!(output, SELF_PARAMETER_REFUSED);
+}
+
+#[test]
+fn test_eval_self_parameter_refused_no_parens_execution() {
+    let output = run_example("eval/self_parameter_refused_no_parens.rb");
+    assert_eq!(output, SELF_PARAMETER_REFUSED);
+}

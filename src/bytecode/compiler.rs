@@ -152,8 +152,10 @@ pub fn compile_with_parameters(
         let assigned_names = compiler.unit.locals[..assigned]
             .iter()
             .map(|local| &local.text);
+        // A local named `self`, which only code read without MRI's parser
+        // can write, is bound by name, where `Scope` looks for a receiver.
         for name in parameters.iter().chain(assigned_names) {
-            if !names.contains(name) {
+            if name != "self" && !names.contains(name) {
                 names.push(name.clone());
             }
         }
