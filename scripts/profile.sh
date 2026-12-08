@@ -10,6 +10,10 @@
 # report is its call tree followed by the functions most often on top of the
 # stack. On Linux it is `perf`, and the report is `perf report --stdio`, with
 # the recording beside it as REPORT.data.
+#
+# With PROFILE_FROM set, sampling starts once the program prints a line
+# holding that text, so the time spent loading before it is left out. For a
+# ruby-bench benchmark that line is the harness's header, `itr:   time`.
 
 set -euo pipefail
 
@@ -26,10 +30,26 @@ shift
 cargo build --profile profiling --manifest-path "$REPO_ROOT/Cargo.toml" >&2
 METOREX="$TARGET_DIR/profiling/metorex"
 
-case "$(uname)" in
-  Darwin)
+# Starts the program, and with PROFILE_FROM, waits until it has printed that
+# text or exited. What it prints still reaches standard output.
+start_program() {
+  if [ -z "${PROFILE_FROM:-}" ]; then
     "$METOREX" "$@" &
     program=$!
+    return
+  fi
+  printed="$(mktemp)"
+  trap 'rm -f "$printed"' EXIT
+  "$METOREX" "$@" > >(tee "$printed") &
+  program=$!
+  until grep -qF -- "$PROFILE_FROM" "$printed" || ! kill -0 "$program" 2> /dev/null; do
+    sleep 0.05
+  done
+}
+
+case "$(uname)" in
+  Darwin)
+    start_program "$@"
     # `sample` stops when the program exits, so the hour is an upper bound
     # rather than how long it samples.
     sample "$program" 3600 -mayDie -file "$REPORT" > /dev/null 2>&1 &
@@ -40,7 +60,14 @@ case "$(uname)" in
     ;;
   *)
     status=0
-    perf record --call-graph dwarf -o "$REPORT.data" -- "$METOREX" "$@" || status=$?
+    if [ -z "${PROFILE_FROM:-}" ]; then
+      perf record --call-graph dwarf -o "$REPORT.data" -- "$METOREX" "$@" || status=$?
+    else
+      start_program "$@"
+      # perf stops recording when the program it attached to exits.
+      perf record --call-graph dwarf -o "$REPORT.data" -p "$program" || true
+      wait "$program" || status=$?
+    fi
     perf report -i "$REPORT.data" --stdio --no-children > "$REPORT"
     ;;
 esac

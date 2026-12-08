@@ -252,7 +252,7 @@ Work here starts once `scripts/run_ruby_spec.sh` passes and `ruby scripts/suite_
 
 The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with the median row at 17.5× CRuby's time and liquid-c at 1385.7×, and peaks above CRuby's memory on 69, with graphql-native at 874 MB against 35 MB. Each item is measured with `ruby benchmarks/compare.rb` on one machine, and the README's table is rerun after each. No item makes another row slower or larger than it was.
 
-- [ ] Where the time goes: a profile from `scripts/profile.sh` and the `METOREX_COUNTERS` report of each of the 15 slowest rows against CRuby (liquid-c, protoboeuf-encode, ruby-json, keyword_args, erubi-rails, railsbench, hexapdf, send_bmethod, activerecord, tinygql, graphql, send_rubyfunc_block, sequel, respond_to, and 30k_variables), with the functions taking the most samples named
+- [x] Where the time goes: a profile from `scripts/profile.sh` and the `METOREX_COUNTERS` report of each of the 15 slowest rows against CRuby (liquid-c, protoboeuf-encode, ruby-json, keyword_args, erubi-rails, railsbench, hexapdf, send_bmethod, activerecord, tinygql, graphql, send_rubyfunc_block, sequel, respond_to, and 30k_variables), with the functions taking the most samples named
   - Acceptance: `docs/engine/profiling.md` records each profile and the commands that produced it
 - [ ] Where the memory goes: the `METOREX_MEMORY_REPORT` report of each of the 10 rows with the highest peak against CRuby's (graphql-native, hexapdf, activerecord, liquid-c, sequel, shipit, graphql, railsbench, rubocop, and lobsters)
   - Acceptance: `docs/engine/memory-management.md` records each report, with its categories adding up to within 10% of the run's peak resident set size
