@@ -217,6 +217,10 @@ enum FrameLocal {
 /// scope it was written in.
 pub type CapturedNames = Rc<Captures>;
 
+/// A frame layout, and whether each of its names is among a block's
+/// closed-over names.
+type LayoutNamesHeld = (std::rc::Weak<FrameLayout>, Rc<[bool]>);
+
 /// One closed-over name and the cell it shares with its scope.
 pub type Capture = (Rc<str>, Rc<RefCell<Object>>);
 
@@ -235,6 +239,10 @@ pub struct Captures {
     names_a_constant: bool,
     /// Where `self` sits among the names.
     self_at: Option<u32>,
+    holds_block_given: bool,
+    /// Which names of the frame layout a method body last held its frame
+    /// in are among these.
+    held_in_layout: RefCell<Option<LayoutNamesHeld>>,
 }
 
 impl Captures {
@@ -252,9 +260,32 @@ impl Captures {
                 .iter()
                 .position(|(name, _)| &**name == SELF)
                 .map(|at| at as u32),
+            holds_block_given: entries.iter().any(|(name, _)| &**name == "block_given?"),
             entries: entries.into_boxed_slice(),
             places: std::cell::OnceCell::new(),
+            held_in_layout: RefCell::new(None),
         }
+    }
+
+    /// Whether `block_given?` is among the names.
+    pub fn holds_block_given(&self) -> bool {
+        self.holds_block_given
+    }
+
+    /// Whether each of `layout`'s names is among these, in the layout's order.
+    fn held_in(&self, layout: &Rc<FrameLayout>) -> Rc<[bool]> {
+        if let Some((kept, held)) = self.held_in_layout.borrow().as_ref()
+            && std::ptr::eq(kept.as_ptr(), Rc::as_ptr(layout))
+        {
+            return Rc::clone(held);
+        }
+        let held: Rc<[bool]> = layout
+            .names
+            .iter()
+            .map(|name| self.contains_key(name))
+            .collect();
+        *self.held_in_layout.borrow_mut() = Some((Rc::downgrade(layout), Rc::clone(&held)));
+        held
     }
 
     pub fn len(&self) -> usize {
@@ -341,23 +372,30 @@ impl Scope {
     }
 
     /// Hold `layout`'s locals by place, each reserved for its assignment,
-    /// leaving out any this scope binds by name already when `bound_by_name`
-    /// says it may bind one. A scope holding a frame keeps it, and answers
+    /// leaving out any this scope binds by name already or closed over when
+    /// `bound_by_name` says it may bind one. A scope holding a frame keeps it, and answers
     /// false.
     pub fn attach_frame(&mut self, layout: &Rc<FrameLayout>, bound_by_name: bool) -> bool {
         if self.frame.is_some() {
             return false;
         }
+        let closed_over = self
+            .captured
+            .as_ref()
+            .filter(|_| bound_by_name)
+            .map(|captured| captured.held_in(layout));
         let locals = self.frame_locals.get_mut();
         locals.clear();
-        for name in layout.names.iter() {
-            locals.push(
-                if !(bound_by_name && self.variables.contains_key(&**name)) {
-                    FrameLocal::Reserved(None)
-                } else {
-                    FrameLocal::Unheld
-                },
-            );
+        for (at, name) in layout.names.iter().enumerate() {
+            let bound = || {
+                (!self.variables.is_empty() && self.variables.contains_key(&**name))
+                    || closed_over.as_ref().is_some_and(|held| held[at])
+            };
+            locals.push(if !(bound_by_name && bound()) {
+                FrameLocal::Reserved(None)
+            } else {
+                FrameLocal::Unheld
+            });
         }
         self.bound_before_frame = self.variables.len();
         self.frame = Some(Rc::clone(layout));

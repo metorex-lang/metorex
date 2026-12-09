@@ -357,6 +357,19 @@ The time is in the call machinery itself, with a local looked up by name in
 the scope's table on each access. `Object#zero` makes one heap allocation per
 call, 4,500,000 in all.
 
+Since then a `define_method` body reads the variables its block closed over
+through the block's cells, without copying each into its scope by name on
+each call, and a bare call at the top level runs on `main`. The profile now
+has neither `NameHasher::get_index_of` nor `Scope::get_here`:
+
+| Function | Share |
+| :-- | --: |
+| `invoke_method_unguarded` | 11.3% |
+| `run_unit_flow` | 10.2% |
+| `execute_method_body_in_frame` | 7.3% |
+| `with_call_frame` | 5.3% |
+| `step_call_resolved_reaching` | 3.0% |
+
 ### activerecord
 
 | Function | Share |

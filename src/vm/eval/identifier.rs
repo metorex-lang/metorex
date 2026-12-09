@@ -445,16 +445,18 @@ impl VirtualMachine {
             {
                 return Ok(main);
             }
-            // Check global Object class for injected methods (mspec describe/it)
+            // A method Object holds, as mspec's `describe` and `it`, is called
+            // on `main`, or on nil where no TOPLEVEL_BINDING names one.
             if let Some(View::Class(object_class)) = self.globals().get("Object").view()
                 && let Some(method) = object_class.find_method(name)
                 && !method.is_undefined
             {
+                let receiver = self.eval_self(position).unwrap_or(Object::Nil);
                 // A bare name is a call, and one missing arguments raises.
                 return self.invoke_method(
                     object_class.clone(),
                     method,
-                    Object::Nil,
+                    receiver,
                     vec![],
                     position,
                 );

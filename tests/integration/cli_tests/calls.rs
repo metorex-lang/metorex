@@ -111,3 +111,9 @@ fn a_call_on_a_class_or_a_module_is_answered_from_the_call_site_until_its_method
         )
     );
 }
+
+#[test]
+fn a_top_level_define_method_runs_on_main_and_writes_the_variables_its_block_closed_over() {
+    let (printed, _) = run_counted("top_level_bmethod_calls");
+    assert_eq!(printed, "main\n4\nmain\n4\n3\n");
+}

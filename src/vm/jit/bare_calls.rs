@@ -22,11 +22,12 @@ use std::rc::{Rc, Weak};
 /// What one `GetIdentifier` called last, the definition it found its name
 /// bound to, the state a lookup there last found no such call under, and
 /// how many times it found the name read some other way, and where among
-/// the names a block closed over it found the name last.
+/// the names a block closed over it found the name last, or that it found
+/// none there.
 #[derive(Default)]
 pub(super) struct BareCallSite {
     found: RefCell<Option<BareCall>>,
-    closed_over: RefCell<Option<(Weak<ClosedOver>, usize)>>,
+    closed_over: RefCell<Option<(Weak<ClosedOver>, Option<usize>)>>,
     defined: RefCell<Option<(Weak<Method>, u64)>>,
     refused_under: Cell<Option<(u64, u64)>>,
     read_otherwise: Cell<u8>,
@@ -167,9 +168,6 @@ impl VirtualMachine {
         };
         let name = unit.names[usize::from(name)].text.as_str();
         let scope = self.environment().current_scope_ref().borrow();
-        if scope.binds(name) {
-            return false;
-        }
         let Some(captured) = scope.captured_names() else {
             return false;
         };
@@ -182,13 +180,17 @@ impl VirtualMachine {
         let index = match kept {
             Some(index) => index,
             None => {
-                let Some(index) = captured.get_index_of(name) else {
-                    return false;
-                };
+                let index = captured.get_index_of(name);
                 *site.closed_over.borrow_mut() = Some((Rc::downgrade(captured), index));
                 index
             }
         };
+        let Some(index) = index else {
+            return false;
+        };
+        if scope.binds(name) {
+            return false;
+        }
         let Some((held_name, cell)) = captured.get_index(index) else {
             return false;
         };

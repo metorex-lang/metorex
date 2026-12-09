@@ -257,7 +257,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
 - [x] Where the memory goes: the `METOREX_MEMORY_REPORT` report of each of the 10 rows with the highest peak against CRuby's (graphql-native, hexapdf, activerecord, liquid-c, sequel, shipit, graphql, railsbench, rubocop, and lobsters)
   - Acceptance: `docs/engine/memory-management.md` records each report, with its categories adding up to within 10% of the run's peak resident set size
 - [ ] Calls: keyword_args, send_bmethod, send_rubyfunc_block, and respond_to take no more than CRuby's time
-  - [ ] Locals are read and written by their slot in the frame rather than by name
+  - [x] Locals are read and written by their slot in the frame rather than by name
     - Acceptance: `Scope::get_here` and `NameHasher::get_index_of` are absent from send_bmethod's profile
   - [ ] A call's frame is made without a heap allocation
     - Acceptance: `METOREX_COUNTERS` reports 0 heap allocations per call of send_bmethod's `Object#zero`

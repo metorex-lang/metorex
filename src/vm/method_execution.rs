@@ -724,7 +724,7 @@ impl VirtualMachine {
         // stand one in for `Dir.tmpdir`. The library's own `def self.name`
         // methods live in the class's method table instead, and stay behind
         // the native table the way they were written to.
-        let stands_for_a_class_method = match receiver.view() {
+        let stands_for_a_class_method = || match receiver.view() {
             View::Class(held) | View::Module(held) => {
                 held.singleton_class_slot()
                     .as_ref()
@@ -751,31 +751,39 @@ impl VirtualMachine {
         // A method written on the object's own singleton class runs its own
         // body rather than the native table's, which is what lets a program
         // stand one in for `Regexp#match` on a single pattern.
-        let stands_on_its_own_singleton = class.is_singleton_class()
-            && !matches!(receiver.view(), View::Class(_) | View::Module(_))
-            && class.find_own_method(method_name).is_some();
+        let stands_on_its_own_singleton = || {
+            class.is_singleton_class()
+                && !matches!(receiver.view(), View::Class(_) | View::Module(_))
+                && class.find_own_method(method_name).is_some()
+        };
         // A method a refinement puts in place of one the interpreter answers
         // natively runs its own body, which is the whole point of writing it.
-        let stands_in_a_refinement = method.owner_class.as_ref().is_some_and(|owner| {
-            owner
-                .get_class_var(crate::vm::REFINEMENT_LABEL_KEY)
-                .is_some()
-        });
+        let stands_in_a_refinement = || {
+            method.owner_class.as_ref().is_some_and(|owner| {
+                owner
+                    .get_class_var(crate::vm::REFINEMENT_LABEL_KEY)
+                    .is_some()
+            })
+        };
         // A method the program writes in `class Object` runs for an object
         // made by `Object.new` the way it does for an instance of a class of
         // the program's own.
-        let stands_on_a_plain_object = matches!(receiver.view(), View::Instance(held)
+        let stands_on_a_plain_object = || {
+            matches!(receiver.view(), View::Instance(held)
                 if held.borrow().class.ruby_name_is("Object"))
-            && written_by_the_program(method);
+                && written_by_the_program(method)
+        };
         // A module made by `new` on a subclass of Module runs the methods
         // that subclass writes, `initialize` among them.
-        let stands_on_a_module_instance = matches!(receiver.view(), View::Module(held)
+        let stands_on_a_module_instance = || {
+            matches!(receiver.view(), View::Module(held)
                 if held.instance_of().is_some())
-            && written_by_the_program(method);
+                && written_by_the_program(method)
+        };
         // A method a class or module answers because it extended a module
         // the program wrote runs its own body, as `extend Typed` puts a
         // module's `attr_accessor` ahead of Module's own.
-        let stands_in_an_extended_module = match receiver.view() {
+        let stands_in_an_extended_module = || match receiver.view() {
             View::Class(held) | View::Module(held) => {
                 written_by_the_program(method)
                     && (class.is_module()
@@ -787,43 +795,50 @@ impl VirtualMachine {
         // A method the program writes on a core value's own class, or on a
         // module prepended to it, runs in place of the native one, the way a
         // reopened class's method does.
-        let stands_on_a_core_class = !matches!(
-            receiver.view(),
-            View::Instance(_) | View::Class(_) | View::Module(_) | View::Exception(_)
-        ) && written_by_the_program(method)
-            && method.owner_class.as_ref().is_some_and(|owner| {
-                let core = self.builtins().class_of(receiver);
-                Rc::ptr_eq(owner, &core)
-                    || core
-                        .transitive_prepends()
-                        .iter()
-                        .any(|prepended| Rc::ptr_eq(prepended, owner))
-            });
+        let stands_on_a_core_class = || {
+            !matches!(
+                receiver.view(),
+                View::Instance(_) | View::Class(_) | View::Module(_) | View::Exception(_)
+            ) && written_by_the_program(method)
+                && method.owner_class.as_ref().is_some_and(|owner| {
+                    let core = self.builtins().class_of(receiver);
+                    Rc::ptr_eq(owner, &core)
+                        || core
+                            .transitive_prepends()
+                            .iter()
+                            .any(|prepended| Rc::ptr_eq(prepended, owner))
+                })
+        };
         // A method the program writes in Class or Module, or in a module
         // prepended to either, runs in place of the one every class answers
         // natively.
-        let stands_on_class_or_module = matches!(receiver.view(), View::Class(_) | View::Module(_))
-            && written_by_the_program(method)
-            && method.owner_class.as_ref().is_some_and(|owner| {
-                ["Class", "Module"].iter().any(|named| {
-                    matches!(self.globals().get(named).view(), Some(View::Class(core))
+        let stands_on_class_or_module = || {
+            matches!(receiver.view(), View::Class(_) | View::Module(_))
+                && written_by_the_program(method)
+                && method.owner_class.as_ref().is_some_and(|owner| {
+                    ["Class", "Module"].iter().any(|named| {
+                        matches!(self.globals().get(named).view(), Some(View::Class(core))
                         if Rc::ptr_eq(owner, core)
                             || core
                                 .transitive_prepends()
                                 .iter()
                                 .any(|prepended| Rc::ptr_eq(prepended, owner)))
+                    })
                 })
-            });
+        };
+        // The checks run in order of what they cost, the ones reading only
+        // the receiver's kind first, so a call that one of them settles makes
+        // none of the method table lookups the others do.
         let overrides_builtin = (!method.body.is_empty() || written_by_the_program(method))
-            && (stands_on_a_core_class
-                || stands_on_class_or_module
-                || (backs_a_core_value(receiver) && written_by_the_program(method))
-                || stands_in_an_extended_module
-                || stands_for_a_class_method
-                || stands_on_its_own_singleton
-                || stands_in_a_refinement
-                || stands_on_a_plain_object
-                || stands_on_a_module_instance);
+            && (stands_on_a_plain_object()
+                || stands_on_a_module_instance()
+                || stands_on_a_core_class()
+                || stands_on_class_or_module()
+                || stands_in_an_extended_module()
+                || stands_for_a_class_method()
+                || stands_on_its_own_singleton()
+                || stands_in_a_refinement()
+                || (backs_a_core_value(receiver) && written_by_the_program(method)));
         if overrides_builtin {
             return Ok(None);
         }
@@ -1138,17 +1153,11 @@ impl VirtualMachine {
             self.environment_mut()
                 .define_named("self", self_value.clone());
 
-            // Inject captured closure variables (from define_method blocks).
-            // Skip `self` — the method receiver should always be the method's
-            // `self_value`, not the captured `self` from where the block was created.
+            // A body from a `define_method` block reads and writes the
+            // variables the block closed over through their cells. The scope's
+            // own `self`, the receiver, comes ahead of the captured one.
             if let Some(captured) = &method.provenance.captured_vars {
-                for (name, value_ref) in captured.iter() {
-                    if name == "self" {
-                        continue;
-                    }
-                    self.environment_mut()
-                        .define_shared(name.to_string(), value_ref.clone());
-                }
+                self.environment_mut().attach_captured(Rc::clone(captured));
             }
 
             // `block_given?` and `yield` reach the call's block from a default
@@ -1162,7 +1171,7 @@ impl VirtualMachine {
                 .provenance
                 .captured_vars
                 .as_ref()
-                .is_some_and(|captured| captured.contains_key("block_given?"));
+                .is_some_and(|captured| captured.holds_block_given());
             // A method's scope sits under the root one, which answers false,
             // so only a true answer is bound here.
             if !inherits_block_given && block.is_some() && !from_a_block {
