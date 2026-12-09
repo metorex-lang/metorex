@@ -2092,7 +2092,7 @@ fn test_c_extensions_c_profiling_execution() {
     assert_eq!(
         output,
         concat!(
-            "[\"Sampler#inner\", 13, 13, false]\n",
+            "[\"Sampler#inner\", 12, 13, false]\n",
             "[\"block in Sampler#outer\", 17, 17, false]\n",
             "[\"Sampler#outer\", 16, 17, false]\n",
             "[\"<main>\", 1, 25, false]\n",

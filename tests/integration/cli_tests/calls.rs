@@ -100,7 +100,7 @@ fn a_call_on_a_class_or_a_module_is_answered_from_the_call_site_until_its_method
             "[word]\n",
             "[word]\n",
             "5\n",
-            "6\n",
+            "5\n",
             "second\n",
             "second\n",
             "private method 'title' called for class Report\n",

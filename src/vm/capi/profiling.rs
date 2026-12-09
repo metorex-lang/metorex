@@ -351,7 +351,7 @@ impl VirtualMachine {
         let method_frames = self
             .call_stack
             .iter()
-            .filter(|frame| matches!(frame.kind(), crate::vm::FrameKind::Method { .. }))
+            .filter(|frame| runs_a_method_body(frame))
             .count();
         let definition_lines: Option<Vec<Option<u32>>> =
             (method_frames == self.method_running_stack.len()).then(|| {
@@ -393,11 +393,7 @@ impl VirtualMachine {
             } else {
                 (position.line, current_file.clone())
             };
-            let definition_line = if slot > 0
-                && matches!(
-                    self.call_stack[slot - 1].kind(),
-                    crate::vm::FrameKind::Method { .. }
-                ) {
+            let definition_line = if slot > 0 && runs_a_method_body(&self.call_stack[slot - 1]) {
                 methods_below += 1;
                 definition_lines
                     .as_ref()
@@ -458,4 +454,10 @@ impl VirtualMachine {
         });
         value
     }
+}
+
+/// Whether `frame` runs a method's own body. A block's frame carries the kind
+/// of the method it was written in, one block deeper.
+fn runs_a_method_body(frame: &crate::vm::CallFrame) -> bool {
+    matches!(frame.kind(), crate::vm::FrameKind::Method { .. }) && frame.block_depth() == 0
 }

@@ -10,16 +10,14 @@ end
 def read_title = Report.title
 def wrap_word = Format.wrap("word")
 
-def hits_while(times)
-  hits, = __method_cache_counts__
-  times.times { yield }
-  __method_cache_counts__.first - hits
-end
-
 2.times { puts read_title }
 2.times { puts wrap_word }
-p hits_while(5) { read_title }
-p hits_while(5) { wrap_word }
+hits, = __method_cache_counts__
+5.times { read_title }
+p __method_cache_counts__.first - hits
+hits, = __method_cache_counts__
+5.times { wrap_word }
+p __method_cache_counts__.first - hits
 
 def Report.title = "second"
 2.times { puts read_title }

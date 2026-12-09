@@ -30,6 +30,12 @@
 
 set -euo pipefail
 
+# With CI set, rspec-mocks' spec helper runs the examples it tags
+# `:ordered_and_vague_counts_unsupported` as pending instead of leaving them
+# out, so the counts would differ from those scripts/rspec_suite_results.tsv
+# records.
+unset CI
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
 # METOREX names another binary, such as one built with `--profile suites`.

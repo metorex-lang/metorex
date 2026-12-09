@@ -353,7 +353,8 @@ for row in "${SUITES[@]}"; do
     echo "gems/$gem is missing, run: git submodule update --init gems/$gem" >&2
     exit 2
   fi
-  if [ -f "$BUNDLES/${gem##*/}/Gemfile" ] && ! BUNDLE_GEMFILE="$BUNDLES/${gem##*/}/Gemfile" BUNDLE_PATH="$(bundle_path_of "${gem##*/}")" bundle check > /dev/null 2>&1; then
+  if [ -f "$BUNDLES/${gem##*/}/Gemfile" ] && ! checked=$(BUNDLE_GEMFILE="$BUNDLES/${gem##*/}/Gemfile" BUNDLE_PATH="$(bundle_path_of "${gem##*/}")" bundle check 2>&1); then
+    echo "$checked" >&2
     echo "the gems $gem's tests load are missing, run: scripts/install_gem_suite_gems.sh" >&2
     exit 2
   fi
