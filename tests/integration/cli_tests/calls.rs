@@ -117,3 +117,12 @@ fn a_top_level_define_method_runs_on_main_and_writes_the_variables_its_block_clo
     let (printed, _) = run_counted("top_level_bmethod_calls");
     assert_eq!(printed, "main\n4\nmain\n4\n3\n");
 }
+
+#[test]
+fn keywords_written_as_pairs_reach_each_kind_of_callee() {
+    let (printed, _) = run_counted("literal_keyword_calls");
+    assert_eq!(
+        printed,
+        "3\n6\n11\n12\n0\n2\n4\n[1, {second: 2, third: 3}]\n{a: 1, b: 2}\n{c: 3}\n{\"d\" => 4, e: 5}\n33\n8\n\"hello X?\"\n{a: 1, b: 2}\n{a: 1, b: 2}\n{a: 300, b: 300}\n12\n-3\n\"missing keyword: :left\"\n\"unknown keyword: :middle\"\n"
+    );
+}

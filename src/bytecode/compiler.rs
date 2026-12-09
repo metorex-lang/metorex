@@ -8,8 +8,8 @@ use crate::bytecode::instruction::{
 };
 use crate::bytecode::unit::{
     CallSite, CaseArm, Definition, ErrorSpot, Handler, HandlerKind, HashEntry, HashShape,
-    MultipleAssignment, Name, OpenAtHandler, PatternArm, Piece, Receiver, RegexLiteral,
-    RescueClause, StartKind, Target, Unit,
+    KeywordArguments, MultipleAssignment, Name, OpenAtHandler, PatternArm, Piece, Receiver,
+    RegexLiteral, RescueClause, StartKind, Target, Unit,
 };
 use crate::lexer::Position;
 use crate::object::Object;
@@ -3343,6 +3343,7 @@ impl Compiler {
                     site.keyword_splat = listed.keyword_splat;
                     site.argument_count = listed.argument_count;
                     site.arguments_in_list = listed.arguments_in_list;
+                    site.keywords = listed.keywords;
                 }
                 let site = wide(Some(self.unit.call_site(site)))?;
                 self.emit(
@@ -3645,9 +3646,38 @@ impl Compiler {
         site.has_block = trailing_block.is_some();
         if !in_list {
             site.argument_count = arguments.len();
-            self.plain_arguments(arguments)?;
-            if let Some(block) = trailing_block {
-                let register = self.temporary()?;
+            let written_keywords = arguments.last().and_then(literal_keywords);
+            let Some(pairs) = written_keywords else {
+                self.plain_arguments(arguments)?;
+                if let Some(block) = trailing_block {
+                    let register = self.temporary()?;
+                    self.expression(block, register)?;
+                }
+                return Ok(site);
+            };
+            self.plain_arguments(&arguments[..arguments.len() - 1])?;
+            // The Hash's own register stays empty: a callee that takes the
+            // keywords by name reads them from the pairs, and any other is
+            // handed a Hash built from them.
+            self.temporary()?;
+            let block_register = match trailing_block {
+                Some(_) => Some(self.temporary()?),
+                None => None,
+            };
+            let shape = self.hash_shape(&pairs)?;
+            self.next_register = shape.first + 2 * pairs.len();
+            let names = pairs
+                .iter()
+                .filter_map(|(key, _)| match key {
+                    Expression::Symbol { value, .. } => Some(value.clone()),
+                    _ => None,
+                })
+                .collect();
+            site.keywords = Some(KeywordArguments {
+                shape: self.unit.hash(shape),
+                names,
+            });
+            if let (Some(block), Some(register)) = (trailing_block, block_register) {
                 self.expression(block, register)?;
             }
             return Ok(site);
@@ -4118,4 +4148,34 @@ fn binary_instruction(op: &BinaryOp) -> Option<BinaryInstruction> {
         BinaryOp::GreaterEqual => |to, left, right| Instruction::GreaterEqual { to, left, right },
         _ => return None,
     })
+}
+
+/// The `name: value` pairs of a call's keyword Hash, when `argument` is one
+/// whose keys are all Symbols written once each, with no `**` among them,
+/// and few enough to fit one Hash literal's registers.
+fn literal_keywords(argument: &Expression) -> Option<Vec<(&Expression, &Expression)>> {
+    let Expression::Dictionary { entries, .. } = argument else {
+        return None;
+    };
+    let (marker, pairs) = entries.split_last()?;
+    let marked = matches!(
+        marker,
+        (
+            Expression::StringLiteral { value, .. },
+            Expression::BoolLiteral { value: true, .. },
+        ) if value == crate::vm::param_binding::KWARGS_MARKER
+    );
+    if !marked || pairs.len() > HASH_LITERAL_CHUNK {
+        return None;
+    }
+    let mut names = std::collections::HashSet::new();
+    for (key, _) in pairs {
+        let Expression::Symbol { value, .. } = key else {
+            return None;
+        };
+        if !names.insert(value.as_str()) {
+            return None;
+        }
+    }
+    Some(pairs.iter().map(|(key, value)| (key, value)).collect())
 }

@@ -8,8 +8,8 @@ use crate::bytecode::instruction::{
     BINARY_OPERATORS, Instruction, Operand, RANGE_EXCLUSIVE, RANGE_LITERAL_ENDS,
 };
 use crate::bytecode::unit::{
-    CallSite, Definition, HandlerKind, HashEntry, HashShape, OpenAtHandler, Piece, Receiver,
-    StartKind, StatementStart, Target, Unit,
+    CallSite, Definition, HandlerKind, HashEntry, HashShape, KeywordArguments, OpenAtHandler,
+    Piece, Receiver, StartKind, StatementStart, Target, Unit,
 };
 use crate::error::MetorexError;
 use crate::lexer::Position;
@@ -622,7 +622,7 @@ impl VirtualMachine {
     ) -> Result<(), MetorexError> {
         let site = &unit.call_sites[site];
         let (route, bare) = state.routes.pop().expect("a call route was decided");
-        let (arguments, block) = call_inputs(site, base, registers, state);
+        let (arguments, block) = self.call_inputs(unit, site, base, registers, state, position)?;
         crate::vm::program::enter_nesting(position)?;
         let attached = self.attached_block_flags.len();
         let pending =
@@ -831,7 +831,8 @@ impl VirtualMachine {
                 let site = &unit.call_sites[index(site)];
                 let base = register(base);
                 let receiver = registers[base].clone();
-                let (arguments, block) = call_inputs(site, base, registers, state);
+                let (arguments, block) =
+                    self.call_inputs(unit, site, base, registers, state, position)?;
                 registers[base] = match site.receiver {
                     Receiver::Sent => {
                         self.send_to_object(receiver, &site.name, arguments, position)?
@@ -906,7 +907,8 @@ impl VirtualMachine {
             Instruction::CallNativeName { base, site } => {
                 let site = &unit.call_sites[index(site)];
                 let base = register(base);
-                let (arguments, _) = call_inputs(site, base, registers, state);
+                let (arguments, _) =
+                    self.call_inputs(unit, site, base, registers, state, position)?;
                 let native =
                     self.environment()
                         .get(&site.name)
@@ -1323,7 +1325,8 @@ impl VirtualMachine {
             Instruction::CallBlock { base, site } => {
                 let site = &unit.call_sites[index(site)];
                 let base = register(base);
-                let (arguments, _) = call_inputs(site, base, registers, state);
+                let (arguments, _) =
+                    self.call_inputs(unit, site, base, registers, state, position)?;
                 let View::Block(block) = registers[base].view() else {
                     return Err(self
                         .block_to_yield(position)
@@ -1503,7 +1506,8 @@ impl VirtualMachine {
             Instruction::CallSuper { base, site } => {
                 let site = &unit.call_sites[index(site)];
                 let base = register(base);
-                let (arguments, block) = call_inputs(site, base, registers, state);
+                let (arguments, block) =
+                    self.call_inputs(unit, site, base, registers, state, position)?;
                 let attached_by_this_call = block
                     .as_ref()
                     .is_some_and(|held| matches!(held.view(), View::Block(_)));
@@ -1906,6 +1910,62 @@ impl VirtualMachine {
         Ok(literal.finish())
     }
 
+    /// The arguments and the block of the call `site` makes with its
+    /// receiver in register `base`. Keywords written as `name: value` pairs
+    /// are handed on as the Hash a keyword Hash literal makes.
+    fn call_inputs(
+        &mut self,
+        unit: &Unit,
+        site: &CallSite,
+        base: usize,
+        registers: &[Object],
+        state: &mut RunState,
+        position: Position,
+    ) -> Result<(Vec<Object>, Option<Object>), MetorexError> {
+        let mut arguments = if site.arguments_in_list {
+            state
+                .arguments
+                .pop()
+                .expect("an argument list was begun")
+                .finish()
+        } else {
+            registers[base + 1..base + 1 + site.argument_count].to_vec()
+        };
+        if let Some(keywords) = &site.keywords {
+            let made = self.keyword_hash(unit, keywords, registers, position)?;
+            let hash_at = arguments.len() - 1;
+            arguments[hash_at] = made;
+        }
+        let block = site
+            .has_block
+            .then(|| registers[base + site.block_offset()].clone());
+        Ok((arguments, block))
+    }
+
+    /// The keyword Hash a call passing `keywords` as `name: value` pairs
+    /// hands a callee, marked as keywords rather than a Hash passed as one.
+    fn keyword_hash(
+        &mut self,
+        unit: &Unit,
+        keywords: &KeywordArguments,
+        registers: &[Object],
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        let made = self.build_hash(
+            HashLiteral::default(),
+            &unit.hashes[keywords.shape],
+            registers,
+        )?;
+        if let View::Dict(entries) = made.view() {
+            entries.borrow_mut().insert(
+                crate::vm::param_binding::KWARGS_MARKER.into(),
+                Object::Bool(true),
+            );
+        }
+        self.record_allocation(&made, position);
+        Ok(made)
+    }
+
     /// Call the method a call site names, with what is done around any
     /// method call.
     /// The instance variable `name` of `self` when `self` is an instance,
@@ -1977,6 +2037,7 @@ impl VirtualMachine {
         let site = &unit.call_sites[usize::from(site)];
         let base = usize::from(base);
         if !site.arguments_in_list
+            && site.keywords.is_none()
             && !site.has_block
             && self.tracepoints.is_empty()
             && !self.was_moved(&run.registers[base])
@@ -1991,13 +2052,16 @@ impl VirtualMachine {
         }
         let position = unit.positions.at(at);
         let receiver = run.registers[base].clone();
-        let listed = site.arguments_in_list.then(|| {
-            run.state
-                .arguments
-                .pop()
-                .expect("an argument list was begun")
-                .finish()
-        });
+        // Keywords written as pairs have Symbol keys, which hash without
+        // calling the program, so building their Hash raises nothing.
+        let listed = if site.arguments_in_list || site.keywords.is_some() {
+            Some(
+                self.call_inputs(unit, site, base, run.registers, run.state, position)?
+                    .0,
+            )
+        } else {
+            None
+        };
         let arguments = match &listed {
             Some(listed) => listed.as_slice(),
             None => &run.registers[base + 1..base + 1 + site.argument_count],
@@ -2142,29 +2206,6 @@ fn open_list(state: &mut RunState) -> &mut ArgumentList {
         .arguments
         .last_mut()
         .expect("an argument list was begun")
-}
-
-/// The arguments and the block of the call `site` names, whose receiver is
-/// in `base`.
-fn call_inputs(
-    site: &CallSite,
-    base: usize,
-    registers: &[Object],
-    state: &mut RunState,
-) -> (Vec<Object>, Option<Object>) {
-    let arguments = if site.arguments_in_list {
-        state
-            .arguments
-            .pop()
-            .expect("an argument list was begun")
-            .finish()
-    } else {
-        registers[base + 1..base + 1 + site.argument_count].to_vec()
-    };
-    let block = site
-        .has_block
-        .then(|| registers[base + site.block_offset()].clone());
-    (arguments, block)
 }
 
 /// The prepared form of an assignment target, reading what was evaluated

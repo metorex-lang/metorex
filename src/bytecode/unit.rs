@@ -433,6 +433,21 @@ pub struct CallSite {
     /// The root scope, by its address and version, last found to bind no
     /// name the call's, which a call written without a receiver reads.
     pub root_lacks_name: std::cell::Cell<(usize, u64)>,
+    /// The keywords written as `name: value` pairs, when every keyword the
+    /// call passes is written that way. The last argument's register is
+    /// then left empty, and the pairs are in the registers of the shape.
+    pub keywords: Option<KeywordArguments>,
+}
+
+/// The `name: value` keywords a call passes, written with a Symbol for each
+/// name and no `**`.
+#[derive(Debug, Clone)]
+pub struct KeywordArguments {
+    /// Where in `Unit::hashes` the pairs' registers are, a Symbol and its
+    /// value for each keyword.
+    pub shape: usize,
+    /// Each keyword's name, in the order the call wrote them.
+    pub names: Vec<String>,
 }
 
 impl CallSite {
@@ -450,6 +465,7 @@ impl CallSite {
             sends_literal_name: false,
             cache: Default::default(),
             root_lacks_name: Default::default(),
+            keywords: None,
         }
     }
 
