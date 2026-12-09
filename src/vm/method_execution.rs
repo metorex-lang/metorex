@@ -14,7 +14,9 @@ use crate::object::{Method, Object};
 use crate::object::{OptionView, View};
 use std::rc::Rc;
 
-use super::param_binding::{bind_params, positional_arg_count_for, split_keyword_args};
+use super::param_binding::{
+    PassedKeywords, bind_params, positional_arg_count_for, split_keyword_args,
+};
 
 impl VirtualMachine {
     /// Invoke a resolved method with evaluated arguments.
@@ -24,6 +26,20 @@ impl VirtualMachine {
         method: Rc<Method>,
         receiver: Object,
         arguments: Vec<Object>,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        self.invoke_method_passing(class, method, receiver, arguments, None, position)
+    }
+
+    /// `invoke_method` for a call that may hand its keywords on as values
+    /// after its positional arguments, as `passed` says.
+    pub(crate) fn invoke_method_passing(
+        &mut self,
+        class: Rc<Class>,
+        method: Rc<Method>,
+        receiver: Object,
+        arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
         position: Position,
     ) -> Result<Object, MetorexError> {
         // Methods answered natively can call one another without evaluating
@@ -59,7 +75,7 @@ impl VirtualMachine {
         let answered = if traced_as_c {
             self.invoke_native_stub(class, method, receiver, arguments, position)
         } else {
-            self.invoke_method_unguarded(class, method, receiver, arguments, position)
+            self.invoke_method_unguarded(class, method, receiver, arguments, passed, position)
         };
         crate::vm::program::leave_nesting();
         if let Some((caller, callee, allocations_before)) = counted {
@@ -87,8 +103,14 @@ impl VirtualMachine {
         // here.
         let before = self.native_calls_running;
         self.native_calls_running = before + 1;
-        let answered =
-            self.invoke_method_unguarded(class, method, receiver.clone(), arguments, position);
+        let answered = self.invoke_method_unguarded(
+            class,
+            method,
+            receiver.clone(),
+            arguments,
+            None,
+            position,
+        );
         self.native_calls_running = before;
         let value = answered?;
         self.fire_native_event("c_return", &name, &receiver, Some(&value), position)?;
@@ -296,6 +318,7 @@ impl VirtualMachine {
         method: Rc<Method>,
         receiver: Object,
         arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
         position: Position,
     ) -> Result<Object, MetorexError> {
         self.program_call_pending = false;
@@ -354,8 +377,13 @@ impl VirtualMachine {
             follows_class,
         );
         if !known_miss || cfg!(debug_assertions) {
-            let answered =
-                self.answered_natively_first(&class, &method, &receiver, &arguments, position)?;
+            let answered = self.answered_natively_first(
+                &class,
+                &method,
+                &receiver,
+                (&arguments, passed.as_ref()),
+                position,
+            )?;
             if let Some(result) = answered {
                 debug_assert!(
                     !known_miss,
@@ -417,12 +445,16 @@ impl VirtualMachine {
                 position,
             ));
         }
-        let mut positional_count = positional_arg_count_for(&arguments, takes_keywords);
+        let mut positional_count = match &passed {
+            Some(passed) => arguments.len() - passed.count,
+            None => positional_arg_count_for(&arguments, takes_keywords),
+        };
         // A trailing Proc argument stands in for the block only when the
         // method has no room for it as a positional, since `&` is what makes
         // a Proc the block: `detect(ifnone)` reads the Proc as the argument
         // it was written as.
         if method.signature.block_parameter.is_some()
+            && passed.is_none()
             && self.pending_block.is_none()
             && !arguments.is_empty()
             && matches!(arguments.last().view(), Some(View::Block(_)))
@@ -620,10 +652,11 @@ impl VirtualMachine {
                         position,
                     )?;
                 }
-                let value = vm.execute_method_body(
+                let value = vm.execute_method_body_passing(
                     method_for_body.as_ref(),
                     self_for_body,
                     arguments_for_body,
+                    passed,
                 )?;
                 if returns_inside {
                     vm.fire_method_event(
@@ -693,13 +726,15 @@ impl VirtualMachine {
 
     /// What the native methods answer for `method`'s name on `receiver`
     /// ahead of the method's own body, which they do unless the method
-    /// stands in for them.
+    /// stands in for them. The arguments may end with keyword values, as
+    /// the `PassedKeywords` beside them say, which the native methods are
+    /// handed in a Hash.
     fn answered_natively_first(
         &mut self,
         class: &Rc<crate::class::Class>,
         method: &Rc<crate::object::Method>,
         receiver: &Object,
-        arguments: &[Object],
+        (arguments, passed): (&[Object], Option<&PassedKeywords>),
         position: Position,
     ) -> Result<Option<Object>, MetorexError> {
         let method_name: &str = &method.name;
@@ -842,6 +877,14 @@ impl VirtualMachine {
         if overrides_builtin {
             return Ok(None);
         }
+        let in_a_hash = passed.map(|passed| {
+            crate::vm::param_binding::with_keyword_hash(
+                arguments,
+                &method.signature.keyword_parameters,
+                passed,
+            )
+        });
+        let arguments = in_a_hash.as_deref().unwrap_or(arguments);
         self.call_native_method(class.as_ref(), receiver, method_name, arguments, position)
     }
 
@@ -865,8 +908,20 @@ impl VirtualMachine {
         self_value: Object,
         arguments: Vec<Object>,
     ) -> Result<Object, MetorexError> {
+        self.execute_method_body_passing(method, self_value, arguments, None)
+    }
+
+    /// `execute_method_body` for arguments that may end with keyword
+    /// values, as `passed` says.
+    fn execute_method_body_passing(
+        &mut self,
+        method: &Method,
+        self_value: Object,
+        arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
+    ) -> Result<Object, MetorexError> {
         self.in_frame_of_its_own(method, |vm| {
-            vm.execute_method_body_in_frame(method, self_value, arguments)
+            vm.execute_method_body_in_frame(method, self_value, arguments, passed)
         })
     }
 
@@ -1048,6 +1103,7 @@ impl VirtualMachine {
         method: &Method,
         self_value: Object,
         arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
     ) -> Result<Object, MetorexError> {
         self.environment_mut().push_isolated_scope();
 
@@ -1185,13 +1241,20 @@ impl VirtualMachine {
 
             // The named &block parameter is bound after the others, since a
             // default value cannot read it.
-            let keyword_hash = arguments.last().cloned();
-            let (positional, kwargs) = crate::vm::param_binding::split_keyword_args_for(
-                arguments,
-                !method.signature.keyword_parameters.is_empty()
-                    || method.signature.keyword_rest_parameter.is_some(),
-                method.ruby2_keywords.get(),
-            );
+            let (positional, kwargs, keyword_hash) = match &passed {
+                Some(_) => (arguments, Default::default(), None),
+                None => {
+                    let keyword_hash = arguments.last().cloned();
+                    let (positional, kwargs) = crate::vm::param_binding::split_keyword_args_for(
+                        arguments,
+                        !method.signature.keyword_parameters.is_empty()
+                            || method.signature.keyword_rest_parameter.is_some(),
+                        method.ruby2_keywords.get(),
+                    );
+                    (positional, kwargs, keyword_hash)
+                }
+            };
+            let positional_end = positional.len() - passed.as_ref().map_or(0, |held| held.count);
             refuse_keywords_for_none_declared(
                 method.signature.keyword_rest_parameter.as_deref(),
                 &kwargs,
@@ -1200,7 +1263,7 @@ impl VirtualMachine {
             bind_params(
                 self,
                 &method.parameters,
-                &positional,
+                &positional[..positional_end],
                 &method.signature.default_parameters,
                 method.body_facts.locals_defaults_assign(|| {
                     method
@@ -1212,18 +1275,27 @@ impl VirtualMachine {
                 }),
                 &method.signature.variadic_param,
             )?;
-            let bound = self.bind_keyword_params(
-                &method.signature.keyword_parameters,
-                method.signature.keyword_rest_parameter.as_deref(),
-                kwargs,
-            );
+            let bound = match &passed {
+                Some(passed) => self.bind_passed_keywords(
+                    &method.signature.keyword_parameters,
+                    &passed.sources,
+                    &positional[positional_end..],
+                ),
+                None => self
+                    .bind_keyword_params(
+                        &method.signature.keyword_parameters,
+                        method.signature.keyword_rest_parameter.as_deref(),
+                        kwargs,
+                    )
+                    .and_then(|()| {
+                        self.refuse_unknown_keywords(
+                            keyword_hash.as_ref(),
+                            &method.signature.keyword_parameters,
+                            method.signature.keyword_rest_parameter.as_deref(),
+                        )
+                    }),
+            };
             bound.map_err(|error| self.keyword_error_in_callee(error, method))?;
-            let refused = self.refuse_unknown_keywords(
-                keyword_hash.as_ref(),
-                &method.signature.keyword_parameters,
-                method.signature.keyword_rest_parameter.as_deref(),
-            );
-            refused.map_err(|error| self.keyword_error_in_callee(error, method))?;
 
             if let Some(block_value) = block {
                 if let Some(block_param) = &method.signature.block_parameter {
@@ -1459,16 +1531,13 @@ impl VirtualMachine {
         ))
     }
 
-    /// Bind named keyword parameters to the current scope.
-    pub(crate) fn bind_keyword_params(
+    /// Name the locals the keyword parameters' defaults assign, as
+    /// `default: (unset = true)` does, for the whole body, whether or not
+    /// the default is reached.
+    fn define_keyword_default_locals(
         &mut self,
         keyword_parameters: &[(String, Option<Expression>)],
-        keyword_rest_parameter: Option<&str>,
-        kwargs: crate::object::HashEntries,
-    ) -> Result<(), MetorexError> {
-        // A default that assigns a local, as `default: (unset = true)` does,
-        // names that local for the whole body whether or not the default is
-        // reached.
+    ) {
         for (_, default_expr) in keyword_parameters {
             let Some(default_expr) = default_expr else {
                 continue;
@@ -1479,6 +1548,45 @@ impl VirtualMachine {
                 }
             }
         }
+    }
+
+    /// Bind each keyword parameter to the value among `values` its source
+    /// names, or to its default when it has none, in its place among the
+    /// method's locals.
+    fn bind_passed_keywords(
+        &mut self,
+        keyword_parameters: &[(String, Option<Expression>)],
+        sources: &[Option<usize>],
+        values: &[Object],
+    ) -> Result<(), MetorexError> {
+        self.define_keyword_default_locals(keyword_parameters);
+        for ((name, default_expr), source) in keyword_parameters.iter().zip(sources) {
+            let value = match source {
+                Some(at) => values[*at].clone(),
+                None => default_expr
+                    .as_ref()
+                    .map_or(Ok(Object::Nil), |expr| self.evaluate_expression(expr))?,
+            };
+            let unbound = self
+                .environment()
+                .current_scope_ref()
+                .borrow_mut()
+                .bind_frame_named(name, value);
+            if let Err(value) = unbound {
+                self.environment_mut().define(name.clone(), value);
+            }
+        }
+        Ok(())
+    }
+
+    /// Bind named keyword parameters to the current scope.
+    pub(crate) fn bind_keyword_params(
+        &mut self,
+        keyword_parameters: &[(String, Option<Expression>)],
+        keyword_rest_parameter: Option<&str>,
+        kwargs: crate::object::HashEntries,
+    ) -> Result<(), MetorexError> {
+        self.define_keyword_default_locals(keyword_parameters);
         // Ruby names every keyword the call left out, all of them in one
         // message rather than one message for the first.
         let missing: Vec<&String> = keyword_parameters

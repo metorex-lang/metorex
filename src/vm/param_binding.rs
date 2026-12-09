@@ -362,3 +362,77 @@ pub(crate) fn split_keyword_args_for(
     }
     (arguments, Default::default())
 }
+
+/// The keywords a call hands on as values after its positional arguments,
+/// and which of them gives each keyword parameter its value.
+#[derive(Debug, Clone)]
+pub(crate) struct PassedKeywords {
+    pub sources: crate::bytecode::unit::KeywordSources,
+    pub count: usize,
+}
+
+/// Which of the keywords `names` gives each keyword parameter of `method`
+/// its value, when `method` is a plain `def` they can all be bound into
+/// directly: each one names a parameter it declares, every parameter
+/// without a default is among them, and nothing else is passed as a
+/// keyword.
+pub(crate) fn keyword_sources(
+    names: &[String],
+    method: &crate::object::Method,
+) -> Option<crate::bytecode::unit::KeywordSources> {
+    let signature = &method.signature;
+    let plain = method.provenance.c_function.is_none()
+        && method.provenance.native_alias.is_none()
+        && method.provenance.bound_self.is_none()
+        && !method.is_undefined
+        && !method.body.is_empty()
+        && signature.keyword_rest_parameter.is_none()
+        && !signature.keyword_parameters.is_empty()
+        && !method
+            .parameters
+            .iter()
+            .any(|name| name.starts_with(crate::object::DESTRUCTURED_GROUP_PREFIX));
+    let declared = &signature.keyword_parameters;
+    let all_declared = names
+        .iter()
+        .all(|name| declared.iter().any(|(held, _)| held == name));
+    if !plain || !all_declared {
+        return None;
+    }
+    let sources: Option<Vec<Option<usize>>> = declared
+        .iter()
+        .map(
+            |(held, default)| match (names.iter().position(|name| name == held), default) {
+                (None, None) => None,
+                (found, _) => Some(found),
+            },
+        )
+        .collect();
+    sources.map(Rc::from)
+}
+
+/// `arguments` with the keyword values `passed` says end them gathered
+/// into the keyword Hash a call hands a callee, keyed by the names of the
+/// `keyword_parameters` they give values to, in the order the call wrote
+/// them.
+pub(crate) fn with_keyword_hash(
+    arguments: &[Object],
+    keyword_parameters: &[(String, Option<Expression>)],
+    passed: &PassedKeywords,
+) -> Vec<Object> {
+    let split = arguments.len() - passed.count;
+    let mut written: Vec<(usize, &str)> = keyword_parameters
+        .iter()
+        .zip(passed.sources.iter())
+        .filter_map(|((name, _), source)| source.map(|at| (at, name.as_str())))
+        .collect();
+    written.sort_unstable();
+    let mut entries: crate::object::HashEntries = written
+        .into_iter()
+        .map(|(at, name)| (format!(":{name}").into(), arguments[split + at].clone()))
+        .collect();
+    entries.insert(KWARGS_MARKER.into(), Object::Bool(true));
+    let mut gathered = arguments[..split].to_vec();
+    gathered.push(Object::Dict(Rc::new(RefCell::new(entries))));
+    gathered
+}

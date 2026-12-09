@@ -512,6 +512,19 @@ impl Scope {
         Ok(())
     }
 
+    /// Write `value` to the frame local `name` names, keeping the cell it
+    /// is bound to, answering the value back when the scope does not hold
+    /// that local by place.
+    pub fn bind_frame_named(&mut self, name: &str, value: Object) -> Result<(), Object> {
+        match self.frame_place(name) {
+            Some(place) => {
+                self.assign_frame_local(place, value);
+                Ok(())
+            }
+            None => Err(value),
+        }
+    }
+
     /// Where `name` is among the frame locals this scope holds.
     fn frame_place(&self, name: &str) -> Option<usize> {
         let place = self.frame.as_ref()?.place_of(name)?;

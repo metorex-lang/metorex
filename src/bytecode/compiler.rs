@@ -3676,6 +3676,7 @@ impl Compiler {
             site.keywords = Some(KeywordArguments {
                 shape: self.unit.hash(shape),
                 names,
+                matched: Default::default(),
             });
             if let (Some(block), Some(register)) = (trailing_block, block_register) {
                 self.expression(block, register)?;

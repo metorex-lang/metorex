@@ -622,7 +622,16 @@ impl VirtualMachine {
     ) -> Result<(), MetorexError> {
         let site = &unit.call_sites[site];
         let (route, bare) = state.routes.pop().expect("a call route was decided");
-        let (arguments, block) = self.call_inputs(unit, site, base, registers, state, position)?;
+        let passed = match (&known, &site.keywords) {
+            (Some(call), Some(keywords)) => keywords_passed_to(keywords, &call.method),
+            _ => None,
+        };
+        let (arguments, block) = match (&passed, &site.keywords) {
+            (Some(_), Some(keywords)) => {
+                keyword_value_inputs(unit, site, keywords, base, registers)
+            }
+            _ => self.call_inputs(unit, site, base, registers, state, position)?,
+        };
         crate::vm::program::enter_nesting(position)?;
         let attached = self.attached_block_flags.len();
         let pending =
@@ -633,7 +642,7 @@ impl VirtualMachine {
                 class,
                 method,
             }) => self.call_with_block_reaching(receiver, block, position, |vm, receiver| {
-                vm.invoke_method(class, method, receiver, arguments, position)
+                vm.invoke_method_passing(class, method, receiver, arguments, passed, position)
             }),
             None => self.run_call_route(
                 route,
@@ -2276,4 +2285,55 @@ fn binary_operator(instruction: Instruction) -> BinaryOp {
         Instruction::GreaterEqual { .. } => BinaryOp::GreaterEqual,
         other => unreachable!("{} applies no binary operator", other.name()),
     }
+}
+
+/// How the call passing `keywords` hands them to `method`: as values after
+/// its positional arguments when they can be bound into its keyword
+/// parameters directly. The match is kept for the next call of the same
+/// method.
+fn keywords_passed_to(
+    keywords: &KeywordArguments,
+    method: &std::rc::Rc<crate::object::Method>,
+) -> Option<crate::vm::param_binding::PassedKeywords> {
+    let mut matched = keywords.matched.borrow_mut();
+    let kept = matched
+        .as_ref()
+        .filter(|held| std::ptr::eq(held.method.as_ptr(), std::rc::Rc::as_ptr(method)));
+    let sources = match kept {
+        Some(held) => held.sources.clone(),
+        None => {
+            let sources = crate::vm::param_binding::keyword_sources(&keywords.names, method);
+            *matched = Some(crate::bytecode::unit::KeywordMatch {
+                method: std::rc::Rc::downgrade(method),
+                sources: sources.clone(),
+            });
+            sources
+        }
+    };
+    sources.map(|sources| crate::vm::param_binding::PassedKeywords {
+        sources,
+        count: keywords.names.len(),
+    })
+}
+
+/// The arguments and the block of the call `site` makes with its receiver
+/// in register `base`, with the values of its `keywords` after its positional
+/// arguments in the order it wrote them.
+fn keyword_value_inputs(
+    unit: &Unit,
+    site: &CallSite,
+    keywords: &KeywordArguments,
+    base: usize,
+    registers: &[Object],
+) -> (Vec<Object>, Option<Object>) {
+    let shape = &unit.hashes[keywords.shape];
+    let positional = &registers[base + 1..base + site.argument_count];
+    let mut arguments = Vec::with_capacity(positional.len() + keywords.names.len());
+    arguments.extend_from_slice(positional);
+    arguments
+        .extend((0..keywords.names.len()).map(|at| registers[shape.first + 2 * at + 1].clone()));
+    let block = site
+        .has_block
+        .then(|| registers[base + site.block_offset()].clone());
+    (arguments, block)
 }

@@ -448,7 +448,24 @@ pub struct KeywordArguments {
     pub shape: usize,
     /// Each keyword's name, in the order the call wrote them.
     pub names: Vec<String>,
+    /// The method these keywords were last matched to the parameters of,
+    /// and the match, which is `None` for a method they are handed to in a
+    /// Hash.
+    pub matched: std::cell::RefCell<Option<KeywordMatch>>,
 }
+
+/// Which of a call's keywords gives each keyword parameter of a method its
+/// value.
+#[derive(Debug, Clone)]
+pub struct KeywordMatch {
+    pub method: std::rc::Weak<crate::object::Method>,
+    pub sources: Option<KeywordSources>,
+}
+
+/// For each keyword parameter of a method, in the order it declares them,
+/// which of the call's keywords gives its value, or `None` for one left to
+/// its default.
+pub type KeywordSources = std::rc::Rc<[Option<usize>]>;
 
 impl CallSite {
     pub fn new(name: &str, argument_count: usize, receiver: Receiver) -> CallSite {

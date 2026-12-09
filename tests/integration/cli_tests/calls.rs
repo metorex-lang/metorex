@@ -126,3 +126,12 @@ fn keywords_written_as_pairs_reach_each_kind_of_callee() {
         "3\n6\n11\n12\n0\n2\n4\n[1, {second: 2, third: 3}]\n{a: 1, b: 2}\n{c: 3}\n{\"d\" => 4, e: 5}\n33\n8\n\"hello X?\"\n{a: 1, b: 2}\n{a: 1, b: 2}\n{a: 300, b: 300}\n12\n-3\n\"missing keyword: :left\"\n\"unknown keyword: :middle\"\n"
     );
 }
+
+#[test]
+fn keywords_written_as_pairs_bind_into_a_compiled_callers_known_method() {
+    let (printed, _) = run_counted("hot_keyword_calls");
+    assert_eq!(
+        printed,
+        "45150\n309\n[\"n0\", \"n1\"]\n[1, {other: 2}]\n[[1, [2], Proc, :block]]\n[[1, false], [2, false]]\n[[9, 4, \"shape\"]]\n[\"missing keyword: :left\"]\n[\"unknown keyword: :middle\"]\n"
+    );
+}
