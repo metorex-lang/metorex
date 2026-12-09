@@ -141,6 +141,37 @@ fn a_call_of_a_method_returning_its_argument_makes_at_most_ten_heap_allocations(
     );
 }
 
+/// The calls and the heap allocations `cli_flags/bmethod_calls_in_a_loop.rb`
+/// reports for `Object#zero` when it makes `passes` passes.
+fn bmethod_calls(passes: &str) -> (u64, u64) {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .env("METOREX_COUNTERS", "1")
+        .env("PASSES", passes)
+        .arg(format!(
+            "{manifest_dir}/tests/_examples/cli_flags/bmethod_calls_in_a_loop.rb"
+        ))
+        .output()
+        .expect("failed to execute");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("[{passes}, :b]\n")
+    );
+    let reported = String::from_utf8(output.stderr).unwrap();
+    let counts = counted(&reported, "<main> -> Object#zero");
+    (counts[0], counts[1])
+}
+
+#[test]
+fn a_warm_call_of_a_define_method_method_makes_no_heap_allocation() {
+    let (fewer_calls, fewer_allocations) = bmethod_calls("1000");
+    let (more_calls, more_allocations) = bmethod_calls("2000");
+    assert_eq!((fewer_calls, more_calls), (1000, 2000));
+    assert_eq!(fewer_allocations, more_allocations);
+}
+
 #[test]
 fn fib_calls_prints_the_twentieth_fibonacci_number() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
