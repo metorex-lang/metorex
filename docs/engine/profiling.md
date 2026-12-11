@@ -443,6 +443,11 @@ each making one heap allocation.
 the counted paths. The functions sampled most are method lookups by name,
 and `memcmp` compares the names.
 
+Since this profile, a class's method cache keeps what `respond_to?` answered
+its instances, keyed by the Symbol's id, until a method table, a marking, or
+a mixin chain changes. A call site that has reached the native `respond_to?`
+reads the kept answer before any other dispatch.
+
 ### 30k_variables
 
 | Function | Share |

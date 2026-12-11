@@ -1550,3 +1550,15 @@ fn test_methods_super_to_the_equality_of_a_string_or_array_subclass_execution() 
     let output = run_example("methods/super_to_the_equality_of_a_string_or_array_subclass.rb");
     assert_eq!(output, "true\ntrue\nfalse\ntrue\ntrue\nfalse\n");
 }
+
+#[test]
+fn respond_to_answers_kept_by_a_class_change_when_its_methods_or_markings_change() {
+    let output = run_example("methods/respond_to_kept_answers.rb");
+    assert_eq!(
+        output,
+        "[false, false, false]\n[true, true, true]\n[true, true, true]\n[false, true, false]\n\
+         [false, true]\n[true, true]\n[true, false]\n[false, false]\nfalse\n[true, true]\n\
+         [true, true]\n[false, false]\n[true, false]\nfalse\n[true, false]\nfalse\n[true, true]\n\
+         [true, false, true]\n[false, false, false]\n[true, true]\n[:respond_to?]\n[true, true, true]\n"
+    );
+}

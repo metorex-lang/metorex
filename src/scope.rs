@@ -12,8 +12,18 @@ thread_local! {
     static CAPITALIZED_LOCALS_BOUND: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// Every name a scope, frame, or block's captures on this thread has
     /// held, apart from `self`.
-    static NAMES_EVER_BOUND: RefCell<crate::fast_hash::NameSet<Box<str>>> =
-        RefCell::new(crate::fast_hash::NameSet::default());
+    static NAMES_EVER_BOUND: RefCell<indexmap::IndexSet<Box<str>, crate::fast_hash::NameHashing>> =
+        RefCell::new(indexmap::IndexSet::default());
+}
+
+/// A name looked for among names held, compared with `same_name`.
+#[derive(Hash)]
+struct Spelled<'a>(&'a str);
+
+impl indexmap::Equivalent<Box<str>> for Spelled<'_> {
+    fn equivalent(&self, held: &Box<str>) -> bool {
+        same_name(held, self.0)
+    }
 }
 
 /// Note `name` among the names a scope on this thread has held.
@@ -23,7 +33,7 @@ fn note_name_held(name: &str) {
     }
     NAMES_EVER_BOUND.with(|names| {
         let mut names = names.borrow_mut();
-        if !names.contains(name) {
+        if !names.contains(&Spelled(name)) {
             names.insert(Box::from(name));
         }
     });
@@ -31,7 +41,7 @@ fn note_name_held(name: &str) {
 
 /// Whether no scope on this thread has held `name`, so none binds it.
 fn never_bound(name: &str) -> bool {
-    name != SELF && NAMES_EVER_BOUND.with(|names| !names.borrow().contains(name))
+    name != SELF && NAMES_EVER_BOUND.with(|names| !names.borrow().contains(&Spelled(name)))
 }
 
 /// How many times a scope on this thread has come to hold a local whose
@@ -850,9 +860,19 @@ impl Scope {
 
     /// Whether this scope binds `name` itself, leaving out what it closed
     /// over.
+    /// Whether `name` is among the variables held by name. A map of one is
+    /// read here, as `IndexMap` compares its one key with a call of `memcmp`
+    /// where a block's lone parameter is a byte or two long.
+    fn holds_variable(&self, name: &str) -> bool {
+        match self.variables.first() {
+            Some((held, _)) if self.variables.len() == 1 => same_name(held, name),
+            _ => self.variables.contains_key(name),
+        }
+    }
+
     pub fn binds(&self, name: &str) -> bool {
         self.self_ref(name).is_some()
-            || self.variables.contains_key(name)
+            || self.holds_variable(name)
             || self.frame_place(name).is_some()
     }
 
@@ -1643,4 +1663,14 @@ thread_local! {
 /// The reserved names of a scope no block runs in, shared by all of them.
 fn no_reserved_names() -> Rc<Vec<String>> {
     NO_RESERVED_NAMES.with(Rc::clone)
+}
+
+/// Whether two names are the same, read a byte at a time: a local's name is
+/// a few bytes long, and a call of `memcmp` takes longer than the loop.
+fn same_name(held: &str, name: &str) -> bool {
+    held.len() == name.len()
+        && held
+            .bytes()
+            .zip(name.bytes())
+            .all(|(left, right)| left == right)
 }

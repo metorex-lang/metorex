@@ -372,12 +372,7 @@ impl Class {
         // A lookup runs no program code, so the state it started under is the
         // one the answer holds for.
         let mut cache = self.method_cache.borrow_mut();
-        if cache.state != state {
-            for (_, walks) in cache.entries.values_mut() {
-                *walks |= STALE_LOOKUP;
-            }
-            cache.state = state;
-        }
+        cache.move_to(state);
         match cache.entries.get_mut(name) {
             Some(held) => *held = (found.clone(), (held.1 & !STALE_LOOKUP) + 1),
             None => {
@@ -387,6 +382,26 @@ impl Class {
             }
         }
         found
+    }
+
+    /// What `respond_to?` answered an instance of this class for `key`, while
+    /// no method table, marking, or mixin chain has changed since.
+    pub(crate) fn respond_to_answer(&self, key: u64) -> Option<bool> {
+        let cache = self.method_cache.borrow();
+        if cache.state != method_state() {
+            return None;
+        }
+        cache.answers.as_ref()?.get(&key).copied()
+    }
+
+    /// Keep `answer` for `key` under the current method state.
+    pub(crate) fn keep_respond_to_answer(&self, key: u64, answer: bool) {
+        let mut cache = self.method_cache.borrow_mut();
+        cache.move_to(method_state());
+        cache
+            .answers
+            .get_or_insert_with(Default::default)
+            .insert(key, answer);
     }
 
     /// How many times `find_method` walked the ancestry for `name` rather than

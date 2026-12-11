@@ -34,6 +34,8 @@ pub struct CallCache {
     /// singleton class through, kept apart from its instances' entries, and
     /// the method state then.
     class_method: RefCell<Option<Entry>>,
+    /// Whether the site calls `respond_to?`, once a call has asked.
+    calls_respond_to: std::cell::Cell<Option<bool>>,
 }
 
 /// What a receiver is, among the kinds a native answer is kept for. Values
@@ -111,6 +113,19 @@ impl CallCache {
     /// dispatch `class` decides.
     pub fn keep_core_send(&self, class: &Rc<Class>, answer: bool) {
         *self.core_send.borrow_mut() = Some((Rc::downgrade(class), method_state(), answer));
+    }
+
+    /// Whether the site's calls, made by `name`, call `respond_to?`, with the
+    /// name read only the first time.
+    pub fn calls_respond_to(&self, name: &str) -> bool {
+        match self.calls_respond_to.get() {
+            Some(answer) => answer,
+            None => {
+                let answer = name == "respond_to?";
+                self.calls_respond_to.set(Some(answer));
+                answer
+            }
+        }
     }
 
     /// Whether a native method answered the last receiver of `kind` whose

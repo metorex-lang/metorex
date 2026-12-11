@@ -12,10 +12,37 @@ pub(crate) const STALE_LOOKUP: u32 = 1 << 31;
 
 /// What each name's lookup found, keyed by the name as every class's cache
 /// shares it, and the method state the entries not marked stale hold under.
+/// `answers` holds what `respond_to?` answered an instance of the class,
+/// keyed by `respond_to_key`, and only for the state the cache is at. It is
+/// made the first time an answer is kept, as most classes are never asked.
 #[derive(Debug, Default)]
 pub(crate) struct MethodCache {
     pub(crate) state: u64,
     pub(crate) entries: crate::fast_hash::NameMap<Rc<str>, CachedLookup>,
+    pub(crate) answers: Option<Box<crate::fast_hash::AddressMap<u64, bool>>>,
+}
+
+impl MethodCache {
+    /// Move the cache on to `state`, marking each lookup found under an
+    /// earlier one stale and forgetting the `respond_to?` answers.
+    pub(crate) fn move_to(&mut self, state: u64) {
+        if self.state == state {
+            return;
+        }
+        for (_, walks) in self.entries.values_mut() {
+            *walks |= STALE_LOOKUP;
+        }
+        if let Some(answers) = &mut self.answers {
+            answers.clear();
+        }
+        self.state = state;
+    }
+}
+
+/// The key `respond_to?`'s answer for the Symbol with `bits` is kept under,
+/// with private methods counted or not.
+pub(crate) fn respond_to_key(bits: u64, include_private: bool) -> u64 {
+    bits | u64::from(include_private)
 }
 
 /// The modules mixed into a class in lookup order, with the method state they

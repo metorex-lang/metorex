@@ -358,57 +358,30 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let method_query = self.coerce_method_name(&arguments[0], method_name, position)?;
                 let include_private = matches!(arguments.get(1), Some(value) if value.is_truthy());
-                // A method a C extension defined as unimplemented on this
-                // platform is there, and still answers false.
-                let unimplemented =
-                    self.lookup_method(receiver, &method_query)
-                        .is_some_and(|(_, method)| {
-                            method
-                                .provenance
-                                .c_function
-                                .as_ref()
-                                .is_some_and(crate::vm::capi::is_not_implemented)
-                        });
-                if unimplemented {
-                    return Ok(Some(Object::Bool(false)));
-                }
-                // A protected method is left out wherever the question is
-                // asked from, even inside the object.
-                let protected =
-                    self.visibility_owner(receiver, &method_query)
-                        .is_some_and(|owner| {
-                            !owner.has_public_override(&method_query)
-                                && owner.is_method_protected(&method_query)
-                        });
-                if self.responds_to(receiver, &method_query)
-                    && (include_private
-                        || !(protected || self.method_is_restricted(receiver, &method_query)))
+                let kept_in = self.respond_to_kept_in(receiver, &arguments[0], include_private);
+                if let Some((class, key)) = &kept_in
+                    && let Some(answer) = class.respond_to_answer(*key)
                 {
-                    return Ok(Some(Object::Bool(true)));
+                    return Ok(Some(Object::Bool(answer)));
                 }
-                // A class or module has Kernel's functions as private methods,
-                // as every object does.
-                if include_private
-                    && matches!(receiver.view(), View::Class(_) | View::Module(_))
-                    && (crate::vm::native_methods::is_kernel_private_function(&method_query)
-                        || crate::vm::native_methods::class_methods::BASIC_OBJECT_PRIVATE_METHODS
-                            .contains(&method_query.as_str()))
-                    && self
-                        .lookup_method(receiver, &method_query)
-                        .is_none_or(|(_, method)| !method.is_undefined)
-                {
-                    return Ok(Some(Object::Bool(true)));
-                }
-                // Ruby asks `respond_to_missing?` for anything the lookup
-                // missed, passing the same private flag it was given.
-                Ok(Some(Object::Bool(self.responds_via_missing(
+                let answer = self.respond_to(
                     receiver,
-                    &method_query,
+                    &arguments[0],
                     include_private,
+                    method_name,
                     position,
-                )?)))
+                )?;
+                // An answer from a `respond_to_missing?` the program wrote may
+                // change with no method changing, so it is not kept.
+                if let Some((class, key)) = kept_in
+                    && self
+                        .lookup_method(receiver, "respond_to_missing?")
+                        .is_none()
+                {
+                    class.keep_respond_to_answer(key, answer);
+                }
+                Ok(Some(Object::Bool(answer)))
             }
             "nil?" => {
                 if !arguments.is_empty() {
@@ -486,5 +459,116 @@ impl VirtualMachine {
             Some(View::Class(found)) => Some(std::rc::Rc::clone(found)),
             _ => None,
         })
+    }
+}
+
+impl VirtualMachine {
+    /// The class whose method cache keeps `respond_to?`'s answer for
+    /// `asked`, and the key it is kept under. Only a Symbol asked of an
+    /// instance with no methods of its own is kept, and none while a
+    /// refinement is in force. An Object is left out, as main answers more
+    /// than its class does.
+    fn respond_to_kept_in(
+        &self,
+        receiver: &Object,
+        asked: &Object,
+        include_private: bool,
+    ) -> Option<(std::rc::Rc<crate::class::Class>, u64)> {
+        if !asked.is_symbol() || self.any_refinement_active() {
+            return None;
+        }
+        let View::Instance(held) = receiver.view() else {
+            return None;
+        };
+        let held = held.borrow();
+        if held.has_singleton_class()
+            || held.has_singleton_methods()
+            || std::rc::Rc::ptr_eq(&held.class, &self.builtins().object_class)
+        {
+            return None;
+        }
+        let key = crate::class::respond_to_key(asked.bits(), include_private);
+        Some((std::rc::Rc::clone(&held.class), key))
+    }
+
+    /// The answer `class`'s method cache kept for a call of the native
+    /// `respond_to?` on an instance of it, which the call site has found
+    /// nothing in the program standing ahead of. A call traced or counted
+    /// goes the whole way, so it is reported as one.
+    pub(crate) fn kept_respond_to(
+        &mut self,
+        class: &crate::class::Class,
+        arguments: &[Object],
+    ) -> Option<Object> {
+        if !matches!(arguments.len(), 1 | 2)
+            || !arguments[0].is_symbol()
+            || !self.tracepoints.is_empty()
+            || crate::vm::counters::enabled()
+        {
+            return None;
+        }
+        let include_private = arguments.get(1).is_some_and(Object::is_truthy);
+        let key = crate::class::respond_to_key(arguments[0].bits(), include_private);
+        let answer = class.respond_to_answer(key)?;
+        // The call is one the program made, which `begin_native_trace`
+        // would have taken note of.
+        self.program_call_pending = false;
+        Some(Object::Bool(answer))
+    }
+
+    /// Whether `receiver` answers `respond_to?` for `asked`.
+    fn respond_to(
+        &mut self,
+        receiver: &Object,
+        asked: &Object,
+        include_private: bool,
+        method_name: &str,
+        position: Position,
+    ) -> Result<bool, MetorexError> {
+        let method_query = self.coerce_method_name(asked, method_name, position)?;
+        // A method a C extension defined as unimplemented on this
+        // platform is there, and still answers false.
+        let unimplemented =
+            self.lookup_method(receiver, &method_query)
+                .is_some_and(|(_, method)| {
+                    method
+                        .provenance
+                        .c_function
+                        .as_ref()
+                        .is_some_and(crate::vm::capi::is_not_implemented)
+                });
+        if unimplemented {
+            return Ok(false);
+        }
+        // A protected method is left out wherever the question is
+        // asked from, even inside the object.
+        let protected = self
+            .visibility_owner(receiver, &method_query)
+            .is_some_and(|owner| {
+                !owner.has_public_override(&method_query)
+                    && owner.is_method_protected(&method_query)
+            });
+        if self.responds_to(receiver, &method_query)
+            && (include_private
+                || !(protected || self.method_is_restricted(receiver, &method_query)))
+        {
+            return Ok(true);
+        }
+        // A class or module has Kernel's functions as private methods,
+        // as every object does.
+        if include_private
+            && matches!(receiver.view(), View::Class(_) | View::Module(_))
+            && (crate::vm::native_methods::is_kernel_private_function(&method_query)
+                || crate::vm::native_methods::class_methods::BASIC_OBJECT_PRIVATE_METHODS
+                    .contains(&method_query.as_str()))
+            && self
+                .lookup_method(receiver, &method_query)
+                .is_none_or(|(_, method)| !method.is_undefined)
+        {
+            return Ok(true);
+        }
+        // Ruby asks `respond_to_missing?` for anything the lookup
+        // missed, passing the same private flag it was given.
+        self.responds_via_missing(receiver, &method_query, include_private, position)
     }
 }

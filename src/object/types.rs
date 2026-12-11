@@ -424,6 +424,12 @@ impl Object {
         self.bits == NIL
     }
 
+    /// Whether the value is a Symbol, read from its bits without looking up
+    /// the Symbol's name.
+    pub fn is_symbol(&self) -> bool {
+        self.bits & 0xff == SYMBOL_FLAG
+    }
+
     /// Get the type name of this object
     pub fn type_name(&self) -> &'static str {
         self.view().type_name()

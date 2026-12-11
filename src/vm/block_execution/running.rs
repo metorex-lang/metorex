@@ -521,7 +521,12 @@ impl VirtualMachine {
 
     fn enter_block_file(&mut self, block: &BlockStatement) -> Option<SavedFile> {
         let written_in = block.source_file.as_ref()?;
-        if self.current_source_file.as_deref() == Some(&**written_in) {
+        if let Some(current) = &self.current_source_file
+            && (Rc::ptr_eq(current, written_in) || current == written_in)
+        {
+            // The same name held apart is swapped for the block's, so the
+            // block's next run finds it by its address.
+            self.current_source_file = Some(Rc::clone(written_in));
             return None;
         }
         let encoding = self.file_encodings.get(&**written_in).cloned();

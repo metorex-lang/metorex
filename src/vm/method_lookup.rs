@@ -239,11 +239,17 @@ impl VirtualMachine {
             if let Some(method) = cache.find(&class) {
                 return self.invoke_method(class, method, receiver, arguments, position);
             }
-            if cache.answered_natively(&class, ReceiverKind::Instance)
-                && let Some(answer) =
+            if cache.answered_natively(&class, ReceiverKind::Instance) {
+                if cache.calls_respond_to(method_name)
+                    && let Some(answer) = self.kept_respond_to(&class, &arguments)
+                {
+                    return Ok(answer);
+                }
+                if let Some(answer) =
                     self.answer_natively(&class, &receiver, method_name, &arguments, position)?
-            {
-                return Ok(answer);
+                {
+                    return Ok(answer);
+                }
             }
             self.recording_call_cache = Some(Rc::clone(cache));
         } else if let Some(kind) = self.value_kind_deciding_dispatch(&receiver) {
