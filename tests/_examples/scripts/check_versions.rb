@@ -6,15 +6,16 @@ require_relative "../../../scripts/check_versions"
 # A checkout holding Ruby 4.0.10, ruby/spec and ruby/mspec at upstream's
 # commits, ruby-bench on a branch behind upstream, a bundled gem at the
 # version Ruby ships, rspec's four gems read from their version files, rack
-# behind its newest release at a loose annotated tag, and diff-lcs pinned by a
-# lockfile, below 2.0 as rspec-expectations' gemspec requires.
+# behind its newest release at a loose annotated tag, thor cloned without its
+# tags, which the remote lists, and diff-lcs pinned by a lockfile, below 2.0
+# as rspec-expectations' gemspec requires.
 Dir.mktmpdir do |root|
   write = lambda do |path, text|
     FileUtils.mkdir_p(File.dirname(File.join(root, path)))
     File.write(File.join(root, path), text)
   end
   write.call("src/lib.rs", "pub const DEFAULT_RUBY_VERSION: &str = \"4.0.10\";\n")
-  write.call(".gitmodules", %w[ruby/spec ruby/mspec benchmarks/ruby-bench gems/minitest gems/rspec gems/rack]
+  write.call(".gitmodules", %w[ruby/spec ruby/mspec benchmarks/ruby-bench gems/minitest gems/rspec gems/rack gems/thor]
     .map { |path| "[submodule \"#{path}\"]\n\tpath = #{path}\n" }.join)
   write.call(".git/modules/ruby/spec/HEAD", "#{"a" * 40}\n")
   write.call(".git/modules/ruby/mspec/HEAD", "#{"b" * 40}\n")
@@ -30,6 +31,14 @@ Dir.mktmpdir do |root|
   FileUtils.mkdir_p(File.join(root, ".git/modules/gems/rack/objects/55"))
   File.binwrite(File.join(root, ".git/modules/gems/rack/objects/55/#{"5" * 38}"),
     Zlib::Deflate.deflate("tag #{tag_body.bytesize}\0#{tag_body}"))
+  write.call(".git/modules/gems/thor/HEAD", "#{"6" * 40}\n")
+  listed_for_thor = "#{"2" * 40}\trefs/tags/v1.3.2\n#{"7" * 40}\trefs/tags/v1.4.0\n" \
+    "#{"6" * 40}\trefs/tags/v1.4.0^{}\n#{"6" * 40}\trefs/tags/v1.4.0.rc1\n"
+  remote_tags = lambda do |checkout, path|
+    raise "#{path} has its tags" unless checkout == root && path == "gems/thor"
+
+    listed_for_thor
+  end
   { "core" => "3.13.6", "expectations" => "3.13.5", "mocks" => "3.13.6", "support" => "3.13.6" }.each do |part, version|
     write.call("gems/rspec/rspec-#{part}/lib/rspec/#{part}/version.rb", "STRING = '#{version}'\n")
   end
@@ -47,12 +56,12 @@ Dir.mktmpdir do |root|
     "https://api.github.com/repos/ruby/ruby-bench/commits/HEAD" => JSON.generate(sha: "9" * 40)
   }
   { "rspec-core" => "3.13.7", "rspec-expectations" => "3.13.5", "rspec-mocks" => "3.13.9",
-    "rspec-support" => "3.13.6", "rack" => "3.2.10" }.each do |gem, version|
+    "rspec-support" => "3.13.6", "rack" => "3.2.10", "thor" => "1.4.1" }.each do |gem, version|
     recorded["https://rubygems.org/api/v1/gems/#{gem}.json"] = JSON.generate(name: gem, version: version)
   end
   recorded["https://rubygems.org/api/v1/versions/diff-lcs.json"] = JSON.generate(
     [{ number: "2.0.0" }, { number: "1.6.4.beta1" }, { number: "1.6.3" }, { number: "1.6.2" }]
   )
 
-  puts VersionCheck.behind(root, recorded.method(:fetch))
+  puts VersionCheck.behind(root, recorded.method(:fetch), remote_tags)
 end

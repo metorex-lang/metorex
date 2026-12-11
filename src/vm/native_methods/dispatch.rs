@@ -61,7 +61,7 @@ impl VirtualMachine {
     ) -> Result<Option<Object>, MetorexError> {
         let counted = crate::vm::counters::enabled().then(|| {
             (
-                self.enclosing_scope_label().to_string(),
+                self.enclosing_scope_label(),
                 crate::vm::counters::allocations_so_far(),
             )
         });

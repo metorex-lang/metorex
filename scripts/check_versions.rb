@@ -84,11 +84,12 @@ module VersionCheck
   module_function
 
   # Each thing behind in the checkout at `root`, with `fetch` answering the
-  # body of a URL.
-  def behind(root, fetch)
+  # body of a URL, and `remote_tags` answering what `git ls-remote --tags`
+  # prints for a submodule cloned without its tags.
+  def behind(root, fetch, remote_tags = method(:remote_tags_from_git))
     newest_ruby = newest_ruby(fetch)
     ruby_behind(root, newest_ruby) + commits_behind(root, fetch) +
-      gems_behind(root, fetch, shipped_with(newest_ruby, fetch)) + locked_behind(root, fetch)
+      gems_behind(root, fetch, shipped_with(newest_ruby, fetch), remote_tags) + locked_behind(root, fetch)
   end
 
   def newest_ruby(fetch)
@@ -127,10 +128,10 @@ module VersionCheck
     end
   end
 
-  def gems_behind(root, fetch, shipped)
+  def gems_behind(root, fetch, shipped, remote_tags)
     submodules(root).grep(%r{\Agems/}).flat_map do |path|
       name = path.delete_prefix("gems/")
-      carried_versions(root, path, name).filter_map do |gem, carried|
+      carried_versions(root, path, name, remote_tags).filter_map do |gem, carried|
         if (with_ruby = shipped[gem])
           next if Gem::Version.new(carried) >= Gem::Version.new(with_ruby)
 
@@ -169,21 +170,23 @@ module VersionCheck
   end
 
   # Each gem the submodule at `path` releases, with the version it is at.
-  def carried_versions(root, path, name)
+  def carried_versions(root, path, name, remote_tags)
     if (files = VERSION_FILES[name])
       files.to_h do |gem, file|
         [gem, File.read(File.join(root, path, file))[RELEASE_NUMBER, 1]]
       end
     else
-      { name => tagged_version(root, path) }
+      { name => tagged_version(root, path, remote_tags) }
     end
   end
 
   # The highest release among the tags on the submodule's commit, leaving out
   # prereleases such as `v1.1.3.rc1` beside `v1.1.3`.
-  def tagged_version(root, path)
+  def tagged_version(root, path, remote_tags)
     commit = submodule_commit(root, path)
-    versions = tags(root, path).filter_map do |tag, tagged|
+    found = tags(root, path)
+    found = listed_tags(remote_tags.call(root, path)) if found.empty?
+    versions = found.filter_map do |tag, tagged|
       tag[RELEASE_NUMBER, 1] if tagged == commit
     end
     released = versions.map { |version| Gem::Version.new(version) }.reject(&:prerelease?)
@@ -243,6 +246,25 @@ module VersionCheck
       found << [tag, peeled(dir, File.read(file).strip)] if File.file?(file)
     end
     found
+  end
+
+  # Each tag in what `git ls-remote --tags` printed, with the commit it
+  # names, which a `^{}` line gives for an annotated tag.
+  def listed_tags(listed)
+    listed.lines(chomp: true).each_with_object({}) do |line, found|
+      sha, ref = line.split("\t")
+      tag = ref.delete_prefix("refs/tags/")
+      if tag.end_with?("^{}")
+        found[tag.delete_suffix("^{}")] = sha
+      else
+        found[tag] ||= sha
+      end
+    end.to_a
+  end
+
+  # What `git ls-remote --tags` prints for the submodule at `path`.
+  def remote_tags_from_git(root, path)
+    IO.popen(["git", "-C", File.join(root, path), "ls-remote", "--tags", "origin"], &:read)
   end
 
   # The commit `sha` names, following an annotated tag object to the commit

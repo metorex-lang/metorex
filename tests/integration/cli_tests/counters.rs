@@ -194,6 +194,35 @@ fn keyword_calls(passes: &str) -> (u64, u64) {
     (counts[0], counts[1])
 }
 
+fn block_calls(passes: &str) -> (u64, u64) {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .env("METOREX_COUNTERS", "1")
+        .env("PASSES", passes)
+        .arg(format!(
+            "{manifest_dir}/tests/_examples/cli_flags/block_calls_in_a_loop.rb"
+        ))
+        .output()
+        .expect("failed to execute");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("[{passes}, {passes}]\n")
+    );
+    let reported = String::from_utf8(output.stderr).unwrap();
+    let counts = counted(&reported, "<main> -> C#ruby_func");
+    (counts[0], counts[1])
+}
+
+#[test]
+fn a_warm_call_handed_a_block_literal_makes_no_heap_allocation() {
+    let (fewer_calls, fewer_allocations) = block_calls("1000");
+    let (more_calls, more_allocations) = block_calls("2000");
+    assert_eq!((fewer_calls, more_calls), (1000, 2000));
+    assert_eq!(fewer_allocations, more_allocations);
+}
+
 #[test]
 fn a_warm_call_passing_keywords_as_pairs_makes_no_heap_allocation() {
     let (fewer_calls, fewer_allocations) = keyword_calls("1000");
