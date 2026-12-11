@@ -50,12 +50,14 @@ fn no_places() -> CodePlaces {
 pub struct BlockStatement {
     origin: Rc<BlockOrigin>,
     /// Captured variables from outer scope (shared mutable references),
-    /// shared by every call of the block rather than copied into each.
-    pub captured_vars: crate::scope::CapturedNames,
+    /// shared by every call of the block rather than copied into each. A
+    /// block its literal makes again where nothing else holds it takes the
+    /// cells in force there in place of these.
+    captured_vars: Swappable<crate::scope::Captures>,
     /// The locals listed where the block was written, in the order listed
     /// there, including the ones assigned after the block, which
     /// `local_variables` in the block lists though the block cannot read them.
-    pub reserved_names: Rc<Vec<String>>,
+    reserved_names: Swappable<Vec<String>>,
     /// True for `-> {}` and `lambda {}`, false for `proc {}` and every
     /// ordinary block. Lambdas check arity strictly; procs pad missing
     /// arguments with nil and drop extras.
@@ -66,6 +68,55 @@ pub struct BlockStatement {
     pub home_frame: Option<u64>,
     /// What every copy of the block shares and any of them changes.
     pub flags: Rc<BlockFlags>,
+}
+
+/// A shared value a block can be handed another of in place. It is never
+/// empty outside `get` and `set`, and costs no more room than the `Rc`.
+struct Swappable<T>(std::cell::Cell<Option<Rc<T>>>);
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Swappable<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.get().fmt(formatter)
+    }
+}
+
+impl<T> Swappable<T> {
+    fn new(held: Rc<T>) -> Self {
+        Self(std::cell::Cell::new(Some(held)))
+    }
+
+    fn get(&self) -> Rc<T> {
+        let held = self.0.take().expect("a block always holds its value");
+        let shared = Rc::clone(&held);
+        self.0.set(Some(held));
+        shared
+    }
+
+    fn get_mut(&mut self) -> &mut Rc<T> {
+        self.0
+            .get_mut()
+            .as_mut()
+            .expect("a block always holds its value")
+    }
+
+    fn with_mut<R>(&self, change: impl FnOnce(&mut Rc<T>) -> R) -> R {
+        let mut held = self.0.take().expect("a block always holds its value");
+        let changed = change(&mut held);
+        self.0.set(Some(held));
+        changed
+    }
+
+    fn set(&self, held: Rc<T>) {
+        // What is let go of is freed after the new value is in place, so a
+        // block it held the last reference to finds this one whole.
+        drop(self.0.replace(Some(held)));
+    }
+}
+
+impl<T> Clone for Swappable<T> {
+    fn clone(&self) -> Self {
+        Self::new(self.get())
+    }
 }
 
 /// The state every copy of a block shares, so a change made through one
@@ -272,8 +323,8 @@ impl BlockStatement {
     ) -> Self {
         Self {
             origin,
-            captured_vars,
-            reserved_names: no_names(),
+            captured_vars: Swappable::new(captured_vars),
+            reserved_names: Swappable::new(no_names()),
             is_lambda,
             home_frame: None,
             flags: Rc::new(BlockFlags {
@@ -283,9 +334,45 @@ impl BlockStatement {
         }
     }
 
-    /// Get the captured variables
-    pub fn captured_vars(&self) -> &crate::scope::Captures {
-        &self.captured_vars
+    /// The variables the block closed over.
+    pub fn captured(&self) -> crate::scope::CapturedNames {
+        self.captured_vars.get()
+    }
+
+    /// The variables of a block nothing else holds yet, to change.
+    pub fn captured_mut(&mut self) -> &mut crate::scope::Captures {
+        Rc::make_mut(self.captured_vars.get_mut())
+    }
+
+    /// Close over `captured` in place of what the block closed over.
+    pub fn set_captured(&self, captured: crate::scope::CapturedNames) {
+        self.captured_vars.set(captured);
+    }
+
+    /// Take the cells `walk` hands in place of those the block closed over,
+    /// when nothing else holds them and it hands the same names in their
+    /// order. Answers whether it did.
+    pub fn refill_captured(
+        &self,
+        walk: impl FnOnce(&mut dyn FnMut(&str, &Rc<std::cell::RefCell<Object>>)),
+    ) -> bool {
+        self.captured_vars
+            .with_mut(|held| Rc::get_mut(held).is_some_and(|captured| captured.refill(walk)))
+    }
+
+    /// Whether the block was made from `origin`.
+    pub fn made_from(&self, origin: &Rc<BlockOrigin>) -> bool {
+        Rc::ptr_eq(&self.origin, origin)
+    }
+
+    /// The locals listed where the block was written.
+    pub fn reserved(&self) -> Rc<Vec<String>> {
+        self.reserved_names.get()
+    }
+
+    /// List `reserved` as the locals where the block was written.
+    pub fn set_reserved(&self, reserved: Rc<Vec<String>>) {
+        self.reserved_names.set(reserved);
     }
 
     /// True when a single array argument spreads across the parameters, which

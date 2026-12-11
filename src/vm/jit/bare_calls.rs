@@ -13,7 +13,7 @@ use crate::bytecode::instruction::Instruction;
 use crate::class::{Class, method_state};
 use crate::error::MetorexError;
 use crate::object::{Method, Object, OptionView, View};
-use crate::scope::{CapturedNames, Scope};
+use crate::scope::Scope;
 use crate::vm::VirtualMachine;
 use crate::vm::bytecode_runner::{Next, UnitRun};
 use std::cell::{Cell, RefCell};
@@ -27,13 +27,11 @@ use std::rc::{Rc, Weak};
 #[derive(Default)]
 pub(super) struct BareCallSite {
     found: RefCell<Option<BareCall>>,
-    closed_over: RefCell<Option<(Weak<ClosedOver>, Option<usize>)>>,
+    closed_over: Cell<Option<(u64, Option<usize>)>>,
     defined: RefCell<Option<(Weak<Method>, u64)>>,
     refused_under: Cell<Option<(u64, u64)>>,
     read_otherwise: Cell<u8>,
 }
-
-type ClosedOver = <CapturedNames as std::ops::Deref>::Target;
 
 /// How many times a site finds a name read otherwise before it leaves every
 /// later read to the interpreter's, as a site reading a local always does.
@@ -173,15 +171,14 @@ impl VirtualMachine {
         };
         let kept = site
             .closed_over
-            .borrow()
-            .as_ref()
-            .filter(|(names, _)| std::ptr::eq(names.as_ptr(), Rc::as_ptr(captured)))
-            .map(|(_, index)| *index);
+            .get()
+            .filter(|(names, _)| *names == captured.identity())
+            .map(|(_, index)| index);
         let index = match kept {
             Some(index) => index,
             None => {
                 let index = captured.get_index_of(name);
-                *site.closed_over.borrow_mut() = Some((Rc::downgrade(captured), index));
+                site.closed_over.set(Some((captured.identity(), index)));
                 index
             }
         };

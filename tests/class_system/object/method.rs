@@ -117,13 +117,13 @@ fn test_block_closure_captured_vars() {
 
     let block = BlockStatement::new(vec![], vec![], captured);
 
-    assert_eq!(block.captured_vars().len(), 2);
+    assert_eq!(block.captured().len(), 2);
     assert_eq!(
-        *block.captured_vars().get("outer").unwrap().borrow(),
+        *block.captured().get("outer").unwrap().borrow(),
         Object::Int(10)
     );
     assert_eq!(
-        *block.captured_vars().get("count").unwrap().borrow(),
+        *block.captured().get("count").unwrap().borrow(),
         Object::Int(0)
     );
 }
@@ -132,7 +132,7 @@ fn test_block_closure_captured_vars() {
 fn test_block_closure_empty_captures() {
     let block = BlockStatement::new(vec!["x".to_string()], vec![], Default::default());
 
-    assert!(block.captured_vars().is_empty());
+    assert!(block.captured().is_empty());
 }
 
 // ── Method constructors (from additional_tests) ─────────────────────────────

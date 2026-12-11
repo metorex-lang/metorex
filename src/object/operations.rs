@@ -377,13 +377,13 @@ fn rational_equals(left: &Object, right: &Object) -> Option<bool> {
 /// Whether two blocks hold the same closed-over cells, which is what tells a
 /// copy of a block from another block written the same way.
 fn closes_over_the_same(one: &Rc<BlockStatement>, other: &Rc<BlockStatement>) -> bool {
-    if one.captured_vars.len() != other.captured_vars.len() {
+    let (mine, theirs) = (one.captured(), other.captured());
+    if mine.len() != theirs.len() {
         return false;
     }
-    one.captured_vars.iter().all(|(name, cell)| {
-        other
-            .captured_vars
+    mine.iter().all(|(name, cell)| {
+        theirs
             .get(name)
-            .is_some_and(|theirs| Rc::ptr_eq(cell, theirs))
+            .is_some_and(|their_cell| Rc::ptr_eq(cell, their_cell))
     })
 }

@@ -135,3 +135,15 @@ fn keywords_written_as_pairs_bind_into_a_compiled_callers_known_method() {
         "45150\n309\n[\"n0\", \"n1\"]\n[1, {other: 2}]\n[[1, [2], Proc, :block]]\n[[1, false], [2, false]]\n[[9, 4, \"shape\"]]\n[\"missing keyword: :left\"]\n[\"unknown keyword: :middle\"]\n"
     );
 }
+
+#[test]
+fn a_block_literal_made_again_closes_over_the_variables_of_the_pass_it_runs_in() {
+    let (printed, _) = run_counted("refreshed_block_literals");
+    let listed = "[:at_top, :count, :kept, :listed, :maker, :odd, :pass, :read, :total]";
+    assert_eq!(
+        printed,
+        format!(
+            "[0, 1, 2]\n[[{listed}, nil], [{listed}, 1], [{listed}, nil]]\n[0, 1, 2]\n[0, 1, 2]\n[0, 1, 2]\n[17, 18, 19]\n[14, 15, 16]\n44850\n"
+        )
+    );
+}

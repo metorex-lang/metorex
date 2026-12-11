@@ -598,7 +598,7 @@ impl VirtualMachine {
                         .outer_locals
                         .iter()
                         .filter_map(|(name, reassigned)| {
-                            let held = block_obj.captured_vars.get(name)?.borrow().clone();
+                            let held = block_obj.captured().get(name)?.borrow().clone();
                             Some(Object::array(vec![
                                 Object::string(name.clone()),
                                 held,
@@ -612,7 +612,7 @@ impl VirtualMachine {
                 // lambda when asked.
                 "__with_self__" => {
                     let mut copied = (**block_obj).clone();
-                    Rc::make_mut(&mut copied.captured_vars).insert(
+                    copied.captured_mut().insert(
                         "self",
                         Rc::new(std::cell::RefCell::new(
                             arguments.first().cloned().unwrap_or(Object::Nil),

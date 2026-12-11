@@ -351,10 +351,8 @@ impl VirtualMachine {
         let execution_result = self.with_call_frame(frame, move |vm| {
             vm.environment_mut().push_isolated_scope();
             let result = (|| -> Result<Object, MetorexError> {
-                vm.environment_mut()
-                    .attach_captured(std::rc::Rc::clone(&block.captured_vars));
-                vm.environment_mut()
-                    .attach_reserved(std::rc::Rc::clone(&block.reserved_names));
+                vm.environment_mut().attach_captured(block.captured());
+                vm.environment_mut().attach_reserved(block.reserved());
                 // Override `self` with the instance_exec receiver
                 vm.environment_mut().define_named("self", receiver);
 

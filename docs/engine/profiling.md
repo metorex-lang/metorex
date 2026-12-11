@@ -412,6 +412,8 @@ calls in tinygql and 154,440 in graphql.
 
 The block literal is built again on each of the 4,500,000 calls of
 `C#ruby_func`, since a block is reused only within the scope that built it.
+Since this profile, a literal whose last block nothing else holds takes the
+cells of the pass it runs in, in place, rather than building another block.
 
 ### sequel
 

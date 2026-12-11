@@ -166,7 +166,7 @@ pub(crate) fn proc_for_c_function(target: Object) -> Object {
         }],
         Default::default(),
     );
-    std::rc::Rc::make_mut(&mut made.captured_vars).insert(
+    made.captured_mut().insert(
         "__method_proc_target",
         std::rc::Rc::new(std::cell::RefCell::new(target)),
     );
@@ -177,7 +177,7 @@ pub(crate) fn proc_for_c_function(target: Object) -> Object {
 /// what the block is given.
 pub(crate) fn block_for_method(target: Object, position: Position) -> Object {
     let mut block = method_to_proc_block(&target, position);
-    std::rc::Rc::make_mut(&mut block.captured_vars).insert(
+    block.captured_mut().insert(
         "__method_proc_target",
         std::rc::Rc::new(std::cell::RefCell::new(target)),
     );

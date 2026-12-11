@@ -79,18 +79,7 @@ impl VirtualMachine {
             .environment()
             .binding_variable_names()
             .into_iter()
-            .filter(|name| {
-                name != "self"
-                        // A builtin the root scope seeded is not a local,
-                        // but a local of the same name shadows it, and
-                        // that one is reported like any other.
-                        && !(self.seeded_global_names.contains(name)
-                            && self.globals().get(name) == self.environment().get(name))
-                        && !self
-                            .environment()
-                            .get(name)
-                            .is_some_and(|value| self.name_is_a_definition(name, &value))
-            })
+            .filter(|name| self.lists_as_local(name))
             .collect();
         if names.len() <= NAMES_DEDUPLICATED_IN_ORDER {
             let mut unique: Vec<String> = Vec::with_capacity(names.len());
@@ -104,6 +93,44 @@ impl VirtualMachine {
         let mut seen = crate::fast_hash::NameSet::default();
         names.retain(|name| seen.insert(crate::fast_hash::shared_name(name)));
         names
+    }
+
+    /// Whether `visible_local_names` lists `name` where a scope binds it.
+    fn lists_as_local(&self, name: &str) -> bool {
+        name != "self"
+            // A builtin the root scope seeded is not a local, but a local of
+            // the same name shadows it, and that one is reported like any
+            // other.
+            && !(self.seeded_global_names.contains(name)
+                && self.globals().get(name) == self.environment().get(name))
+            && !self
+                .environment()
+                .get(name)
+                .is_some_and(|value| self.name_is_a_definition(name, &value))
+    }
+
+    /// Whether `visible_local_names` would answer `held`, told without
+    /// listing the names. Answers false at the top level and for a long
+    /// list, which it would search in order for each name.
+    pub(crate) fn sees_the_locals(&self, held: &[String]) -> bool {
+        let current = self.environment().current_scope();
+        let scope = current.borrow();
+        if scope.is_root() || held.len() > NAMES_DEDUPLICATED_IN_ORDER {
+            return false;
+        }
+        let mut matched = 0;
+        let mut matches = true;
+        scope.visit_binding_variable_names(&mut |name| {
+            if !matches
+                || !self.lists_as_local(name)
+                || held[..matched].iter().any(|seen| seen == name)
+            {
+                return;
+            }
+            matches = held.get(matched).is_some_and(|listed| listed == name);
+            matched += 1;
+        });
+        matches && matched == held.len()
     }
 }
 

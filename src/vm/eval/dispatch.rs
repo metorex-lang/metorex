@@ -37,9 +37,15 @@ impl VirtualMachine {
             unreachable!("only a Lambda expression is handed here")
         };
         if let Some(block) = self.reusable_block(&shared.kept) {
-            return Ok(Object::Block(block));
+            return Ok(block);
         }
         let captures_everything = captured_vars.as_ref().is_none_or(|names| names.is_empty());
+        if captures_everything
+            && let Some(block) =
+                self.refreshed_block(parameters, parameter_defaults, shared, *position, closure)
+        {
+            return Ok(block);
+        }
         let closure = closure.filter(|closure| captures_everything && !closure.gave_up());
         let kept = closure
             .and_then(|closure| self.kept_closure(closure))
@@ -95,8 +101,8 @@ impl VirtualMachine {
                     },
                     "a kept closure is what the scopes open here close over"
                 );
-                block.captured_vars = captured;
-                block.reserved_names = reserved;
+                block.set_captured(captured);
+                block.set_reserved(reserved);
             }
             None => {
                 let mut last = shared.reserved_names.borrow_mut();
@@ -106,7 +112,7 @@ impl VirtualMachine {
                         .borrow()
                         .lists_the_locals(held, |name| self.seeded_global_names.contains(name))
                 });
-                block.reserved_names = match listed_again {
+                let reserved = match listed_again {
                     Some(held) => {
                         debug_assert!(
                             **held == self.visible_local_names(),
@@ -127,23 +133,55 @@ impl VirtualMachine {
                     }
                 };
                 drop(last);
+                block.set_reserved(reserved);
                 if let Some(closure) = closure {
-                    self.keep_closure(closure, &block.captured_vars, &block.reserved_names);
+                    self.keep_closure(closure, &block.captured(), &block.reserved());
                 }
             }
         }
         if captures_everything && !shared_here {
-            self.keep_closure(
-                &self.closure_here,
-                &block.captured_vars,
-                &block.reserved_names,
-            );
+            self.keep_closure(&self.closure_here, &block.captured(), &block.reserved());
         }
         block.home_frame = self.lexical_home_frame.unwrap_or(self.current_method_frame);
-        let block = Rc::new(block);
+        let block = Object::Block(Rc::new(block));
         crate::vm::counters::count_block_built();
         self.keep_block(&shared.kept, &block);
-        Ok(Object::Block(block))
+        Ok(block)
+    }
+
+    /// The block the literal `shared` made last, closing over the cells
+    /// open here now, when nothing else holds it and it would be built the
+    /// same way here apart from the cells.
+    fn refreshed_block(
+        &mut self,
+        parameters: &[String],
+        parameter_defaults: &[(usize, Expression)],
+        shared: &crate::bytecode::unit::SharedBody,
+        position: crate::lexer::Position,
+        closure: Option<&crate::vm::block_reuse::ClosureCache>,
+    ) -> Option<Object> {
+        let (object, block) = self.refreshable_block(&shared.kept)?;
+        let origin = self.block_origin(parameters, parameter_defaults, shared, position);
+        if !block.made_from(&origin) || !self.sees_the_locals(&block.reserved()) {
+            return None;
+        }
+        let place = Rc::as_ptr(&block.captured());
+        self.closure_here.let_go_of(place);
+        if let Some(closure) = closure {
+            closure.let_go_of(place);
+        }
+        let scope = self.environment().current_scope();
+        if !block.refill_captured(|visit| scope.borrow().visit_var_refs(visit)) {
+            return None;
+        }
+        let (captured, reserved) = (block.captured(), block.reserved());
+        if let Some(closure) = closure {
+            self.keep_closure(closure, &captured, &reserved);
+        }
+        self.keep_closure(&self.closure_here, &captured, &reserved);
+        block.flags.attached_call_running.set(true);
+        self.rekeep_block(&shared.kept);
+        Some(object)
     }
 
     /// The origin of a block the literal `shared` belongs to makes here,
@@ -181,17 +219,17 @@ impl VirtualMachine {
             let file = self
                 .current_source_file
                 .as_deref()
-                .map(str::to_string)
+                .map(std::borrow::Cow::Borrowed)
                 .or_else(|| {
                     self.reported_current_file()
-                        .map(|path| path.display().to_string())
+                        .map(|path| std::borrow::Cow::Owned(path.display().to_string()))
                 });
             file.map(|file| {
                 let mut last = shared.file.borrow_mut();
                 match last.as_ref() {
                     Some(held) if **held == *file => Rc::clone(held),
                     _ => {
-                        let made: Rc<str> = file.into();
+                        let made: Rc<str> = (*file).into();
                         *last = Some(Rc::clone(&made));
                         made
                     }

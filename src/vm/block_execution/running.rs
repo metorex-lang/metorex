@@ -172,10 +172,8 @@ impl VirtualMachine {
         self.running_block_breaks.push(running_break_flag(block));
         let result = (|| -> Result<Object, MetorexError> {
             // The names the block closed over are read through, not copied.
-            self.environment_mut()
-                .attach_captured(std::rc::Rc::clone(&block.captured_vars));
-            self.environment_mut()
-                .attach_reserved(std::rc::Rc::clone(&block.reserved_names));
+            self.environment_mut().attach_captured(block.captured());
+            self.environment_mut().attach_reserved(block.reserved());
 
             // A lambda takes its arguments the way a method does, so the
             // count has to match what it declared.
@@ -423,10 +421,8 @@ impl VirtualMachine {
                 let mut last_value = Object::Nil;
                 let ran = (|| -> Result<ControlFlow, MetorexError> {
                     // The names the block closed over are read through, not copied.
-                    self.environment_mut()
-                        .attach_captured(std::rc::Rc::clone(&block.captured_vars));
-                    self.environment_mut()
-                        .attach_reserved(std::rc::Rc::clone(&block.reserved_names));
+                    self.environment_mut().attach_captured(block.captured());
+                    self.environment_mut().attach_reserved(block.reserved());
 
                     // Define parameters as regular variables (handles *args/&block prefixes)
                     bind_block_params(

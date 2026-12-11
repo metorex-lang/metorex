@@ -189,7 +189,7 @@ impl Node {
                     .values()
                     .for_each(|one| value(one, found));
             }
-            Node::Block(held) => found.push(Node::Captured(held.captured_vars.clone())),
+            Node::Block(held) => found.push(Node::Captured(held.captured())),
             Node::Method(held) => {
                 for boxed in [&held.receiver, &held.provenance.bound_self]
                     .into_iter()

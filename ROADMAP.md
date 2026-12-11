@@ -263,7 +263,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
     - Acceptance: `METOREX_COUNTERS` reports 0 heap allocations per call of send_bmethod's `Object#zero`
   - [x] Keyword arguments are matched to the callee's parameters once per call site, with no Hash built
     - Acceptance: `METOREX_COUNTERS` reports 0 heap allocations per call of keyword_args's `Object#add`
-  - [ ] A block literal is not built again on each call of the method holding it
+  - [x] A block literal is not built again on each call of the method holding it
     - Acceptance: `METOREX_COUNTERS` reports no more heap allocations per call of send_rubyfunc_block's `C#ruby_func` than the block's captured cells
   - [ ] `respond_to?` is answered from the class's method cache by symbol id
     - Acceptance: `memcmp` and `Class::find_method` are absent from respond_to's profile

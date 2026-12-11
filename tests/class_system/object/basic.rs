@@ -416,6 +416,18 @@ fn an_instance_and_its_cell_fit_the_80_byte_size_class() {
 }
 
 #[test]
+fn a_block_shows_what_it_closed_over_and_the_locals_listed_where_it_was_written() {
+    let block = Object::Block(Rc::new(BlockStatement::new(
+        vec![],
+        vec![],
+        Default::default(),
+    )));
+    let shown = format!("{block:?}");
+    assert!(shown.contains("captured_vars: Captures"), "{shown}");
+    assert!(shown.contains("reserved_names: []"), "{shown}");
+}
+
+#[test]
 fn a_block_and_its_counts_fit_the_80_byte_size_class() {
     let counts = 2 * std::mem::size_of::<usize>();
     assert!(std::mem::size_of::<BlockStatement>() + counts <= 80);

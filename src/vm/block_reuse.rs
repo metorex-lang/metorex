@@ -4,7 +4,7 @@
 //! used again only while all of it is unchanged.
 
 use crate::class::Class;
-use crate::object::{BlockStatement, CodePlaces};
+use crate::object::{BlockStatement, CodePlaces, Object, View};
 use crate::scope::Scope;
 use crate::vm::VirtualMachine;
 use std::cell::{Cell, RefCell};
@@ -43,7 +43,7 @@ pub(crate) fn release_kept_blocks() {
 /// The block a literal made last, with what it was built from.
 #[derive(Debug, Default)]
 pub struct KeptBlock {
-    kept: RefCell<Option<(Rc<BlockStatement>, Built)>>,
+    kept: RefCell<Option<(Object, Built)>>,
 }
 
 /// What building a block read. The classes are held weakly, which keeps
@@ -78,6 +78,22 @@ fn same_classes(kept: &[Weak<Class>], open: &[Rc<Class>]) -> bool {
             .iter()
             .zip(open)
             .all(|(kept, open)| std::ptr::eq(kept.as_ptr(), Rc::as_ptr(open)))
+}
+
+/// The block `object` is, when nothing holds it but `object` and the list
+/// of live objects, which holds every block weakly, and no copy shares its
+/// flags.
+fn unshared_block(object: &Object) -> Option<&Rc<BlockStatement>> {
+    match object.view() {
+        View::Block(block)
+            if object.references() == 1
+                && Rc::weak_count(block) <= 1
+                && Rc::strong_count(&block.flags) == 1 =>
+        {
+            Some(block)
+        }
+        _ => None,
+    }
 }
 
 impl VirtualMachine {
@@ -151,6 +167,12 @@ impl VirtualMachine {
     }
 
     fn built_here(&self, built: &Built) -> bool {
+        self.same_scopes(&built.scopes) && self.built_here_apart_from_scopes(built)
+    }
+
+    /// Whether `built` holds everything building a block here reads, the
+    /// scopes open aside.
+    fn built_here_apart_from_scopes(&self, built: &Built) -> bool {
         let same_owner = match (&built.method_owner, self.method_owner_stack.last()) {
             (None, None) | (Some(None), Some(None)) => true,
             (Some(Some(kept)), Some(Some(open))) => std::ptr::eq(kept.as_ptr(), Rc::as_ptr(open)),
@@ -167,7 +189,6 @@ impl VirtualMachine {
             _ => false,
         };
         built.scope_state == scope_state()
-            && self.same_scopes(&built.scopes)
             && built.method_frame == self.current_method_frame
             && built.lexical_home_frame == self.lexical_home_frame
             && built.frames == self.call_stack.len()
@@ -177,6 +198,22 @@ impl VirtualMachine {
             && same_within
             && built.source_file == self.current_source_file
             && built.current_file == self.current_file
+    }
+
+    /// Whether the scope running now and those it reads through are the ones
+    /// `scopes` lists, whatever version each is at.
+    fn same_scope_places(&self, scopes: &[(*const RefCell<Scope>, u64)]) -> bool {
+        let mut cursor = Some(self.environment().current_scope());
+        for (kept, _) in scopes {
+            let Some(scope) = cursor else {
+                return false;
+            };
+            if !std::ptr::eq(*kept, Rc::as_ptr(&scope)) {
+                return false;
+            }
+            cursor = scope.borrow().parent().cloned();
+        }
+        cursor.is_none()
     }
 
     /// Whether the scope running now and those it reads through are the ones
@@ -198,34 +235,51 @@ impl VirtualMachine {
 
     /// The block `kept` made last, when nothing else holds it or the flags
     /// it shares and it would be built the same way here.
-    pub(crate) fn reusable_block(&self, kept: &KeptBlock) -> Option<Rc<BlockStatement>> {
+    pub(crate) fn reusable_block(&self, kept: &KeptBlock) -> Option<Object> {
         let held = kept.kept.borrow();
-        let (block, built) = held.as_ref()?;
-        // The list of live objects holds every block weakly, and nothing
-        // else may.
-        let unshared = Rc::strong_count(block) == 1
-            && Rc::weak_count(block) <= 1
-            && Rc::strong_count(&block.flags) == 1;
-        if !unshared || !self.built_here(built) {
+        let (object, built) = held.as_ref()?;
+        let block = unshared_block(object)?;
+        if !self.built_here(built) {
             return None;
         }
         // A block starts out attached to the call it is written on.
         block.flags.attached_call_running.set(true);
-        Some(Rc::clone(block))
+        Some(object.clone())
+    }
+
+    /// The block `kept` made last, when nothing else holds it or the flags
+    /// it shares and it was built in the scopes open here, though they have
+    /// changed since. What it closed over is to be read again.
+    pub(crate) fn refreshable_block(
+        &self,
+        kept: &KeptBlock,
+    ) -> Option<(Object, Rc<BlockStatement>)> {
+        let held = kept.kept.borrow();
+        let (object, built) = held.as_ref()?;
+        let block = unshared_block(object)?;
+        (self.same_scope_places(&built.scopes) && self.built_here_apart_from_scopes(built))
+            .then(|| (object.clone(), Rc::clone(block)))
+    }
+
+    /// Mark the block `kept` holds as made in the scopes open here.
+    pub(crate) fn rekeep_block(&self, kept: &KeptBlock) {
+        if let Some((_, built)) = kept.kept.borrow_mut().as_mut() {
+            self.rebuild_here(built);
+        }
     }
 
     /// Keep `block` as the one its literal made here.
-    pub(crate) fn keep_block(&self, kept: &Rc<KeptBlock>, block: &Rc<BlockStatement>) {
+    pub(crate) fn keep_block(&self, kept: &Rc<KeptBlock>, block: &Object) {
         let mut held = kept.kept.borrow_mut();
         let mut replaced = None;
         let first = match held.as_mut() {
             Some((kept_block, built)) => {
-                replaced = Some(std::mem::replace(kept_block, Rc::clone(block)));
+                replaced = Some(std::mem::replace(kept_block, block.clone()));
                 self.rebuild_here(built);
                 false
             }
             None => {
-                *held = Some((Rc::clone(block), self.block_built_here()));
+                *held = Some((block.clone(), self.block_built_here()));
                 true
             }
         };
@@ -254,6 +308,16 @@ pub(crate) struct ClosureCache {
 const KEEPS_UNTAKEN_BEFORE_GIVING_UP: u32 = 16;
 
 impl ClosureCache {
+    /// Let go of the cells at `captured`, when they are what the cache
+    /// keeps, so a block holding them alone can change them.
+    pub(crate) fn let_go_of(&self, captured: *const CapturedCells) {
+        if let Some(kept) = self.kept.borrow_mut().as_mut()
+            && std::ptr::eq(kept.captured.as_ptr(), captured)
+        {
+            kept.captured = Weak::new();
+        }
+    }
+
     /// Whether the cache has kept closures often enough without a block
     /// taking one to stop keeping them.
     pub(crate) fn gave_up(&self) -> bool {

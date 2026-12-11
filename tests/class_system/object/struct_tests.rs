@@ -312,7 +312,7 @@ fn block_statement_captured_vars() {
     let vars =
         metorex::scope::Captures::new(vec![("z".into(), Rc::new(RefCell::new(Object::Int(99))))]);
     let block = BlockStatement::new(vec![], vec![], vars);
-    let captured = block.captured_vars();
+    let captured = block.captured();
     assert!(captured.contains_key("z"));
 }
 

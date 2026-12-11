@@ -106,10 +106,8 @@ impl VirtualMachine {
         // as the `options` of Active Support's `execute_hook`, does not hide
         // one the block captured under the same name.
         self.environment_mut().push_isolated_scope();
-        self.environment_mut()
-            .attach_captured(Rc::clone(&block.captured_vars));
-        self.environment_mut()
-            .attach_reserved(Rc::clone(&block.reserved_names));
+        self.environment_mut().attach_captured(block.captured());
+        self.environment_mut().attach_reserved(block.reserved());
         self.environment_mut()
             .define_named("self", self_obj.clone());
         // Bind the block's first parameter to the class/module, matching Ruby:
@@ -242,10 +240,8 @@ impl VirtualMachine {
         // in a scope of its own, so neither a local of the caller's nor a
         // parameter it binds here clashes with one of the caller's.
         self.environment_mut().push_isolated_scope();
-        self.environment_mut()
-            .attach_captured(Rc::clone(&block.captured_vars));
-        self.environment_mut()
-            .attach_reserved(Rc::clone(&block.reserved_names));
+        self.environment_mut().attach_captured(block.captured());
+        self.environment_mut().attach_reserved(block.reserved());
         self.environment_mut().define_named("self", self_obj);
         if let Err(error) = crate::vm::block_execution::bind_block_params(
             self,

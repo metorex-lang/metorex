@@ -55,7 +55,8 @@ fn count_capitalized_local() {
 }
 
 /// A version no scope on this thread has had, which is what lets a scope
-/// be told by its address and version from one that took its place.
+/// be told by its address and version from one that took its place. A list
+/// of closed-over names takes one as the number it is told by.
 fn next_version() -> u64 {
     LAST_VERSION.with(|last| {
         last.set(last.get() + 1);
@@ -240,6 +241,9 @@ pub struct Captures {
     /// Where `self` sits among the names.
     self_at: Option<u32>,
     holds_block_given: bool,
+    /// A number no other list of closed-over names has, which a list keeps
+    /// while its cells change but its names do not.
+    identity: u64,
     /// Which names of the frame layout a method body last held its frame
     /// in are among these.
     held_in_layout: RefCell<Option<LayoutNamesHeld>>,
@@ -261,10 +265,44 @@ impl Captures {
                 .position(|(name, _)| &**name == SELF)
                 .map(|at| at as u32),
             holds_block_given: entries.iter().any(|(name, _)| &**name == "block_given?"),
+            identity: next_version(),
             entries: entries.into_boxed_slice(),
             places: std::cell::OnceCell::new(),
             held_in_layout: RefCell::new(None),
         }
+    }
+
+    /// Take the cells `walk` hands `visit` in place of these, when it hands
+    /// the names held here in their order, a name handed again standing for
+    /// the first. Answers false when it does not, with some cells taken.
+    /// Only a short list is refilled, which is searched in order.
+    pub fn refill(
+        &mut self,
+        walk: impl FnOnce(&mut dyn FnMut(&str, &Rc<RefCell<Object>>)),
+    ) -> bool {
+        if self.entries.len() > NAMES_FOUND_IN_ORDER {
+            return false;
+        }
+        let entries = &mut self.entries;
+        let (mut handed, mut matched) = (0, 0);
+        walk(&mut |name, cell| {
+            if entries[..handed].iter().any(|(held, _)| **held == *name) {
+                return;
+            }
+            if let Some((held, kept)) = entries.get_mut(handed)
+                && **held == *name
+            {
+                *kept = Rc::clone(cell);
+                matched += 1;
+            }
+            handed += 1;
+        });
+        matched == handed && handed == entries.len()
+    }
+
+    /// The number the list is told by, which stays while its names do.
+    pub fn identity(&self) -> u64 {
+        self.identity
     }
 
     /// Whether `block_given?` is among the names.
@@ -1336,6 +1374,50 @@ impl Scope {
         names
     }
 
+    /// Hand `visit` each name `collect_binding_variable_names` lists, in its
+    /// order, without listing them. A name it lists once may be handed more
+    /// than once, and a later one stands for the first.
+    pub fn visit_binding_variable_names(&self, visit: &mut impl FnMut(&str)) {
+        self.visit_in_order(|name, cell, _| {
+            let holds_a_definition =
+                cell.is_some_and(|cell| names_a_definition_under(name, &cell.borrow()));
+            if !holds_a_definition
+                && !self.inherited_names.iter().any(|held| held == name)
+                && (self.hidden_names.is_empty() || !self.hidden_names.contains(name))
+            {
+                visit(name);
+            }
+        });
+        for name in &self.inherited_names {
+            if !self.hidden_names.contains(name.as_str())
+                && self
+                    .own_value(name)
+                    .is_some_and(|value| !names_a_definition_under(name, &value))
+            {
+                visit(name);
+            }
+        }
+        for name in self.reserved.iter() {
+            visit(name);
+        }
+        if !self.is_method_boundary
+            && let Some(parent) = &self.parent
+            && parent.borrow().parent.is_some()
+        {
+            parent.borrow().visit_binding_variable_names(visit);
+        }
+        if let Some(captured) = &self.captured {
+            for (name, value) in captured.iter() {
+                if !self.binds(name)
+                    && !self.hidden_names.contains(name)
+                    && !names_a_definition_under(name, &value.borrow())
+                {
+                    visit(name);
+                }
+            }
+        }
+    }
+
     /// Whether the locals a block written here lists are `listed`, told
     /// without listing them. It says so only for a method's own scope that
     /// holds nothing a block, a Binding or a hidden name brought in, where
@@ -1435,11 +1517,15 @@ impl Scope {
     }
 
     fn gather_var_refs(&self, gathered: &mut Gathered) {
-        let mut take = |name: &str, cell: &Rc<RefCell<Object>>| gathered.take(name, cell);
+        self.visit_var_refs(&mut |name, cell| gathered.take(name, cell));
+    }
+
+    /// Hand `visit` each name a block written here closes over, with its
+    /// cell. A name handed again stays with the first, closer scope.
+    pub fn visit_var_refs(&self, visit: &mut (impl FnMut(&str, &Rc<RefCell<Object>>) + ?Sized)) {
         // This scope's own variables come first, in the order they were
-        // bound, then what it closed over, then what encloses it. A name
-        // already taken stays with the closer scope, and the order is the
-        // order `local_variables` reports them in.
+        // bound, then what it closed over, then what encloses it. The order
+        // is the order `local_variables` reports them in.
         self.visit_in_order(|name, cell, hoisted| {
             // A name the program never declared is not one a block closes
             // over: a block reading `it` takes the argument it was handed
@@ -1448,12 +1534,12 @@ impl Scope {
                 && !hoisted
                 && !self.hidden_names.contains(name)
             {
-                take(name, cell);
+                visit(name, cell);
             }
         });
         if let Some(captured) = &self.captured {
             for (name, cell) in captured.iter() {
-                take(name, cell);
+                visit(name, cell);
             }
         }
         // A method body ends the walk: the scope above it holds the program's
@@ -1462,7 +1548,7 @@ impl Scope {
         if !self.is_method_boundary
             && let Some(parent) = &self.parent
         {
-            parent.borrow().gather_var_refs(gathered);
+            parent.borrow().visit_var_refs(visit);
         }
     }
 }

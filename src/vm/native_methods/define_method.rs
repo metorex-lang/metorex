@@ -221,10 +221,10 @@ impl VirtualMachine {
         // A constant in the body is looked up through the modules the block
         // was written in, as it is while the block runs as a block.
         method.captured_nesting = block.captured_nesting.clone();
-        method.provenance.captured_vars = Some(if block.captured_vars.is_empty() {
+        method.provenance.captured_vars = Some(if block.captured().is_empty() {
             Rc::new(self.environment().current_scope_var_refs())
         } else {
-            Rc::clone(&block.captured_vars)
+            block.captured()
         });
         method
     }

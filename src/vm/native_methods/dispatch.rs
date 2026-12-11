@@ -248,7 +248,7 @@ impl VirtualMachine {
                     // The block's `self` is the one where it was written,
                     // which at file scope is `main`.
                     let receiver = block
-                        .captured_vars()
+                        .captured()
                         .get("self")
                         .map(|cell| cell.borrow().clone())
                         .or_else(|| match self.globals().get("TOPLEVEL_BINDING").view() {
@@ -258,7 +258,7 @@ impl VirtualMachine {
                         .unwrap_or(Object::Nil);
                     let binding = crate::object::Binding::with_receiver(
                         block
-                            .captured_vars()
+                            .captured()
                             .iter()
                             .map(|(name, cell)| (name.to_string(), Rc::clone(cell)))
                             .collect(),

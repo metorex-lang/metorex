@@ -194,7 +194,9 @@ fn keyword_calls(passes: &str) -> (u64, u64) {
     (counts[0], counts[1])
 }
 
-fn block_calls(passes: &str) -> (u64, u64) {
+/// The block calls reported, the heap allocations made during them, and
+/// how many blocks were built.
+fn block_calls(passes: &str) -> (u64, u64, u64) {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let output = metorex_cmd()
         .current_dir(manifest_dir)
@@ -212,15 +214,27 @@ fn block_calls(passes: &str) -> (u64, u64) {
     );
     let reported = String::from_utf8(output.stderr).unwrap();
     let counts = counted(&reported, "<main> -> C#ruby_func");
-    (counts[0], counts[1])
+    let built = reported
+        .lines()
+        .find_map(|line| line.strip_prefix("blocks built: "))
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(|| panic!("no blocks built line in:\n{reported}"));
+    (counts[0], counts[1], built)
 }
 
 #[test]
 fn a_warm_call_handed_a_block_literal_makes_no_heap_allocation() {
-    let (fewer_calls, fewer_allocations) = block_calls("1000");
-    let (more_calls, more_allocations) = block_calls("2000");
+    let (fewer_calls, fewer_allocations, _) = block_calls("1000");
+    let (more_calls, more_allocations, _) = block_calls("2000");
     assert_eq!((fewer_calls, more_calls), (1000, 2000));
     assert_eq!(fewer_allocations, more_allocations);
+}
+
+#[test]
+fn a_block_literal_run_on_each_pass_of_a_loop_is_built_once() {
+    let (_, _, fewer_built) = block_calls("1000");
+    let (_, _, more_built) = block_calls("2000");
+    assert_eq!(fewer_built, more_built);
 }
 
 #[test]
