@@ -350,14 +350,21 @@ impl BlockStatement {
     }
 
     /// Take the cells `walk` hands in place of those the block closed over,
-    /// when nothing else holds them and it hands the same names in their
-    /// order. Answers whether it did.
+    /// when it hands the same names in their order. A list another block
+    /// shares is copied first. Answers whether it did.
     pub fn refill_captured(
         &self,
         walk: impl FnOnce(&mut dyn FnMut(&str, &Rc<std::cell::RefCell<Object>>)),
     ) -> bool {
-        self.captured_vars
-            .with_mut(|held| Rc::get_mut(held).is_some_and(|captured| captured.refill(walk)))
+        self.captured_vars.with_mut(|held| match Rc::get_mut(held) {
+            Some(captured) => captured.refill(walk),
+            None => {
+                let mut copy = held.copied();
+                let refilled = copy.refill(walk);
+                *held = Rc::new(copy);
+                refilled
+            }
+        })
     }
 
     /// Whether the block was made from `origin`.

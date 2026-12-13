@@ -162,7 +162,22 @@ impl VirtualMachine {
     ) -> Option<Object> {
         let (object, block) = self.refreshable_block(&shared.kept)?;
         let origin = self.block_origin(parameters, parameter_defaults, shared, position);
-        if !block.made_from(&origin) || !self.sees_the_locals(&block.reserved()) {
+        if !block.made_from(&origin) {
+            return None;
+        }
+        // Another block written in these scopes since they last changed
+        // read the cells and the locals this one closes over.
+        if let Some((captured, reserved)) = self.kept_closure(&self.closure_here) {
+            if let Some(closure) = closure {
+                self.keep_closure(closure, &captured, &reserved);
+            }
+            block.set_captured(captured);
+            block.set_reserved(reserved);
+            block.flags.attached_call_running.set(true);
+            self.rekeep_block(&shared.kept);
+            return Some(object);
+        }
+        if !self.sees_the_locals(&block.reserved()) {
             return None;
         }
         let place = Rc::as_ptr(&block.captured());

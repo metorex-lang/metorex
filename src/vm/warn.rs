@@ -489,6 +489,8 @@ impl VirtualMachine {
     ) -> Result<(), MetorexError> {
         if !matches!(self.pending_block.view(), Some(View::Block(_)))
             || self.pending_block_from_ampersand
+            || method.name == "initialize"
+            || uses_its_block(method)
         {
             return Ok(());
         }
@@ -499,7 +501,7 @@ impl VirtualMachine {
         let wanted = strict.unwrap_or_else(|| {
             matches!(self.globals().get("VERBOSE").view(), Some(View::Bool(true)))
         });
-        if !wanted || method.name == "initialize" || uses_its_block(method) {
+        if !wanted {
             return Ok(());
         }
         // Outside strict mode a name some other method uses a block under

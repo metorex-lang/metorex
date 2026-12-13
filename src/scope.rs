@@ -26,9 +26,15 @@ impl indexmap::Equivalent<Box<str>> for Spelled<'_> {
     }
 }
 
+/// Whether `name` is one every method call binds, which is taken as held
+/// without being noted.
+fn bound_by_every_call(name: &str) -> bool {
+    matches!(name, SELF | "block_given?" | "__block__")
+}
+
 /// Note `name` among the names a scope on this thread has held.
 fn note_name_held(name: &str) {
-    if name == SELF {
+    if bound_by_every_call(name) {
         return;
     }
     NAMES_EVER_BOUND.with(|names| {
@@ -41,7 +47,8 @@ fn note_name_held(name: &str) {
 
 /// Whether no scope on this thread has held `name`, so none binds it.
 fn never_bound(name: &str) -> bool {
-    name != SELF && NAMES_EVER_BOUND.with(|names| !names.borrow().contains(&Spelled(name)))
+    !bound_by_every_call(name)
+        && NAMES_EVER_BOUND.with(|names| !names.borrow().contains(&Spelled(name)))
 }
 
 /// How many times a scope on this thread has come to hold a local whose
@@ -279,6 +286,20 @@ impl Captures {
             entries: entries.into_boxed_slice(),
             places: std::cell::OnceCell::new(),
             held_in_layout: RefCell::new(None),
+        }
+    }
+
+    /// The same names, with the same cells to start, held apart from these,
+    /// so taking other cells in the copy leaves these as they are.
+    pub fn copied(&self) -> Self {
+        Captures {
+            entries: self.entries.clone(),
+            places: self.places.clone(),
+            names_a_constant: self.names_a_constant,
+            self_at: self.self_at,
+            holds_block_given: self.holds_block_given,
+            identity: self.identity,
+            held_in_layout: RefCell::new(self.held_in_layout.borrow().clone()),
         }
     }
 
