@@ -79,9 +79,10 @@ impl Instance {
     }
 
     fn read_extras<R>(&self, read: impl FnOnce(&Extras) -> R) -> Option<R> {
-        let extras = self.extras.take();
-        let answer = extras.as_deref().map(read);
-        self.extras.set(extras);
+        // Taking None leaves None in place, so nothing is put back or dropped.
+        let extras = self.extras.take()?;
+        let answer = Some(read(&extras));
+        self.extras.set(Some(extras));
         answer
     }
 

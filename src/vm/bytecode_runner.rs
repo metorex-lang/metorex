@@ -839,6 +839,10 @@ impl VirtualMachine {
             Instruction::Call { base, site } => {
                 let site = &unit.call_sites[index(site)];
                 let base = register(base);
+                if let Some(answer) = self.kept_respond_to_at(site, &registers[base..]) {
+                    registers[base] = answer;
+                    return Ok(Next::Step);
+                }
                 let receiver = registers[base].clone();
                 let (arguments, block) =
                     self.call_inputs(unit, site, base, registers, state, position)?;
@@ -2026,6 +2030,25 @@ impl VirtualMachine {
                 None
             }
             None => Some(value),
+        }
+    }
+
+    /// Run the `Call` at `at` with the answer its site or the receiver's
+    /// class kept for a call of the native `respond_to?`. Whether it was
+    /// run so.
+    pub(crate) fn step_kept_respond_to(&mut self, run: &mut UnitRun, at: usize) -> bool {
+        let unit = run.unit;
+        let Instruction::Call { base, site } = unit.instructions[at] else {
+            return false;
+        };
+        let base = usize::from(base);
+        let site = &unit.call_sites[usize::from(site)];
+        match self.kept_respond_to_at(site, &run.registers[base..]) {
+            Some(answer) => {
+                run.registers[base] = answer;
+                true
+            }
+            None => false,
         }
     }
 

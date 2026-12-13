@@ -102,3 +102,35 @@ p seen
 
 plain = Object.new
 p ask_three_times(plain, :everywhere)
+
+answers = []
+40.times do
+  answers << [widget.respond_to?(:weight), gadget.respond_to?(:shine), widget.respond_to?(:area, true)]
+  answers << [widget.respond_to?(*[:weight]), widget.respond_to?(:weight) { }, 3.respond_to?(:+)]
+  answers << [widget.respond_to?(:weight, all: true), widget.respond_to?("weight")]
+  answers << [shiny.respond_to?(:shine), widget.__send__(:respond_to?, :weight)]
+end
+p answers.uniq
+
+Widget.define_method(:height) { 2 }
+p 40.times.map { widget.respond_to?(:height) }.uniq
+
+Warning[:experimental] = false
+carried = Widget.new
+port = Ractor::Port.new
+port.send(carried, move: true)
+port.receive
+begin
+  40.times { carried.respond_to?(:weight) }
+rescue => error
+  p error.class
+end
+
+module Shrinking
+  refine Widget do
+    def tiny
+    end
+  end
+end
+using Shrinking
+p 40.times.map { widget.respond_to?(:weight) }.uniq

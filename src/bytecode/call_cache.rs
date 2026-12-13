@@ -36,7 +36,15 @@ pub struct CallCache {
     class_method: RefCell<Option<Entry>>,
     /// Whether the site calls `respond_to?`, once a call has asked.
     calls_respond_to: std::cell::Cell<Option<bool>>,
+    /// The last answer a call of the native `respond_to?` here gave on an
+    /// instance of the class held, by the method state and the key of what
+    /// it was asked.
+    respond_to_answer: RefCell<Option<KeptRespondTo>>,
 }
+
+/// The class a `respond_to?` answer was given for, the method state then,
+/// the key of what was asked, and the answer.
+type KeptRespondTo = (Weak<Class>, u64, u64, bool);
 
 /// What a receiver is, among the kinds a native answer is kept for. Values
 /// of different kinds that share a class, nil and true among them, are told
@@ -126,6 +134,28 @@ impl CallCache {
                 answer
             }
         }
+    }
+
+    /// The answer kept for a call of the native `respond_to?` asking `key`
+    /// of an instance of `class`, under the current method state.
+    pub fn respond_to_answer(&self, class: &Rc<Class>, key: u64) -> Option<bool> {
+        match &*self.respond_to_answer.borrow() {
+            Some((held, state, asked, answer))
+                if *asked == key
+                    && std::ptr::eq(held.as_ptr(), Rc::as_ptr(class))
+                    && *state == method_state() =>
+            {
+                Some(*answer)
+            }
+            _ => None,
+        }
+    }
+
+    /// Keep `answer` for a call of the native `respond_to?` asking `key` of
+    /// an instance of `class`.
+    pub fn keep_respond_to_answer(&self, class: &Rc<Class>, key: u64, answer: bool) {
+        *self.respond_to_answer.borrow_mut() =
+            Some((Rc::downgrade(class), method_state(), key, answer));
     }
 
     /// Whether a native method answered the last receiver of `kind` whose

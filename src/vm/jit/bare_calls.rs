@@ -101,14 +101,14 @@ impl VirtualMachine {
         run: &mut UnitRun,
         at: usize,
     ) -> Option<Result<Next, MetorexError>> {
+        if site.gave_up() {
+            return None;
+        }
         let unit = run.unit();
         let Instruction::GetIdentifier { to, name } = unit.instructions[at] else {
             return None;
         };
         let name = &unit.names[usize::from(name)].text;
-        if site.gave_up() {
-            return None;
-        }
         let position = unit.positions.at(at);
         let (called_on, method, receiver) = match self.environment().get(name) {
             Some(held) => {

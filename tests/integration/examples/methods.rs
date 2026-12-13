@@ -1559,6 +1559,7 @@ fn respond_to_answers_kept_by_a_class_change_when_its_methods_or_markings_change
         "[false, false, false]\n[true, true, true]\n[true, true, true]\n[false, true, false]\n\
          [false, true]\n[true, true]\n[true, false]\n[false, false]\nfalse\n[true, true]\n\
          [true, true]\n[false, false]\n[true, false]\nfalse\n[true, false]\nfalse\n[true, true]\n\
-         [true, false, true]\n[false, false, false]\n[true, true]\n[:respond_to?]\n[true, true, true]\n"
+         [true, false, true]\n[false, false, false]\n[true, true]\n[:respond_to?]\n[true, true, true]\n\
+         [[true, false, true], [true, true, true], [true, true]]\n[true]\nRactor::MovedError\n[true]\n"
     );
 }

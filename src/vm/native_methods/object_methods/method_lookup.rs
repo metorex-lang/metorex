@@ -493,13 +493,24 @@ impl VirtualMachine {
 
     /// The answer `class`'s method cache kept for a call of the native
     /// `respond_to?` on an instance of it, which the call site has found
-    /// nothing in the program standing ahead of. A call traced or counted
-    /// goes the whole way, so it is reported as one.
+    /// nothing in the program standing ahead of.
     pub(crate) fn kept_respond_to(
         &mut self,
         class: &crate::class::Class,
         arguments: &[Object],
     ) -> Option<Object> {
+        let answer = class.respond_to_answer(self.respond_to_question(arguments)?)?;
+        // The call is one the program made, which `begin_native_trace`
+        // would have taken note of, and a block passed to it goes unused.
+        self.program_call_pending = false;
+        self.pending_block = None;
+        Some(Object::Bool(answer))
+    }
+
+    /// The key a class's method cache keeps the answer to a `respond_to?`
+    /// passed `arguments` by, when they ask by Symbol. A call traced or
+    /// counted goes the whole way, so it is reported as one.
+    fn respond_to_question(&self, arguments: &[Object]) -> Option<u64> {
         if !matches!(arguments.len(), 1 | 2)
             || !arguments[0].is_symbol()
             || !self.tracepoints.is_empty()
@@ -508,11 +519,54 @@ impl VirtualMachine {
             return None;
         }
         let include_private = arguments.get(1).is_some_and(Object::is_truthy);
-        let key = crate::class::respond_to_key(arguments[0].bits(), include_private);
+        Some(crate::class::respond_to_key(
+            arguments[0].bits(),
+            include_private,
+        ))
+    }
+
+    /// `kept_respond_to` for the call `site` makes with the receiver and
+    /// arguments in `registers`, taken where the call is read, before its
+    /// arguments are gathered and its frame is entered. The site keeps the
+    /// last answer it gave.
+    pub(crate) fn kept_respond_to_at(
+        &mut self,
+        site: &crate::bytecode::unit::CallSite,
+        registers: &[Object],
+    ) -> Option<Object> {
+        if site.receiver == crate::bytecode::unit::Receiver::Sent
+            || site.sends_literal_name
+            || site.arguments_in_list
+            || site.keywords.is_some()
+            || site.has_block
+            || !site.cache.calls_respond_to(&site.name)
+        {
+            return None;
+        }
+        let key = self.respond_to_question(registers.get(1..=site.argument_count)?)?;
+        let receiver = &registers[0];
+        if self.was_moved(receiver) || self.any_refinement_active() {
+            return None;
+        }
+        let View::Instance(instance) = receiver.view() else {
+            return None;
+        };
+        let instance = instance.borrow();
+        if instance.has_singleton_methods() || instance.has_singleton_class() {
+            return None;
+        }
+        let class = &instance.class;
+        if let Some(answer) = site.cache.respond_to_answer(class, key) {
+            return Some(Object::Bool(answer));
+        }
+        if !site
+            .cache
+            .answered_natively(class, crate::bytecode::call_cache::ReceiverKind::Instance)
+        {
+            return None;
+        }
         let answer = class.respond_to_answer(key)?;
-        // The call is one the program made, which `begin_native_trace`
-        // would have taken note of.
-        self.program_call_pending = false;
+        site.cache.keep_respond_to_answer(class, key, answer);
         Some(Object::Bool(answer))
     }
 

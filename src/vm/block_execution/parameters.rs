@@ -147,6 +147,13 @@ pub(crate) fn bind_block_params(
     arguments: Vec<Object>,
     position: Position,
 ) -> Result<(), MetorexError> {
+    if binds_one_to_one(params, defaults, &arguments) {
+        for (param, value) in params.iter().zip(arguments) {
+            vm.environment_mut().define_named(param, value);
+        }
+        vm.pending_block = None;
+        return Ok(());
+    }
     // A keyword declared without a default has to be given, and a call that
     // leaves one out is refused the way a method's would be.
     let mut missing_keywords: Vec<String> = Vec::new();
@@ -317,6 +324,22 @@ pub(crate) fn bind_block_params(
         ));
     }
     Ok(())
+}
+
+/// Whether each of `params` is a plain name without a default that takes
+/// the argument in its place, with as many arguments as parameters and no
+/// keywords among them, which the general binding would bind the same way.
+fn binds_one_to_one(
+    params: &[String],
+    defaults: &[(usize, crate::ast::Expression)],
+    arguments: &[Object],
+) -> bool {
+    params.len() == arguments.len()
+        && defaults.is_empty()
+        && !matches!(arguments.last().view(), Some(View::Dict(entries)) if passed_as_keywords(entries))
+        && params
+            .iter()
+            .all(|param| is_plain_name(param) && !param.starts_with('_'))
 }
 
 /// Bind the positional parameters the way a proc does. The required ones

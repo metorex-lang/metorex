@@ -1373,6 +1373,9 @@ fn make_call(
     code: &MachineCode,
     at: usize,
 ) -> Result<Next, MetorexError> {
+    if vm.step_kept_respond_to(run, at) {
+        return Ok(Next::Step);
+    }
     let site = &code.native_calls[code.site(at)];
     if let Some(class) = vm.native_call_class(site, run, at) {
         return vm.step_native_call(run, at, &class);
