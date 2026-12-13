@@ -115,7 +115,8 @@ impl VirtualMachine {
         // the binding is a global NativeFunction (e.g. `define_method`) but
         // the receiver has a method by that name, which lets `class_eval {
         // define_method ... }` hit the class's own define_method.
-        if self.environment().get("self").is_some() {
+        let bound_self = self.environment().get("self");
+        if bound_self.is_some() {
             let dispatch_to_self = match local.view() {
                 None => true,
                 // `define_method`, `private`, `public` live in globals as
@@ -129,7 +130,7 @@ impl VirtualMachine {
                     ) =>
                 {
                     matches!(
-                        self.environment().get("self").view(),
+                        bound_self.view(),
                         Some(View::Class(_)) | Some(View::Module(_))
                     )
                 }
@@ -149,7 +150,7 @@ impl VirtualMachine {
         // with zero args; when args are present we must bypass that and call
         // directly with the evaluated args.
         if name == "using"
-            && let Some(View::NativeFunction(fn_name)) = self.environment().get("using").view()
+            && let Some(View::NativeFunction(fn_name)) = local.view()
             && fn_name == "using"
         {
             return Ok(CallRoute::Native {
@@ -161,7 +162,7 @@ impl VirtualMachine {
         // A program that writes its own `p` or `puts` means that one, whichever
         // module it opened to define it, so a bare call reaches the method
         // rather than the Kernel function of the same name.
-        if self.named_native_function(name).is_some() && self.self_defines_method(name) {
+        if self.native_named(name, &local).is_some() && self.self_defines_method(name) {
             return Ok(CallRoute::OnSelf);
         }
 
@@ -198,8 +199,7 @@ impl VirtualMachine {
                 | "srand"
                 | "throw"
                 | "binding"
-        ) && let Some(View::NativeFunction(native_name)) =
-            self.named_native_function(name).view()
+        ) && let Some(View::NativeFunction(native_name)) = self.native_named(name, &local).view()
         {
             return Ok(CallRoute::Native {
                 native: native_name.to_string(),
@@ -210,7 +210,7 @@ impl VirtualMachine {
         // A Kernel function named by a call form is reached even where a
         // local of its name holds something that cannot be called.
         if matches!(
-            self.environment().get(name),
+            &local,
             Some(held)
                 if !matches!(
                     held.view(),
@@ -221,7 +221,7 @@ impl VirtualMachine {
                         | View::Module(_)
                 )
         ) && !self.self_defines_method(name)
-            && let Some(View::NativeFunction(native_name)) = self.named_native_function(name).view()
+            && let Some(View::NativeFunction(native_name)) = self.native_named(name, &local).view()
         {
             return Ok(CallRoute::Native {
                 native: native_name.to_string(),
@@ -237,7 +237,7 @@ impl VirtualMachine {
         if (has_arguments || has_block)
             && !has_keyword_splat
             && matches!(
-                self.environment().get(name),
+                &local,
                 Some(held)
                     if !matches!(
                         held.view(),
@@ -258,13 +258,13 @@ impl VirtualMachine {
         // function is reachable. A call form naming it dispatches as a method
         // call, whatever the bare name on its own would answer. At the top
         // level nothing binds `self`, so the case is taken here.
-        if self.environment().get("self").is_none()
+        if bound_self.is_none()
             // A `**held` argument is passed as keywords by the callable
             // itself, so a call carrying one keeps the route that knows that.
             && !has_keyword_splat
-            && match self.environment().get(name) {
+            && match &local {
                 None => true,
-                Some(held) => self.name_is_a_definition(name, &held),
+                Some(held) => self.name_is_a_definition(name, held),
             }
         {
             return Ok(CallRoute::OnSelf);
@@ -482,6 +482,17 @@ impl VirtualMachine {
     /// of the same name hides the function only when it is not called, so
     /// the name is looked for among the globals when the scope holds
     /// anything else.
+    /// `named_native_function`, given what the environment binds `name` to.
+    fn native_named(&self, name: &str, local: &Option<Object>) -> Option<Object> {
+        match local {
+            Some(held) if matches!(held.view(), View::NativeFunction(_)) => Some(held.clone()),
+            _ => self
+                .globals()
+                .get(name)
+                .filter(|held| matches!(held.view(), View::NativeFunction(_))),
+        }
+    }
+
     fn named_native_function(&self, name: &str) -> Option<Object> {
         match self.environment().get(name) {
             Some(held) if matches!(held.view(), View::NativeFunction(_)) => Some(held),
