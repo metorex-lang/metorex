@@ -56,7 +56,19 @@ impl VirtualMachine {
                 {
                     format!("{}.{}", held.name(), method.name)
                 }
-                _ => format!("{}#{}", owner.name(), method.name),
+                // A method with no owner recorded, as `define_method` makes,
+                // is named for the class that holds it, which for one an
+                // instance's singleton class reaches can be its class.
+                _ => {
+                    let holder =
+                        std::iter::successors(Some(Rc::clone(owner)), |each| each.superclass())
+                            .find(|each| {
+                                each.find_own_method(&method.name)
+                                    .is_some_and(|own| Rc::ptr_eq(&own, &method))
+                            })
+                            .unwrap_or_else(|| Rc::clone(owner));
+                    format!("{}#{}", holder.name(), method.name)
+                }
             };
             (
                 self.enclosing_scope_label().to_string(),

@@ -445,26 +445,12 @@ impl VirtualMachine {
             {
                 return Ok(main);
             }
-            // A method Object holds, as mspec's `describe` and `it`, is called
-            // on `main`, or on nil where no TOPLEVEL_BINDING names one.
-            if let Some(View::Class(object_class)) = self.globals().get("Object").view()
-                && let Some(method) = object_class.find_method(name)
-                && !method.is_undefined
-            {
-                let receiver = self.eval_self(position).unwrap_or(Object::Nil);
-                // A bare name is a call, and one missing arguments raises.
-                return self.invoke_method(
-                    object_class.clone(),
-                    method,
-                    receiver,
-                    vec![],
-                    position,
-                );
-            }
-            // At the top level a bare name may name a method written on
-            // `main` alone, which nothing else answers to.
-            if let Ok(main) = self.eval_self(position)
-                && let Some((owner, method)) = self.lookup_method(&main, name)
+            // A method `main` answers, its singleton class's ahead of Object's
+            // as mspec's `describe` and `it`, is called on `main`, or on nil
+            // where no TOPLEVEL_BINDING names one. A bare name is a call, and
+            // one missing arguments raises.
+            let main = self.eval_self(position).unwrap_or(Object::Nil);
+            if let Some((owner, method)) = self.lookup_method(&main, name)
                 && !method.is_undefined
             {
                 return self.invoke_method(owner, method, main, vec![], position);

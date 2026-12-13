@@ -168,6 +168,16 @@ fn machine_code_calls_what_a_top_level_definition_names_after_it_is_redefined() 
 }
 
 #[test]
+fn machine_code_calls_what_a_bare_name_names_on_self_in_nested_blocks() {
+    let (interpreted, compiled) = interpreted_and_compiled("nested_bare_calls");
+    assert_eq!(
+        interpreted,
+        "[:b]\n[:main]\n[:counter]\n[:own]\n[[:counter], [:other]]\n"
+    );
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn machine_code_writes_instance_variables_as_the_interpreter_does_whatever_the_shape() {
     let (interpreted, compiled) = interpreted_and_compiled("slot_writes");
     assert_eq!(

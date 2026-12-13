@@ -91,9 +91,8 @@ impl BareCallSite {
 impl VirtualMachine {
     /// Run the `GetIdentifier` at `at` as a call of the method its name is
     /// bound to by a `def`, or of the method `site` holds or a lookup finds
-    /// and `site` then holds, when the name is bound nowhere and is read in
-    /// a scope that reads through the root scope alone, and `self` is an
-    /// object its class alone decides the calls of. Any other read is left
+    /// and `site` then holds, when the name is bound nowhere and `self` is
+    /// an object its class alone decides the calls of. Any other read is left
     /// to the interpreter's, which None stands for.
     pub(super) fn step_bare_call(
         &mut self,
@@ -244,50 +243,50 @@ impl VirtualMachine {
     }
 
     /// The method a call of `name` on `self` reaches, the class it was
-    /// found on, and `self`, when no scope binds `name` and the current
-    /// scope reads through the root scope alone.
+    /// found on, and `self`, when no scope binds `name`.
     fn method_on_self(
         &mut self,
         site: &BareCallSite,
         name: &str,
     ) -> Option<(Rc<Class>, Rc<Method>, Object, bool)> {
-        let Some((receiver, root)) = self.scope_reading_root() else {
+        let Some((receiver, root)) = self.receiver_and_root() else {
             site.note_read_otherwise();
             return None;
         };
-        let Some(class) = self.class_deciding_dispatch(&receiver) else {
+        let Some((class, looked_up_from)) = self.classes_deciding_dispatch(&receiver) else {
             site.note_read_otherwise();
             return None;
         };
         let state = method_state();
         let root_version = root.borrow().version();
-        let (called_on, method, reads) = match site.kept(&class, state, &root, root_version) {
-            Some(kept) => kept,
-            None => {
-                if site.refused_under.get() == Some((state, root_version)) {
-                    return None;
+        let (called_on, method, reads) =
+            match site.kept(&looked_up_from, state, &root, root_version) {
+                Some(kept) => kept,
+                None => {
+                    if site.refused_under.get() == Some((state, root_version)) {
+                        return None;
+                    }
+                    let found = self
+                        .lookup_method(&receiver, name)
+                        .filter(|(_, method)| !method.is_undefined);
+                    let Some((called_on, method)) = found else {
+                        site.refused_under.set(Some((state, root_version)));
+                        return None;
+                    };
+                    let reads = super::attributes::plain_reader(&method).is_some()
+                        && !crate::vm::native_methods::class_answers_natively(&class, name, true);
+                    *site.found.borrow_mut() = Some(BareCall {
+                        class: Rc::downgrade(&looked_up_from),
+                        called_on: Rc::downgrade(&called_on),
+                        method: Rc::downgrade(&method),
+                        method_state: state,
+                        root: Rc::downgrade(&root),
+                        root_version,
+                        reads,
+                    });
+                    (called_on, method, reads)
                 }
-                let found = self
-                    .lookup_method(&receiver, name)
-                    .filter(|(_, method)| !method.is_undefined);
-                let Some((called_on, method)) = found else {
-                    site.refused_under.set(Some((state, root_version)));
-                    return None;
-                };
-                let reads = super::attributes::plain_reader(&method).is_some()
-                    && !crate::vm::native_methods::class_answers_natively(&class, name, true);
-                *site.found.borrow_mut() = Some(BareCall {
-                    class: Rc::downgrade(&class),
-                    called_on: Rc::downgrade(&called_on),
-                    method: Rc::downgrade(&method),
-                    method_state: state,
-                    root: Rc::downgrade(&root),
-                    root_version,
-                    reads,
-                });
-                (called_on, method, reads)
-            }
-        };
+            };
         debug_assert!(
             self.lookup_method(&receiver, name)
                 .is_some_and(|(_, found)| Rc::ptr_eq(&found, &method)),
@@ -296,24 +295,37 @@ impl VirtualMachine {
         Some((called_on, method, receiver, reads))
     }
 
-    /// `self` and the root scope, when the current scope reads through the
-    /// root scope alone. `self` is the current scope's, or the root scope's
-    /// when the current scope binds none.
-    fn scope_reading_root(&self) -> Option<(Object, Rc<RefCell<Scope>>)> {
-        let environment = self.environment();
-        let root = environment.root_scope();
-        let scope = environment.current_scope_ref().borrow();
-        let reads_root_alone = scope
-            .parent()
-            .is_some_and(|parent| Rc::ptr_eq(parent, root));
-        if !reads_root_alone {
+    /// The class of an instance and the class its calls are looked up from,
+    /// which is its singleton class when it has one, while no refinement is
+    /// active.
+    fn classes_deciding_dispatch(&self, receiver: &Object) -> Option<(Rc<Class>, Rc<Class>)> {
+        let View::Instance(instance) = receiver.view() else {
+            return None;
+        };
+        if self.any_refinement_active() {
             return None;
         }
+        let instance = instance.borrow();
+        let class = Rc::clone(&instance.class);
+        let looked_up_from = instance
+            .singleton_class()
+            .unwrap_or_else(|| Rc::clone(&class));
+        Some((class, looked_up_from))
+    }
+
+    /// `self` and the root scope. `self` is the current scope's, or what a
+    /// bare `self` reads when the current scope holds none, and None when
+    /// the current scope holds `self` without a value.
+    fn receiver_and_root(&self) -> Option<(Object, Rc<RefCell<Scope>>)> {
+        let environment = self.environment();
+        let scope = environment.current_scope_ref().borrow();
         let receiver = match scope.own_value("self") {
             Some(receiver) => receiver,
-            None if !scope.holds_own("self") => root.borrow().own_value("self")?,
+            None if !scope.holds_own("self") => {
+                self.eval_self(crate::lexer::Position::default()).ok()?
+            }
             None => return None,
         };
-        Some((receiver, Rc::clone(root)))
+        Some((receiver, Rc::clone(environment.root_scope())))
     }
 }
