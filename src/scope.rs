@@ -29,7 +29,7 @@ impl indexmap::Equivalent<Box<str>> for Spelled<'_> {
 /// Whether `name` is one every method call binds, which is taken as held
 /// without being noted.
 fn bound_by_every_call(name: &str) -> bool {
-    matches!(name, SELF | "block_given?" | "__block__")
+    matches!(name, SELF | BLOCK_GIVEN | BLOCK)
 }
 
 /// Note `name` among the names a scope on this thread has held.
@@ -83,6 +83,17 @@ fn next_version() -> u64 {
 
 /// The name a scope binds the receiver under.
 const SELF: &str = "self";
+
+/// The names a method's scope binds the block its call was given under, and
+/// whether it was given one.
+pub const BLOCK: &str = "__block__";
+pub const BLOCK_GIVEN: &str = "block_given?";
+
+thread_local! {
+    /// The cell `block_given?` reads in every scope holding a block, which
+    /// nothing writes.
+    static BLOCK_GIVEN_CELL: Rc<RefCell<Object>> = Rc::new(RefCell::new(Object::Bool(true)));
+}
 
 /// How many bindings an emptied scope keeps for `define_named`.
 const SPARE_BINDINGS: usize = 64;
@@ -155,6 +166,11 @@ pub struct Scope {
     self_cell: Option<Rc<RefCell<Object>>>,
     /// Whether `variables` has held `self` since the scope was last emptied.
     self_in_variables: bool,
+    /// The block a method's call was given, which the scope binds under
+    /// `BLOCK` apart from `variables`, with `BLOCK_GIVEN` reading
+    /// `given_cell`, and lists after `self`.
+    block_cell: Option<Rc<RefCell<Object>>>,
+    given_cell: Option<Rc<RefCell<Object>>>,
 }
 
 /// A method's parameters, in the order they were written, and then the
@@ -472,14 +488,34 @@ impl Scope {
         true
     }
 
-    /// The cell this scope binds `self` in, when `name` is `self` and the
+    /// The cell this scope binds `name` in apart from `variables`, when
+    /// `name` is `self` or the block a method's call was given and the
     /// scope binds it.
     fn self_ref(&self, name: &str) -> Option<&Rc<RefCell<Object>>> {
         if name == SELF {
-            self.self_cell.as_ref()
-        } else {
-            None
+            return self.self_cell.as_ref();
         }
+        let block = self.block_cell.as_ref()?;
+        match name {
+            BLOCK => Some(block),
+            BLOCK_GIVEN => self.given_cell.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Bind the block a method's call was given, which `yield` and
+    /// `block_given?` read.
+    pub fn hand_block(&mut self, block: Object) {
+        self.version = next_version();
+        let cell = match self.spare_cells.pop() {
+            Some(cell) => {
+                *cell.borrow_mut() = block;
+                cell
+            }
+            None => Rc::new(RefCell::new(block)),
+        };
+        self.block_cell = Some(cell);
+        self.given_cell = Some(BLOCK_GIVEN_CELL.with(Rc::clone));
     }
 
     /// Whether this scope holds `layout`'s locals by place.
@@ -646,6 +682,10 @@ impl Scope {
         if let Some(cell) = &self.self_cell {
             visit(SELF, Some(cell), false);
         }
+        if let (Some(given), Some(block)) = (&self.given_cell, &self.block_cell) {
+            visit(BLOCK_GIVEN, Some(given), false);
+            visit(BLOCK, Some(block), false);
+        }
         let before = self.bound_before_frame.min(self.variables.len());
         let (ahead, after) = self.variables.as_slice().split_at(before);
         for (name, cell) in ahead {
@@ -685,6 +725,8 @@ impl Scope {
             spare_cells: Vec::new(),
             self_cell: None,
             self_in_variables: false,
+            block_cell: None,
+            given_cell: None,
         }
     }
 
@@ -708,6 +750,8 @@ impl Scope {
             spare_cells: Vec::new(),
             self_cell: None,
             self_in_variables: false,
+            block_cell: None,
+            given_cell: None,
         }
     }
 
@@ -743,14 +787,19 @@ impl Scope {
         if !self.reserved.is_empty() {
             self.reserved = no_reserved_names();
         }
-        if let Some(cell) = self.self_cell.take()
-            && self.spare_cells.len() < SPARE_BINDINGS
-            && Rc::strong_count(&cell) == 1
-            && Rc::weak_count(&cell) == 0
+        for cell in [self.self_cell.take(), self.block_cell.take()]
+            .into_iter()
+            .flatten()
         {
-            *cell.borrow_mut() = Object::Nil;
-            self.spare_cells.push(cell);
+            if self.spare_cells.len() < SPARE_BINDINGS
+                && Rc::strong_count(&cell) == 1
+                && Rc::weak_count(&cell) == 0
+            {
+                *cell.borrow_mut() = Object::Nil;
+                self.spare_cells.push(cell);
+            }
         }
+        self.given_cell = None;
         if self.frame.take().is_some() {
             for local in self.frame_locals.get_mut().drain(..) {
                 if let FrameLocal::Bound(cell) | FrameLocal::Reserved(Some(cell)) = local
@@ -1040,6 +1089,11 @@ impl Scope {
         self.version = next_version();
         if name == SELF {
             self.self_cell = None;
+            return;
+        }
+        if self.block_cell.is_some() && matches!(name, BLOCK | BLOCK_GIVEN) {
+            self.block_cell = None;
+            self.given_cell = None;
             return;
         }
         if let Some(place) = self.frame_place(name) {

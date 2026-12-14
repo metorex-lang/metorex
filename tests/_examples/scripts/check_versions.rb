@@ -6,9 +6,10 @@ require_relative "../../../scripts/check_versions"
 # A checkout holding Ruby 4.0.10, ruby/spec and ruby/mspec at upstream's
 # commits, ruby-bench on a branch behind upstream, a bundled gem at the
 # version Ruby ships, rspec's four gems read from their version files, rack
-# behind its newest release at a loose annotated tag, thor cloned without its
-# tags, which the remote lists, and diff-lcs pinned by a lockfile, below 2.0
-# as rspec-expectations' gemspec requires.
+# behind its newest release at a loose annotated tag, thor cloned with an
+# older tag and not the one on its commit, which the remote lists, and
+# diff-lcs pinned by a lockfile, below 2.0 as rspec-expectations' gemspec
+# requires.
 Dir.mktmpdir do |root|
   write = lambda do |path, text|
     FileUtils.mkdir_p(File.dirname(File.join(root, path)))
@@ -32,6 +33,7 @@ Dir.mktmpdir do |root|
   File.binwrite(File.join(root, ".git/modules/gems/rack/objects/55/#{"5" * 38}"),
     Zlib::Deflate.deflate("tag #{tag_body.bytesize}\0#{tag_body}"))
   write.call(".git/modules/gems/thor/HEAD", "#{"6" * 40}\n")
+  write.call(".git/modules/gems/thor/refs/tags/v1.3.2", "#{"2" * 40}\n")
   listed_for_thor = "#{"2" * 40}\trefs/tags/v1.3.2\n#{"7" * 40}\trefs/tags/v1.4.0\n" \
     "#{"6" * 40}\trefs/tags/v1.4.0^{}\n#{"6" * 40}\trefs/tags/v1.4.0.rc1\n"
   remote_tags = lambda do |checkout, path|

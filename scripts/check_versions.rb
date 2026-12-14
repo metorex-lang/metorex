@@ -181,18 +181,21 @@ module VersionCheck
   end
 
   # The highest release among the tags on the submodule's commit, leaving out
-  # prereleases such as `v1.1.3.rc1` beside `v1.1.3`.
+  # prereleases such as `v1.1.3.rc1` beside `v1.1.3`. A checkout that fetched
+  # none of the tags on the commit reads them from the remote.
   def tagged_version(root, path, remote_tags)
     commit = submodule_commit(root, path)
-    found = tags(root, path)
-    found = listed_tags(remote_tags.call(root, path)) if found.empty?
-    versions = found.filter_map do |tag, tagged|
-      tag[RELEASE_NUMBER, 1] if tagged == commit
-    end
-    released = versions.map { |version| Gem::Version.new(version) }.reject(&:prerelease?)
+    released = released_on(tags(root, path), commit)
+    released = released_on(listed_tags(remote_tags.call(root, path)), commit) if released.empty?
     raise "#{path}: no release tag on #{commit}" if released.empty?
 
     released.max.to_s
+  end
+
+  # The release versions among `found` tags that name `commit`.
+  def released_on(found, commit)
+    found.filter_map { |tag, tagged| tag[RELEASE_NUMBER, 1] if tagged == commit }
+      .map { |version| Gem::Version.new(version) }.reject(&:prerelease?)
   end
 
   # The submodule paths .gitmodules lists.

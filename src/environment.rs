@@ -146,6 +146,11 @@ impl Environment {
             .define_named(name, value);
     }
 
+    /// `Scope::hand_block` on the current scope.
+    pub fn hand_block(&mut self, block: Object) {
+        self.current_scope_ref().borrow_mut().hand_block(block);
+    }
+
     /// `Scope::assign_own` on the current scope.
     pub fn assign_own(&mut self, name: &str, value: Object) -> bool {
         self.current_scope_ref()

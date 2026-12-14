@@ -211,10 +211,7 @@ impl VirtualMachine {
         let result = (|| -> Result<Object, MetorexError> {
             self.environment_mut().define_named("self", self_value);
             if let Some(block_value) = block {
-                self.environment_mut()
-                    .define_named("block_given?", Object::Bool(true));
-                self.environment_mut()
-                    .define_named("__block__", block_value);
+                self.environment_mut().hand_block(block_value);
             }
             let positional_end = arguments.len() - passed.as_ref().map_or(0, |held| held.count);
             self.hold_method_frame(method, false);

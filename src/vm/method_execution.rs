@@ -1190,20 +1190,10 @@ impl VirtualMachine {
             // in, which is why Ruby answers false there however the method
             // is called.
             let from_a_block = method.provenance.captured_vars.is_some();
-            let inherits_block_given = method
-                .provenance
-                .captured_vars
-                .as_ref()
-                .is_some_and(|captured| captured.holds_block_given());
-            // A method's scope sits under the root one, which answers false,
-            // so only a true answer is bound here.
-            if !inherits_block_given && block.is_some() && !from_a_block {
-                self.environment_mut()
-                    .define_named("block_given?", Object::Bool(true));
-            }
+            // A method's scope sits under the root one, which answers false
+            // to `block_given?`, so only a block given is bound here.
             if let Some(block_value) = block.as_ref().filter(|_| !from_a_block) {
-                self.environment_mut()
-                    .define_named("__block__", block_value.clone());
+                self.environment_mut().hand_block(block_value.clone());
             }
 
             // The named &block parameter is bound after the others, since a
