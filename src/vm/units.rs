@@ -226,13 +226,23 @@ impl crate::vm::VirtualMachine {
     /// The scope binds only its own names by name so far, unless `closed_over`
     /// says a block's names are bound in it too.
     pub(crate) fn hold_method_frame(&self, method: &crate::object::Method, closed_over: bool) {
-        if let Compiled::Unit(unit) = &*self.method_unit(&method.unit, &method.body, method)
-            && let Some(layout) = &unit.frame_layout
-        {
+        if let Some(layout) = self.method_frame_layout(method) {
             let mut scope = self.environment().current_scope_ref().borrow_mut();
             if scope.is_method_boundary() {
-                scope.attach_frame(layout, closed_over);
+                scope.attach_frame(&layout, closed_over);
             }
+        }
+    }
+
+    /// The places `method`'s body holds its parameters and locals in, when
+    /// it compiles to a unit holding them by place.
+    pub(crate) fn method_frame_layout(
+        &self,
+        method: &crate::object::Method,
+    ) -> Option<Rc<crate::scope::FrameLayout>> {
+        match &*self.method_unit(&method.unit, &method.body, method) {
+            Compiled::Unit(unit) => unit.frame_layout.clone(),
+            Compiled::Refused(_) => None,
         }
     }
 

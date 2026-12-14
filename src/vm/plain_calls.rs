@@ -202,19 +202,16 @@ impl VirtualMachine {
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
     ) -> Result<Object, MetorexError> {
-        self.environment_mut().push_isolated_scope();
         let block = self.pending_block.take();
+        let layout = self.method_frame_layout(method);
+        self.environment_mut()
+            .enter_method_scope(self_value, block, layout.as_ref());
         let saved_class_var_home = std::mem::take(&mut self.class_var_home);
         let saved_file = self.enter_method_file(method);
         let opened = self.open_method_frame(method, method.definee.clone());
         let frame = opened.frame;
         let result = (|| -> Result<Object, MetorexError> {
-            self.environment_mut().define_named("self", self_value);
-            if let Some(block_value) = block {
-                self.environment_mut().hand_block(block_value);
-            }
             let positional_end = arguments.len() - passed.as_ref().map_or(0, |held| held.count);
-            self.hold_method_frame(method, false);
             bind_params(
                 self,
                 &method.parameters,

@@ -507,15 +507,46 @@ impl Scope {
     /// `block_given?` read.
     pub fn hand_block(&mut self, block: Object) {
         self.version = next_version();
-        let cell = match self.spare_cells.pop() {
+        self.block_cell = Some(self.spare_cell_holding(block));
+        self.given_cell = Some(BLOCK_GIVEN_CELL.with(Rc::clone));
+    }
+
+    /// A cell holding `value`, one this scope let go of earlier when it
+    /// has one.
+    fn spare_cell_holding(&mut self, value: Object) -> Rc<RefCell<Object>> {
+        match self.spare_cells.pop() {
             Some(cell) => {
-                *cell.borrow_mut() = block;
+                *cell.borrow_mut() = value;
                 cell
             }
-            None => Rc::new(RefCell::new(block)),
-        };
-        self.block_cell = Some(cell);
-        self.given_cell = Some(BLOCK_GIVEN_CELL.with(Rc::clone));
+            None => Rc::new(RefCell::new(value)),
+        }
+    }
+
+    /// Make this emptied scope the one a method's body runs in under
+    /// `parent`, binding `receiver` as `self`, the block the call was
+    /// given, and `layout`'s locals by place.
+    pub fn enter_method(
+        &mut self,
+        parent: Rc<RefCell<Scope>>,
+        receiver: Object,
+        block: Option<Object>,
+        layout: Option<&Rc<FrameLayout>>,
+    ) {
+        self.parent = Some(parent);
+        self.is_method_boundary = true;
+        self.self_cell = Some(self.spare_cell_holding(receiver));
+        if let Some(block) = block {
+            self.block_cell = Some(self.spare_cell_holding(block));
+            self.given_cell = Some(BLOCK_GIVEN_CELL.with(Rc::clone));
+        }
+        if let Some(layout) = layout {
+            let locals = self.frame_locals.get_mut();
+            locals.clear();
+            locals.resize_with(layout.names.len(), || FrameLocal::Reserved(None));
+            self.frame = Some(Rc::clone(layout));
+        }
+        self.version = next_version();
     }
 
     /// Whether this scope holds `layout`'s locals by place.
@@ -757,10 +788,16 @@ impl Scope {
 
     /// Let go of everything this scope, which nothing holds any more,
     /// binds or reads through, so what its locals held can be freed while
-    /// it waits to be used again. It takes a new version, so nothing
-    /// compared against an earlier version takes it for the scope it was.
+    /// it waits to be used again. The push that takes it again gives it a
+    /// new version, so nothing compared against an earlier version takes it
+    /// for the scope it was.
     pub fn empty(&mut self) {
-        for (name, cell) in self.variables.drain(..) {
+        let bound_by_name = if self.variables.is_empty() {
+            None
+        } else {
+            Some(self.variables.drain(..))
+        };
+        for (name, cell) in bound_by_name.into_iter().flatten() {
             if self.spare_bindings.len() < SPARE_BINDINGS
                 && Rc::strong_count(&cell) == 1
                 && Rc::weak_count(&cell) == 0
@@ -772,7 +809,9 @@ impl Scope {
         self.parent = None;
         self.is_method_boundary = false;
         self.self_in_variables = false;
-        self.inherited_names.clear();
+        if !self.inherited_names.is_empty() {
+            self.inherited_names.clear();
+        }
         if !self.hidden_names.is_empty() {
             self.hidden_names.clear();
         }
@@ -813,7 +852,6 @@ impl Scope {
             }
             self.bound_before_frame = 0;
         }
-        self.version = next_version();
     }
 
     /// Put this emptied scope under `parent`.
@@ -841,14 +879,7 @@ impl Scope {
     pub fn define_named(&mut self, name: &str, value: Object) {
         self.version = next_version();
         if name == SELF {
-            let cell = match self.spare_cells.pop() {
-                Some(cell) => {
-                    *cell.borrow_mut() = value;
-                    cell
-                }
-                None => Rc::new(RefCell::new(value)),
-            };
-            self.self_cell = Some(cell);
+            self.self_cell = Some(self.spare_cell_holding(value));
             return;
         }
         note_bound(name);

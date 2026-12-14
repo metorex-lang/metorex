@@ -82,6 +82,26 @@ impl Environment {
         self.depth += 1;
     }
 
+    /// Pushes the scope a method's body runs in, as `push_isolated_scope`
+    /// does, binding what `Scope::enter_method` binds.
+    pub fn enter_method_scope(
+        &mut self,
+        receiver: Object,
+        block: Option<Object>,
+        layout: Option<&Rc<crate::scope::FrameLayout>>,
+    ) {
+        let global = Rc::clone(&self.scopes[0]);
+        let scope = match self.spare.pop() {
+            Some(scope) => scope,
+            None => Rc::new(RefCell::new(Scope::with_parent(Rc::clone(&global)))),
+        };
+        scope
+            .borrow_mut()
+            .enter_method(global, receiver, block, layout);
+        self.scopes.push(scope);
+        self.depth += 1;
+    }
+
     /// Pops the current scope from the stack
     /// Returns whether a scope was popped, which it is not at the global scope
     /// Note: The global scope can never be popped

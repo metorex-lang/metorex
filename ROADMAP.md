@@ -271,6 +271,12 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
     - Acceptance: `with_call_frame` and `answered_natively_first` take under 0.1% of the samples below the benchmark's block in send_rubyfunc_block's and keyword_args's profiles
   - [ ] A method body runs without a `Scope` of its own: `self`, the block, and the locals live in the run's frame, and a `Scope` is made only when `binding`, `eval`, a block literal, or `local_variables` asks for one
     - Acceptance: `push_isolated_scope`, `pop_scope`, and `define_named` are absent from send_rubyfunc_block's, keyword_args's, and send_bmethod's profiles
+    - [x] A plain method's scope is entered with `self`, the block, and its frame's places bound in one step
+      - Acceptance: `hand_block` and `hold_method_frame` are absent from send_rubyfunc_block's profile, and `define_named` appears there only under block execution
+    - [ ] A method body that never asks for its scope runs with `self`, the block, and its locals held in the run, and a `Scope` is made when `binding`, `eval`, a block literal, `local_variables`, or a caller's binding asks for one
+      - Acceptance: `push_isolated_scope`, `pop_scope`, and `enter_method_scope` are absent from keyword_args's profile
+    - [ ] A block's body runs its parameters in the run as a method's body does
+      - Acceptance: `define_named` and `bind_block_params` are absent from send_rubyfunc_block's and send_bmethod's profiles
   - [ ] A block literal handed to a call becomes a `Block` object only when the callee takes it as one, through `&block`, `proc`, or `Proc.new`
     - Acceptance: `evaluate_block_literal` is absent from send_rubyfunc_block's profile
   - [ ] Machine code calls a method its call site has cached by entering the callee's run directly, and reads a constant from its site's cache without calling into the interpreter
