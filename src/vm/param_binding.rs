@@ -123,10 +123,7 @@ fn bind_frame_place(
     name: &str,
     value: Object,
 ) -> Result<(), Object> {
-    vm.environment()
-        .current_scope_ref()
-        .borrow_mut()
-        .bind_frame_place(place, name, value)
+    vm.environment_mut().bind_frame_place(place, name, value)
 }
 
 /// Bind positional parameters to arguments, handling variadic (splat) parameters.
@@ -251,11 +248,7 @@ pub(crate) fn bind_params(
             bind_positional_param(vm, params, i, value, true)?;
         }
     } else {
-        let by_place = vm
-            .environment()
-            .current_scope_ref()
-            .borrow()
-            .frame_leads_with(params);
+        let by_place = vm.environment().frame_leads_with(params);
         for i in 0..params.len() {
             let value = if i < positional.len() {
                 positional[i].clone()
@@ -266,11 +259,7 @@ pub(crate) fn bind_params(
                 bind_positional_param(vm, params, i, value, false)?;
                 continue;
             }
-            let unbound = vm
-                .environment()
-                .current_scope_ref()
-                .borrow_mut()
-                .bind_frame_parameter(i, value);
+            let unbound = vm.environment_mut().bind_frame_parameter(i, value);
             if let Err(value) = unbound {
                 define_positional_param(vm, &params[i], value)?;
             }

@@ -2,8 +2,6 @@
 //!
 //! This module provides call frame information used for debugging and stack traces.
 
-use crate::scope::Scope;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 /// What kind of code a frame is running, which is what `__callee__` and
@@ -53,7 +51,7 @@ pub struct CallFrame {
     /// defined on.
     owner_class: Option<Rc<crate::class::Class>>,
     /// The scope that was current when the frame was pushed.
-    entering_scope: Option<Rc<RefCell<Scope>>>,
+    entering_scope: Option<crate::environment::Standing>,
     /// What a backtrace names the frame, where that is not its name: a
     /// method `define_method` made from a block is named as the block.
     label: Option<Rc<str>>,
@@ -244,14 +242,14 @@ impl CallFrame {
         self.owner_path.as_ref()
     }
 
-    /// Record the scope that was current when the frame was pushed.
-    pub(crate) fn entered_from(&mut self, scope: Rc<RefCell<Scope>>) {
-        self.entering_scope = Some(scope);
+    /// Record where the code making the call stood when the frame was
+    /// pushed.
+    pub(crate) fn entered_from(&mut self, standing: crate::environment::Standing) {
+        self.entering_scope = Some(standing);
     }
 
-    /// The scope that was current when the frame was pushed, which is the
-    /// scope of the code that made the call.
-    pub(crate) fn entering_scope(&self) -> Option<Rc<RefCell<Scope>>> {
-        self.entering_scope.clone()
+    /// Where the code that made the call stood when the frame was pushed.
+    pub(crate) fn entering_scope(&self) -> Option<&crate::environment::Standing> {
+        self.entering_scope.as_ref()
     }
 }

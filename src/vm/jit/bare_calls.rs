@@ -313,11 +313,15 @@ impl VirtualMachine {
         Some((class, looked_up_from))
     }
 
-    /// `self` and the root scope. `self` is the current scope's, or what a
-    /// bare `self` reads when the current scope holds none, and None when
-    /// the current scope holds `self` without a value.
+    /// `self` and the root scope. `self` is the method frame's or the
+    /// current scope's, or what a bare `self` reads when the current scope
+    /// holds none, and None when the current scope holds `self` without a
+    /// value.
     fn receiver_and_root(&self) -> Option<(Object, Rc<RefCell<Scope>>)> {
         let environment = self.environment();
+        if let Some(receiver) = environment.bare_receiver() {
+            return Some((receiver, Rc::clone(environment.root_scope())));
+        }
         let scope = environment.current_scope_ref().borrow();
         let receiver = match scope.own_value("self") {
             Some(receiver) => receiver,

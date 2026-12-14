@@ -150,7 +150,7 @@ impl VirtualMachine {
             .entered_at(position.line as usize, position.column as usize)
             .owned_by(allocation_owner)
             .with_source_file(frame_file);
-        frame.entered_from(self.environment.current_scope());
+        frame.entered_from(self.environment.standing());
         self.call_stack.push(frame);
         self.park_last_match_and_line();
         let traced_receiver = receiver.clone();
@@ -205,7 +205,7 @@ impl VirtualMachine {
         let block = self.pending_block.take();
         let layout = self.method_frame_layout(method);
         self.environment_mut()
-            .enter_method_scope(self_value, block, layout.as_ref());
+            .enter_method_frame(self_value, block, layout.as_ref());
         let saved_class_var_home = std::mem::take(&mut self.class_var_home);
         let saved_file = self.enter_method_file(method);
         let opened = self.open_method_frame(method, method.definee.clone());
@@ -243,7 +243,7 @@ impl VirtualMachine {
                 .call_native_function("binding_kernel", Vec::new(), Position::new(0, 0, 0))
                 .ok();
         }
-        self.environment_mut().pop_scope();
+        self.environment_mut().leave_method_frame();
         returned_to(frame, result)
     }
 }

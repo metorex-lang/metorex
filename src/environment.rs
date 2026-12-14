@@ -2,8 +2,8 @@
 // This module implements a stack-based scope management system
 
 use crate::object::Object;
-use crate::scope::Scope;
-use std::cell::RefCell;
+use crate::scope::{FrameLayout, FrameSpares, MethodFrame, Scope};
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 /// Represents the environment with a stack of scopes
@@ -11,14 +11,42 @@ use std::rc::Rc;
 #[derive(Debug)]
 pub struct Environment {
     /// Stack of scopes, with the top being the current scope
-    scopes: Vec<Rc<RefCell<Scope>>>,
+    entries: Vec<Entry>,
+
+    /// The scope every other one reads through last.
+    root: Rc<RefCell<Scope>>,
 
     /// Current depth in the scope stack (0 = global scope)
     depth: usize,
 
     /// Scopes popped while nothing else held them, which a push takes
     /// rather than allocating one.
-    spare: Vec<Rc<RefCell<Scope>>>,
+    spare: RefCell<Vec<Rc<RefCell<Scope>>>>,
+
+    /// What method frames let go of, for the next frames to take.
+    frame_spares: FrameSpares,
+}
+
+/// One level of the stack: a scope, or a method body's frame, which has a
+/// scope only once something asked for one.
+#[derive(Debug)]
+enum Entry {
+    Scope(Rc<RefCell<Scope>>),
+    Method(MethodEntry),
+}
+
+#[derive(Debug)]
+struct MethodEntry {
+    frame: MethodFrame,
+    scope: OnceCell<Rc<RefCell<Scope>>>,
+}
+
+/// Where the code making a call stood: its scope, or the depth of a method
+/// frame not yet given one, which `Environment::scope_at` makes it.
+#[derive(Debug, Clone)]
+pub enum Standing {
+    Scope(Rc<RefCell<Scope>>),
+    Depth(usize),
 }
 
 /// How many popped scopes an environment keeps for the next pushes.
@@ -29,9 +57,11 @@ impl Environment {
     pub fn new() -> Self {
         let global_scope = Rc::new(RefCell::new(Scope::new()));
         Environment {
-            scopes: vec![global_scope],
+            entries: vec![Entry::Scope(Rc::clone(&global_scope))],
+            root: global_scope,
             depth: 0,
-            spare: Vec::new(),
+            spare: RefCell::new(Vec::new()),
+            frame_spares: FrameSpares::default(),
         }
     }
 
@@ -39,30 +69,31 @@ impl Environment {
     /// locals of a frame further out than the running one.
     pub fn viewing(&self, scope: Rc<RefCell<Scope>>) -> Self {
         let global = self.global_scope();
-        let scopes = if Rc::ptr_eq(&global, &scope) {
-            vec![global]
-        } else {
-            vec![global, scope]
-        };
+        let mut entries = vec![Entry::Scope(Rc::clone(&global))];
+        if !Rc::ptr_eq(&global, &scope) {
+            entries.push(Entry::Scope(scope));
+        }
         Environment {
-            depth: scopes.len() - 1,
-            scopes,
-            spare: Vec::new(),
+            depth: entries.len() - 1,
+            entries,
+            root: global,
+            spare: RefCell::new(Vec::new()),
+            frame_spares: FrameSpares::default(),
         }
     }
 
     /// Pushes a new scope onto the stack
     /// The new scope's parent will be the current top scope
     pub fn push_scope(&mut self) {
-        let parent = self.scopes.last().unwrap().clone();
+        let parent = self.current_scope();
         let new_scope = self.scope_under(parent);
-        self.scopes.push(new_scope);
+        self.entries.push(Entry::Scope(new_scope));
         self.depth += 1;
     }
 
     /// A fresh scope under `parent`, a spare one when there is one.
     fn scope_under(&mut self, parent: Rc<RefCell<Scope>>) -> Rc<RefCell<Scope>> {
-        match self.spare.pop() {
+        match self.spare.get_mut().pop() {
             Some(scope) => {
                 scope.borrow_mut().renew(parent);
                 scope
@@ -75,30 +106,26 @@ impl Environment {
     /// scope, not the caller's scope, so local variable assignment inside a
     /// method body cannot accidentally modify the caller's variables.
     pub fn push_isolated_scope(&mut self) {
-        let global = self.scopes[0].clone();
-        let new_scope = self.scope_under(global);
+        let new_scope = self.scope_under(Rc::clone(&self.root));
         new_scope.borrow_mut().mark_method_boundary();
-        self.scopes.push(new_scope);
+        self.entries.push(Entry::Scope(new_scope));
         self.depth += 1;
     }
 
-    /// Pushes the scope a method's body runs in, as `push_isolated_scope`
-    /// does, binding what `Scope::enter_method` binds.
-    pub fn enter_method_scope(
+    /// Enter a method body run on `receiver` with `block`, holding
+    /// `layout`'s locals, which is given a scope under the root, as
+    /// `push_isolated_scope` pushes, once something asks for one.
+    pub fn enter_method_frame(
         &mut self,
         receiver: Object,
         block: Option<Object>,
-        layout: Option<&Rc<crate::scope::FrameLayout>>,
+        layout: Option<&Rc<FrameLayout>>,
     ) {
-        let global = Rc::clone(&self.scopes[0]);
-        let scope = match self.spare.pop() {
-            Some(scope) => scope,
-            None => Rc::new(RefCell::new(Scope::with_parent(Rc::clone(&global)))),
-        };
-        scope
-            .borrow_mut()
-            .enter_method(global, receiver, block, layout);
-        self.scopes.push(scope);
+        let frame = MethodFrame::new(receiver, block, layout, &mut self.frame_spares);
+        self.entries.push(Entry::Method(MethodEntry {
+            frame,
+            scope: OnceCell::new(),
+        }));
         self.depth += 1;
     }
 
@@ -106,40 +133,229 @@ impl Environment {
     /// Returns whether a scope was popped, which it is not at the global scope
     /// Note: The global scope can never be popped
     pub fn pop_scope(&mut self) -> bool {
-        if self.scopes.len() <= 1 {
-            // Cannot pop the global scope
-            return false;
-        }
+        self.pop_entry()
+    }
 
-        self.depth -= 1;
-        let Some(popped) = self.scopes.pop() else {
+    /// Leave the method frame `enter_method_frame` entered.
+    pub fn leave_method_frame(&mut self) {
+        self.pop_entry();
+    }
+
+    #[inline(always)]
+    fn pop_entry(&mut self) -> bool {
+        let above_root = self.entries.len() > 1;
+        let Some(top) = self.entries.pop_if(|_| above_root) else {
             return false;
+        };
+        self.depth -= 1;
+        let popped = match top {
+            Entry::Scope(scope) => scope,
+            Entry::Method(entry) => {
+                let made = entry.scope.into_inner();
+                entry.frame.release(&mut self.frame_spares);
+                match made {
+                    Some(scope) => scope,
+                    None => return true,
+                }
+            }
         };
         // A scope something still holds, a block's binding or a kept block
         // among them, is left to it.
+        let spare = self.spare.get_mut();
         if Rc::strong_count(&popped) == 1
             && Rc::weak_count(&popped) == 0
-            && self.spare.len() < SPARE_SCOPES
+            && spare.len() < SPARE_SCOPES
         {
             popped.borrow_mut().empty();
-            self.spare.push(popped);
+            spare.push(popped);
         }
         true
     }
 
+    /// The scope of `entry`, made for it when it is a method frame given
+    /// none yet.
+    fn scope_of<'a>(&'a self, entry: &'a Entry) -> &'a Rc<RefCell<Scope>> {
+        match entry {
+            Entry::Scope(scope) => scope,
+            Entry::Method(method) => method.scope.get_or_init(|| self.make_method_scope(method)),
+        }
+    }
+
+    #[inline(never)]
+    fn make_method_scope(&self, method: &MethodEntry) -> Rc<RefCell<Scope>> {
+        let spare = self.spare.borrow_mut().pop();
+        method.frame.make_scope(&self.root, spare)
+    }
+
+    /// The method frame execution stands in, while it has no scope. Only
+    /// its own method's unit runs in it: a block, `eval`, or another
+    /// method's body runs in a scope or frame of its own.
+    fn bare_frame(&self) -> Option<&MethodFrame> {
+        match self.entries.last() {
+            Some(Entry::Method(method)) if method.scope.get().is_none() => Some(&method.frame),
+            _ => None,
+        }
+    }
+
+    /// The receiver of the method frame execution stands in, while it has
+    /// no scope.
+    pub fn bare_receiver(&self) -> Option<Object> {
+        self.bare_frame().map(MethodFrame::receiver)
+    }
+
+    /// `bare_frame`, to write to, with what frames let go of.
+    fn bare_frame_mut(&mut self) -> Option<(&mut MethodFrame, &mut FrameSpares)> {
+        match self.entries.last_mut() {
+            Some(Entry::Method(method)) if method.scope.get().is_none() => {
+                Some((&mut method.frame, &mut self.frame_spares))
+            }
+            _ => None,
+        }
+    }
+
+    /// Where execution stands, for a call made from here to record.
+    pub fn standing(&self) -> Standing {
+        match self.entries.last() {
+            Some(Entry::Method(method)) if method.scope.get().is_none() => {
+                Standing::Depth(self.entries.len() - 1)
+            }
+            _ => Standing::Scope(self.current_scope()),
+        }
+    }
+
+    /// The scope of where `standing` says a call was made from.
+    pub fn scope_at(&self, standing: &Standing) -> Rc<RefCell<Scope>> {
+        match standing {
+            Standing::Scope(scope) => Rc::clone(scope),
+            Standing::Depth(depth) => Rc::clone(self.scope_of(&self.entries[*depth])),
+        }
+    }
+
+    /// Have the method frame or method scope execution stands in hold
+    /// `layout`'s locals by place, answering whether it holds them.
+    pub fn hold_frame(&self, layout: &Rc<FrameLayout>) -> bool {
+        if let Some(frame) = self.bare_frame() {
+            debug_assert!(frame.holds_frame(layout));
+            return true;
+        }
+        let mut scope = self.current_scope_ref().borrow_mut();
+        scope.holds_frame(layout)
+            || (scope.is_method_boundary() && scope.attach_frame(layout, true))
+    }
+
+    /// The cell of the local at `place` among `layout`'s, binding one
+    /// holding nil when it is reserved, when execution stands in the method
+    /// frame or scope holding them by place.
+    pub fn frame_cell(
+        &self,
+        layout: &Rc<FrameLayout>,
+        place: usize,
+    ) -> Option<Rc<RefCell<Object>>> {
+        if let Some(frame) = self.bare_frame() {
+            debug_assert!(frame.holds_frame(layout));
+            return frame.frame_cell(place);
+        }
+        let scope = self.current_scope_ref().borrow();
+        if scope.holds_frame(layout) {
+            scope.frame_cell(place)
+        } else {
+            None
+        }
+    }
+
+    /// Write `value` to the local at `place` among `layout`'s, answering
+    /// its cell, or the value back when execution stands in no method frame
+    /// or scope holding them by place.
+    pub fn assign_frame_local(
+        &mut self,
+        layout: &Rc<FrameLayout>,
+        place: usize,
+        value: Object,
+    ) -> Result<Rc<RefCell<Object>>, Object> {
+        if let Some((frame, spares)) = self.bare_frame_mut() {
+            debug_assert!(frame.holds_frame(layout));
+            return frame
+                .assign_frame_local(place, value.clone(), spares)
+                .ok_or(value);
+        }
+        let mut scope = self.current_scope_ref().borrow_mut();
+        if !scope.holds_frame(layout) {
+            return Err(value);
+        }
+        scope.assign_frame_local(place, value.clone()).ok_or(value)
+    }
+
+    /// Unhoist the local at `place` among `layout`'s, answering whether
+    /// execution stands in a method frame or scope holding them by place.
+    pub fn unhoist_frame_local(&mut self, layout: &Rc<FrameLayout>, place: usize) -> bool {
+        if let Some((frame, spares)) = self.bare_frame_mut() {
+            debug_assert!(frame.holds_frame(layout));
+            return frame.unhoist_frame_local(place, spares);
+        }
+        let mut scope = self.current_scope_ref().borrow_mut();
+        scope.holds_frame(layout) && scope.unhoist_frame_local(place)
+    }
+
+    /// `Scope::bind_frame_place` where execution stands.
+    pub fn bind_frame_place(
+        &mut self,
+        place: usize,
+        name: &str,
+        value: Object,
+    ) -> Result<(), Object> {
+        if let Some((frame, spares)) = self.bare_frame_mut() {
+            return frame.bind_frame_place(place, name, value, spares);
+        }
+        self.current_scope_ref()
+            .borrow_mut()
+            .bind_frame_place(place, name, value)
+    }
+
+    /// `Scope::frame_leads_with` where execution stands.
+    pub fn frame_leads_with(&self, parameters: &[String]) -> bool {
+        match self.bare_frame() {
+            Some(frame) => frame.frame_leads_with(parameters),
+            None => self
+                .current_scope_ref()
+                .borrow()
+                .frame_leads_with(parameters),
+        }
+    }
+
+    /// `Scope::bind_frame_parameter` where execution stands.
+    pub fn bind_frame_parameter(&mut self, place: usize, value: Object) -> Result<(), Object> {
+        if let Some((frame, spares)) = self.bare_frame_mut() {
+            frame.assign_frame_local(place, value, spares);
+            return Ok(());
+        }
+        self.current_scope_ref()
+            .borrow_mut()
+            .bind_frame_parameter(place, value)
+    }
+
+    /// `Scope::bind_frame_named` where execution stands.
+    pub fn bind_frame_named(&mut self, name: &str, value: Object) -> Result<(), Object> {
+        if let Some((frame, spares)) = self.bare_frame_mut() {
+            return frame.bind_frame_named(name, value, spares);
+        }
+        self.current_scope_ref()
+            .borrow_mut()
+            .bind_frame_named(name, value)
+    }
+
     /// The scope every other one reads through last.
     pub fn root_scope(&self) -> &Rc<RefCell<Scope>> {
-        &self.scopes[0]
+        &self.root
     }
 
     /// The current scope, borrowed rather than shared.
     pub fn current_scope_ref(&self) -> &Rc<RefCell<Scope>> {
-        self.scopes.last().unwrap()
+        self.scope_of(self.entries.last().unwrap())
     }
 
     /// Returns a reference to the current (top) scope
     pub fn current_scope(&self) -> Rc<RefCell<Scope>> {
-        self.scopes.last().unwrap().clone()
+        Rc::clone(self.current_scope_ref())
     }
 
     /// Returns the current scope depth
@@ -150,7 +366,7 @@ impl Environment {
 
     /// Returns a reference to the global scope
     pub fn global_scope(&self) -> Rc<RefCell<Scope>> {
-        self.scopes[0].clone()
+        Rc::clone(&self.root)
     }
 
     /// Defines a variable in the current scope
@@ -230,6 +446,11 @@ impl Environment {
 
     /// Gets a variable value by traversing the scope chain from the current scope
     pub fn get(&self, name: &str) -> Option<Object> {
+        if let Some(frame) = self.bare_frame() {
+            return frame
+                .get_here(name)
+                .or_else(|| self.root.borrow().get(name));
+        }
         self.current_scope_ref().borrow().get(name)
     }
 
@@ -240,6 +461,11 @@ impl Environment {
         name: &str,
         root_lacks: &std::cell::Cell<(usize, u64)>,
     ) -> Option<Object> {
+        if let Some(frame) = self.bare_frame() {
+            return frame
+                .get_here(name)
+                .or_else(|| self.root.borrow().get_through(name, root_lacks));
+        }
         self.current_scope_ref()
             .borrow()
             .get_through(name, root_lacks)
@@ -308,7 +534,7 @@ impl Environment {
         if self.current_scope_ref().borrow().is_root() {
             return false;
         }
-        let Some(root_ref) = self.scopes[0].borrow().own_var_ref(name) else {
+        let Some(root_ref) = self.root.borrow().own_var_ref(name) else {
             return false;
         };
         self.get_ref(name)

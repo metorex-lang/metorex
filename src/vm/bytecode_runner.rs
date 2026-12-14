@@ -432,13 +432,8 @@ impl VirtualMachine {
             return None;
         }
         let by_place = unit.frame_layout.as_ref().and_then(|layout| {
-            let place = layout.place_for_slot(slot)?;
-            let scope = self.environment().current_scope_ref().borrow();
-            if scope.holds_frame(layout) {
-                scope.frame_cell(place)
-            } else {
-                None
-            }
+            self.environment()
+                .frame_cell(layout, layout.place_for_slot(slot)?)
         });
         let cell = match by_place {
             Some(cell) => cell,
@@ -455,7 +450,7 @@ impl VirtualMachine {
     /// holds `unit`'s locals by place, answering the local's cell, or the
     /// value back when no scope holds them.
     fn assign_by_place(
-        &self,
+        &mut self,
         unit: &Unit,
         slot: usize,
         value: Object,
@@ -466,24 +461,20 @@ impl VirtualMachine {
         let Some(place) = layout.place_for_slot(slot) else {
             return Err(value);
         };
-        let mut scope = self.environment().current_scope_ref().borrow_mut();
-        if !scope.holds_frame(layout) {
-            return Err(value);
-        }
-        scope.assign_frame_local(place, value.clone()).ok_or(value)
+        self.environment_mut()
+            .assign_frame_local(layout, place, value)
     }
 
     /// Unhoist the local in `slot` through the scope execution stands in
     /// when it holds `unit`'s locals by place, answering whether it does.
-    fn unhoist_by_place(&self, unit: &Unit, slot: usize) -> bool {
+    fn unhoist_by_place(&mut self, unit: &Unit, slot: usize) -> bool {
         let Some(layout) = &unit.frame_layout else {
             return false;
         };
         let Some(place) = layout.place_for_slot(slot) else {
             return false;
         };
-        let mut scope = self.environment().current_scope_ref().borrow_mut();
-        scope.holds_frame(layout) && scope.unhoist_frame_local(place)
+        self.environment_mut().unhoist_frame_local(layout, place)
     }
 
     /// Say that the assignment of the local in `slot` has begun, unless

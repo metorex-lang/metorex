@@ -1572,3 +1572,14 @@ fn a_trace_switched_on_inside_a_method_body_hears_that_method_return() {
         "[[:start, :started, :started]]\nrefused start\ndone\n"
     );
 }
+
+#[test]
+fn a_method_body_reads_its_locals_receiver_and_block_through_what_asks_for_its_scope() {
+    let output = run_example("methods/scope_made_on_request.rb");
+    assert_eq!(
+        output,
+        "[[:first, :second, :third, :total], 7, 10]\n\
+         [[:first, :second, :third, :total], 18, 50]\n\
+         104\n[true, 14]\nfalse\n[true, \"label\"]\n42\n[\"local-variable\", nil]\n"
+    );
+}

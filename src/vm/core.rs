@@ -1449,7 +1449,7 @@ impl VirtualMachine {
         F: FnOnce(&mut Self) -> R,
         R: 'static,
     {
-        frame.entered_from(self.environment.current_scope());
+        frame.entered_from(self.environment.standing());
         self.call_stack.push(frame);
         let result = action(self);
         if let Some(Err(error)) = (&result as &dyn std::any::Any)
@@ -1609,7 +1609,7 @@ impl VirtualMachine {
     /// Push a frame that stays until it is popped, for scopes whose body is
     /// run by a loop rather than a single closure.
     pub(crate) fn call_stack_push(&mut self, mut frame: CallFrame) {
-        frame.entered_from(self.environment.current_scope());
+        frame.entered_from(self.environment.standing());
         self.call_stack.push(frame);
     }
 

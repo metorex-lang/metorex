@@ -99,7 +99,9 @@ impl VirtualMachine {
         let kept = self.call_stack.len() - running;
         let viewed = match running {
             0 => None,
-            _ => self.call_stack[kept].entering_scope(),
+            _ => self.call_stack[kept]
+                .entering_scope()
+                .map(|standing| self.environment.scope_at(standing)),
         };
         let inner_frames = self.call_stack.split_off(kept);
         let outer_environment = viewed.map(|scope| {

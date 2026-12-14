@@ -249,10 +249,7 @@ impl crate::vm::VirtualMachine {
     /// Have the method scope execution stands in hold `layout`'s locals by
     /// place, answering whether it holds them.
     fn hold_frame(&self, layout: &Rc<crate::scope::FrameLayout>) -> bool {
-        let scope = self.environment().current_scope_ref();
-        let mut scope = scope.borrow_mut();
-        scope.holds_frame(layout)
-            || (scope.is_method_boundary() && scope.attach_frame(layout, true))
+        self.environment().hold_frame(layout)
     }
 
     fn run_compiled(

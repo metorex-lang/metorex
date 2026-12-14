@@ -1501,11 +1501,7 @@ impl VirtualMachine {
                     .as_ref()
                     .map_or(Ok(Object::Nil), |expr| self.evaluate_expression(expr))?,
             };
-            let unbound = self
-                .environment()
-                .current_scope_ref()
-                .borrow_mut()
-                .bind_frame_named(name, value);
+            let unbound = self.environment_mut().bind_frame_named(name, value);
             if let Err(value) = unbound {
                 self.environment_mut().define(name.clone(), value);
             }
