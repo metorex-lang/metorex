@@ -28,8 +28,9 @@ impl VirtualMachine {
             && let Some((_, method)) = self.lookup_method(receiver, method_name)
             && !method.body.is_empty()
             && !self
-                .method_running_stack
+                .running_methods
                 .last()
+                .map(|running| &running.method)
                 .is_some_and(|running| Rc::ptr_eq(running, &method))
             && !is_generated_member_accessor(&method, method_name, members)
             && !self.enumerable_stands_in(receiver, method_name)

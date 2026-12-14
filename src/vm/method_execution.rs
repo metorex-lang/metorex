@@ -86,6 +86,9 @@ impl VirtualMachine {
                 .is_none_or(|written| written.filename.is_none());
         let answered = if traced_as_c {
             self.invoke_native_stub(class, method, receiver, arguments, position)
+        } else if self.enters_plainly(&class, &method, &receiver, &arguments, passed.as_ref()) {
+            self.program_call_pending = false;
+            self.enter_plain_method(class, method, receiver, arguments, passed, position)
         } else {
             self.invoke_method_unguarded(class, method, receiver, arguments, passed, position)
         };
@@ -569,23 +572,23 @@ impl VirtualMachine {
             .parameters
             .iter()
             .any(|name| name.starts_with(crate::object::DESTRUCTURED_GROUP_PREFIX));
-        self.method_arg_stack.push(if destructures {
-            arguments_for_body.clone()
-        } else {
-            Vec::new()
-        });
-        self.method_running_stack.push(Rc::clone(&method));
-        self.method_running_frames.push(None);
-        // Where this method was defined, so a `super` in its body starts from
-        // the right link even when the module has no name.
-        self.method_owner_stack.push(
-            method
+        self.running_methods.push(crate::vm::core::RunningMethod {
+            method: Rc::clone(&method),
+            arguments: if destructures {
+                arguments_for_body.clone()
+            } else {
+                Vec::new()
+            },
+            frame: None,
+            // Where this method was defined, so a `super` in its body starts
+            // from the right link even when the module has no name.
+            owner: method
                 .provenance
                 .alias_origin
                 .clone()
                 .or_else(|| method.owner_class.clone())
                 .or_else(|| Some(Rc::clone(&class))),
-        );
+        });
         // `Module.nesting` inside the body reports where the method was
         // defined, not the scopes open at the call site.
         // A method `define_method` made from a block written at the top level
@@ -692,10 +695,7 @@ impl VirtualMachine {
             self.method_nesting_stack.pop();
         }
         self.class_var_cref_stack.pop();
-        self.method_owner_stack.pop();
-        self.method_arg_stack.pop();
-        self.method_running_stack.pop();
-        self.method_running_frames.pop();
+        self.running_methods.pop();
         match caller_scopes {
             Some(caller_scopes) => {
                 let mut method_scopes =
@@ -904,13 +904,10 @@ impl VirtualMachine {
     /// Note the frame `method`'s body runs under, when it is the method on
     /// top of the running stack.
     fn record_running_frame(&mut self, method: &Method, frame: u64) {
-        if self
-            .method_running_stack
-            .last()
-            .is_some_and(|running| std::ptr::eq(&**running, method))
-            && let Some(slot) = self.method_running_frames.last_mut()
+        if let Some(running) = self.running_methods.last_mut()
+            && std::ptr::eq(&*running.method, method)
         {
-            *slot = Some(frame);
+            running.frame = Some(frame);
         }
     }
 
@@ -942,17 +939,17 @@ impl VirtualMachine {
     /// and last line read. A method of the core library written in Ruby
     /// stands for one MRI writes in C, and sets them in its caller's frame.
     fn in_frame_of_its_own<T>(&mut self, method: &Method, run: impl FnOnce(&mut Self) -> T) -> T {
-        let core_library = method.body_facts.of_the_core_library(|| {
-            method.source_location.as_ref().is_none_or(|written| {
-                written
-                    .filename
-                    .as_deref()
-                    .is_none_or(|file| file == "<internal:prelude>")
-            })
-        });
-        if core_library {
+        if of_the_core_library(method) {
             return run(self);
         }
+        self.park_last_match_and_line();
+        let answered = run(self);
+        self.unpark_last_match_and_line();
+        answered
+    }
+
+    /// Put the caller's `$~` and `$_` aside for a method frame of its own.
+    pub(super) fn park_last_match_and_line(&mut self) {
         let caller = self.last_match_frame();
         // With neither set, nil is what is put aside, and nil is in force
         // already for the method.
@@ -963,7 +960,10 @@ impl VirtualMachine {
         };
         self.parked_last_matches
             .push((caller, held_match, held_line));
-        let answered = run(self);
+    }
+
+    /// Put back the `$~` and `$_` `park_last_match_and_line` set aside.
+    pub(super) fn unpark_last_match_and_line(&mut self) {
         if let Some((_, held_match, held_line)) = self.parked_last_matches.pop() {
             let all_nil = matches!(held_match.view(), View::Nil)
                 && matches!(held_line.view(), View::Nil)
@@ -972,7 +972,6 @@ impl VirtualMachine {
                 self.put_last_match_and_line(held_match, held_line);
             }
         }
-        answered
     }
 
     /// The method frame whose `$~` and `$_` the running code reads: a
@@ -1158,33 +1157,7 @@ impl VirtualMachine {
         // A class variable written in this body belongs to this method's own
         // class, not to a block somewhere up the call stack.
         let saved_class_var_home = std::mem::take(&mut self.class_var_home);
-        // The body runs in the file the method was defined in, which is what
-        // a backtrace entry for a call made from here has to name, and a
-        // literal in it is written in the encoding that file names.
-        let written_in = method
-            .source_location
-            .as_ref()
-            .and_then(|location| location.filename.as_ref());
-        let entered =
-            written_in.map(|named| method.body_facts.entered_file(|| self.entered_file(named)));
-        let current = self.current_source_file.as_ref();
-        let in_its_file = match (&entered, current) {
-            (Some((file, _)), Some(current)) => Rc::ptr_eq(file, current) || file == current,
-            (None, None) => true,
-            _ => false,
-        };
-        let saved_file = if in_its_file {
-            None
-        } else {
-            let (file, encoding) = match entered {
-                Some((file, encoding)) => (Some(Rc::clone(file)), encoding.clone()),
-                None => (None, None),
-            };
-            Some((
-                std::mem::replace(&mut self.current_source_file, file),
-                std::mem::replace(&mut self.current_source_encoding, encoding),
-            ))
-        };
+        let saved_file = self.enter_method_file(method);
 
         // A call of a method written in a measured file is what the methods
         // mode counts.
@@ -1196,26 +1169,8 @@ impl VirtualMachine {
             self.coverage_count_method(&named, &method.name, at.line);
         }
 
-        // A `return` written in a block created inside this body unwinds to
-        // this invocation and no other, so the body runs under an id the
-        // blocks it makes record.
-        let frame = self.next_method_frame;
-        self.next_method_frame += 1;
-        let saved_frame = self.current_method_frame.replace(frame);
-        self.record_running_frame(method, frame);
-        // A block opened in this body belongs to this method, whatever block
-        // the call was made from.
-        let saved_lexical_home = self.lexical_home_frame.take();
-        self.live_frames.push(frame);
-        if let Some(definee) = definee {
-            self.method_definees.insert(
-                frame,
-                (
-                    self.def_scope_stack.len(),
-                    crate::vm::core::Definee::Class(definee),
-                ),
-            );
-        }
+        let opened = self.open_method_frame(method, definee);
+        let frame = opened.frame;
 
         let result = (|| -> Result<Object, MetorexError> {
             self.environment_mut()
@@ -1333,15 +1288,9 @@ impl VirtualMachine {
         if let Some(previous) = saved_def_scope {
             self.def_scope_stack = previous;
         }
-        if let Some((file, encoding)) = saved_file {
-            self.current_source_file = file;
-            self.current_source_encoding = encoding;
-        }
+        self.leave_method_file(saved_file);
         self.class_var_home = saved_class_var_home;
-        self.current_method_frame = saved_frame;
-        self.lexical_home_frame = saved_lexical_home;
-        self.method_definees.remove(&frame);
-        self.leave_live_frame(frame);
+        self.close_method_frame(opened);
         // A trace reading `binding` off a `return` event sees the method's
         // own locals, which are gone once the scope is popped.
         if !self.tracepoints.is_empty() {
@@ -1350,24 +1299,7 @@ impl VirtualMachine {
                 .ok();
         }
         self.environment_mut().pop_scope();
-        match result {
-            Err(MetorexError::NonLocalReturn {
-                value,
-                location,
-                home_frame,
-            }) => {
-                if home_frame.is_some_and(|home| home != frame) {
-                    Err(MetorexError::NonLocalReturn {
-                        value,
-                        location,
-                        home_frame,
-                    })
-                } else {
-                    Ok(value)
-                }
-            }
-            other => other,
-        }
+        returned_to(frame, result)
     }
 
     /// Execute the body of a method written at the top level within a fresh
@@ -1565,7 +1497,7 @@ impl VirtualMachine {
     /// Bind each keyword parameter to the value among `values` its source
     /// names, or to its default when it has none, in its place among the
     /// method's locals.
-    fn bind_passed_keywords(
+    pub(super) fn bind_passed_keywords(
         &mut self,
         keyword_parameters: &[(String, Option<Expression>)],
         sources: &[Option<usize>],
@@ -1673,7 +1605,20 @@ impl VirtualMachine {
 /// name for a call on `class`, or on `called_on_module` itself, under the
 /// method state `state`. The class's ancestors were looked at when the miss
 /// was recorded, and they do not change.
-fn known_native_miss(
+/// Whether `method` is one of the core library's written in Ruby, which
+/// stands for one MRI writes in C.
+pub(super) fn of_the_core_library(method: &Method) -> bool {
+    method.body_facts.of_the_core_library(|| {
+        method.source_location.as_ref().is_none_or(|written| {
+            written
+                .filename
+                .as_deref()
+                .is_none_or(|file| file == "<internal:prelude>")
+        })
+    })
+}
+
+pub(super) fn known_native_miss(
     class: &Rc<Class>,
     method: &Method,
     called_on_module: Option<&Rc<Class>>,
@@ -1694,7 +1639,7 @@ fn known_native_miss(
 /// `class` and the method state alone: `receiver` is an instance of `class`
 /// with no methods of its own, and `class` is one the program wrote directly
 /// under Object, so nothing about the instance stands for a core value.
-fn native_answer_follows_class(
+pub(super) fn native_answer_follows_class(
     class: &std::rc::Rc<crate::class::Class>,
     receiver: &crate::object::Object,
 ) -> bool {
@@ -1767,6 +1712,124 @@ fn refuse_keywords_for_none_declared(
     Ok(())
 }
 
+/// The file and encoding a method body's caller ran in, put aside while
+/// the body runs in its own.
+pub(super) type SavedFile = Option<(Option<Rc<str>>, Option<String>)>;
+
+/// The frame a method body runs under, with what the caller had in its
+/// place.
+pub(super) struct OpenedFrame {
+    pub(super) frame: u64,
+    saved_frame: Option<u64>,
+    saved_lexical_home: Option<Option<u64>>,
+}
+
+impl VirtualMachine {
+    /// Make the file `method` was defined in current. The body runs there,
+    /// which is what a backtrace entry for a call made from it has to name,
+    /// and a literal in it is written in the encoding that file names.
+    pub(super) fn enter_method_file(&mut self, method: &Method) -> SavedFile {
+        let written_in = method
+            .source_location
+            .as_ref()
+            .and_then(|location| location.filename.as_ref());
+        let entered =
+            written_in.map(|named| method.body_facts.entered_file(|| self.entered_file(named)));
+        let current = self.current_source_file.as_ref();
+        let in_its_file = match (&entered, current) {
+            (Some((file, _)), Some(current)) => Rc::ptr_eq(file, current) || file == current,
+            (None, None) => true,
+            _ => false,
+        };
+        if in_its_file {
+            return None;
+        }
+        let (file, encoding) = match entered {
+            Some((file, encoding)) => (Some(Rc::clone(file)), encoding.clone()),
+            None => (None, None),
+        };
+        Some((
+            std::mem::replace(&mut self.current_source_file, file),
+            std::mem::replace(&mut self.current_source_encoding, encoding),
+        ))
+    }
+
+    /// Put back the file `enter_method_file` set aside.
+    pub(super) fn leave_method_file(&mut self, saved: SavedFile) {
+        if let Some((file, encoding)) = saved {
+            self.current_source_file = file;
+            self.current_source_encoding = encoding;
+        }
+    }
+
+    /// Give a body of `method` a frame id of its own. A `return` written in
+    /// a block created inside the body unwinds to this invocation and no
+    /// other, so the body runs under an id the blocks it makes record. A
+    /// `def` the body runs installs in `definee`.
+    pub(super) fn open_method_frame(
+        &mut self,
+        method: &Method,
+        definee: Option<Rc<Class>>,
+    ) -> OpenedFrame {
+        let frame = self.next_method_frame;
+        self.next_method_frame += 1;
+        let saved_frame = self.current_method_frame.replace(frame);
+        self.record_running_frame(method, frame);
+        // A block opened in this body belongs to this method, whatever block
+        // the call was made from.
+        let saved_lexical_home = self.lexical_home_frame.take();
+        self.live_frames.push(frame);
+        if let Some(definee) = definee {
+            self.method_definees.insert(
+                frame,
+                (
+                    self.def_scope_stack.len(),
+                    crate::vm::core::Definee::Class(definee),
+                ),
+            );
+        }
+        OpenedFrame {
+            frame,
+            saved_frame,
+            saved_lexical_home,
+        }
+    }
+
+    /// Put back what `open_method_frame` replaced.
+    pub(super) fn close_method_frame(&mut self, opened: OpenedFrame) {
+        self.current_method_frame = opened.saved_frame;
+        self.lexical_home_frame = opened.saved_lexical_home;
+        self.method_definees.remove(&opened.frame);
+        self.leave_live_frame(opened.frame);
+    }
+}
+
+/// What a method body run under `frame` answers: a `return` from a block
+/// made in it, which unwound to it, is the value it returns.
+pub(super) fn returned_to(
+    frame: u64,
+    result: Result<Object, MetorexError>,
+) -> Result<Object, MetorexError> {
+    match result {
+        Err(MetorexError::NonLocalReturn {
+            value,
+            location,
+            home_frame,
+        }) => {
+            if home_frame.is_some_and(|home| home != frame) {
+                Err(MetorexError::NonLocalReturn {
+                    value,
+                    location,
+                    home_frame,
+                })
+            } else {
+                Ok(value)
+            }
+        }
+        other => other,
+    }
+}
+
 impl VirtualMachine {
     /// Take a method invocation off the live list. Threads interleave their
     /// calls on one list, so the invocation ending is not always the last
@@ -1783,7 +1846,7 @@ impl VirtualMachine {
     /// `Ledger.open`, and the name it was defined as. A method whose owner
     /// is recorded keeps both once made; an alias, whose owner's name can
     /// still change, makes them each time.
-    fn frame_names_for(
+    pub(super) fn frame_names_for(
         &self,
         method: &Rc<crate::object::Method>,
         class: &Rc<crate::class::Class>,

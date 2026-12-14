@@ -272,7 +272,7 @@ impl VirtualMachine {
             .captured_nesting
             .first()
             .cloned()
-            .or_else(|| self.method_owner_stack.last().cloned().flatten())
+            .or_else(|| self.running_owner())
             .or_else(|| block.captured_def_scope.last().cloned())
             .or_else(|| {
                 self.method_nesting_stack

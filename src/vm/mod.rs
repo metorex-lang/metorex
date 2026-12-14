@@ -47,6 +47,7 @@ mod operators;
 pub(super) mod param_binding;
 mod parsed_sources;
 pub(crate) mod pattern_matching;
+mod plain_calls;
 mod prelude;
 mod program;
 mod ractors;

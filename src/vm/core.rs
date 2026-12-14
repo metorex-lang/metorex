@@ -87,6 +87,32 @@ pub(crate) enum Definee {
     SingletonOf(Object),
 }
 
+/// A method whose body is running, as a bare `super` and a block's
+/// lookups read it.
+#[derive(Clone)]
+pub(crate) struct RunningMethod {
+    pub(crate) method: Rc<crate::object::Method>,
+    /// The arguments as given, which a bare `super` hands on for a method
+    /// with a parameter that takes its argument apart, and empty otherwise.
+    pub(crate) arguments: Vec<Object>,
+    /// The frame the body runs under once it has started, which tells a
+    /// block's own method apart from the methods running it.
+    pub(crate) frame: Option<u64>,
+    /// The module the method was defined in. A `super` starts its walk
+    /// from here, which is the only way to place a method defined in an
+    /// anonymous module.
+    pub(crate) owner: Option<Rc<crate::class::Class>>,
+}
+
+impl VirtualMachine {
+    /// The module the innermost running method was defined in.
+    pub(crate) fn running_owner(&self) -> Option<Rc<crate::class::Class>> {
+        self.running_methods
+            .last()
+            .and_then(|running| running.owner.clone())
+    }
+}
+
 /// A native method or function running, which a backtrace lists between
 /// the frames of the Ruby code around it. `depth` is how many frames the
 /// call stack held when it was called.
@@ -732,17 +758,8 @@ pub struct VirtualMachine {
     /// The kinds of key `primitive_singleton_classes` holds one of, a bit
     /// for each, which spares the lookup for a value of any other kind.
     pub(crate) primitive_singleton_kinds: u16,
-    /// Stack of positional arguments captured for each active method
-    /// invocation. `super` (bare form) reads the top entry to forward args
-    /// to the parent method; pushed by invoke_method, popped on return.
-    pub(crate) method_arg_stack: Vec<Vec<crate::object::Object>>,
-    /// The methods whose bodies are running, innermost last. A bare `super`
-    /// reads the parameters of the one on top as they stand.
-    pub(crate) method_running_stack: Vec<Rc<crate::object::Method>>,
-    /// The frame each entry of `method_running_stack` runs its body under,
-    /// once the body has started, which tells a block's own method apart
-    /// from the methods running it.
-    pub(crate) method_running_frames: Vec<Option<u64>>,
+    /// The methods whose bodies are running, innermost last.
+    pub(crate) running_methods: Vec<RunningMethod>,
     /// What each WeakRef handle points at, indexed by the handle.
     pub(crate) weak_references: Vec<WeakTarget>,
     /// The WeakRef handles let go of, which the next ones made reuse.
@@ -753,10 +770,6 @@ pub struct VirtualMachine {
     /// The libraries metorex carries that have run, each named by where its
     /// text sits, so a second name for one does not run it again.
     pub(crate) embedded_sources_run: std::collections::HashSet<usize>,
-    /// The module each running method was defined in, innermost last. A
-    /// `super` starts its walk from here, which is the only way to place a
-    /// method defined in an anonymous module.
-    pub(crate) method_owner_stack: Vec<Option<Rc<crate::class::Class>>>,
     /// The lexical nesting captured by each method currently on the call
     /// stack, so `Module.nesting` inside a body reports the definition site.
     pub(crate) method_nesting_stack: Vec<crate::object::Nesting>,
@@ -1030,14 +1043,11 @@ impl VirtualMachine {
             traced_binding: None,
             primitive_singleton_classes: Default::default(),
             primitive_singleton_kinds: 0,
-            method_arg_stack: Vec::new(),
-            method_running_stack: Vec::new(),
-            method_running_frames: Vec::new(),
+            running_methods: Vec::new(),
             weak_references: Vec::new(),
             weak_references_released: Vec::new(),
             finalized_objects: Vec::new(),
             embedded_sources_run: std::collections::HashSet::new(),
-            method_owner_stack: Vec::new(),
             method_nesting_stack: Vec::new(),
             last_def_nesting: std::cell::RefCell::new(crate::object::no_nesting()),
             top_level_block_depths: Vec::new(),

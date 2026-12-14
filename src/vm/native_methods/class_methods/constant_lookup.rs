@@ -27,8 +27,9 @@ impl VirtualMachine {
         // The class the method was defined in, which a method written in a
         // `Class.new` block has where its nesting names only the scopes the
         // block was written in.
-        self.method_running_stack
+        self.running_methods
             .last()
+            .map(|running| &running.method)
             .and_then(|running| running.definee.clone())
             .or_else(|| {
                 self.method_nesting_stack

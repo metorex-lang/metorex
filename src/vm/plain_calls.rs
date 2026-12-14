@@ -1,0 +1,255 @@
+//! A call of a method written in Ruby with only required parameters, which
+//! no refinement, native method, stub, trace, or coverage count stands in
+//! front of, enters the body without the checks for them.
+
+use super::method_execution::{
+    known_native_miss, native_answer_follows_class, of_the_core_library, returned_to,
+};
+use super::param_binding::{PassedKeywords, bind_params};
+use super::utils::position_to_location;
+use super::{CallFrame, VirtualMachine};
+use crate::class::Class;
+use crate::error::{MetorexError, StackFrame};
+use crate::lexer::Position;
+use crate::object::{Method, Object, OptionView, View};
+use std::rc::Rc;
+
+/// Whether what `method` is lets a call of it enter plainly, whatever it is
+/// called with: a body written in the program, outside the core library,
+/// taking only required positional and keyword parameters, and carrying
+/// nothing a block, an alias, or a bound `Method` gives it.
+fn plain(method: &Method) -> bool {
+    let provenance = &method.provenance;
+    let signature = &method.signature;
+    !method.is_undefined
+        && !method.body.is_empty()
+        && provenance.c_function.is_none()
+        && provenance.native_alias.is_none()
+        && provenance.bound_self.is_none()
+        && provenance.captured_vars.is_none()
+        && provenance.block_label.is_none()
+        && provenance.captured_refinements.is_empty()
+        && provenance.captured_def_scope.is_empty()
+        && provenance.captured_constant_home.is_none()
+        && method.receiver().is_none()
+        && signature.default_parameters.is_empty()
+        && signature.variadic_param.is_none()
+        && signature.block_parameter.is_none()
+        && signature.keyword_rest_parameter.is_none()
+        && method
+            .parameters
+            .iter()
+            .all(|name| !name.starts_with(crate::object::DESTRUCTURED_GROUP_PREFIX))
+        && !crate::vm::tracepoint::reported_as_c(method)
+        && !of_the_core_library(method)
+        && crate::vm::jit::attributes::plain_reader(method).is_none()
+}
+
+/// Whether `receiver` is an object made by `Object.new`, `main` among them,
+/// for which a method the program wrote runs its own body ahead of any the
+/// native methods answer.
+fn stands_on_a_plain_object(receiver: &Object) -> bool {
+    matches!(receiver.view(), View::Instance(held)
+        if held.borrow().class.ruby_name_is("Object"))
+}
+
+impl VirtualMachine {
+    /// Whether this call of `method`, found on `class` for `receiver`, can
+    /// enter plainly: nothing watches calls, no refinement is active, the
+    /// native methods have no answer for it, and the arguments
+    /// fill its parameters as they are.
+    pub(super) fn enters_plainly(
+        &self,
+        class: &Rc<Class>,
+        method: &Method,
+        receiver: &Object,
+        arguments: &[Object],
+        passed: Option<&PassedKeywords>,
+    ) -> bool {
+        // A call site hands its keywords on as values only to a method
+        // declaring keyword parameters, each of which they fill.
+        let positional = match passed {
+            Some(passed) => arguments.len() - passed.count,
+            None if !method.signature.keyword_parameters.is_empty() => return false,
+            None => {
+                // Keywords handed to a method declaring none arrive as a
+                // Hash the general path unmarks.
+                if matches!(arguments.last().view(), Some(View::Dict(entries))
+                    if entries.borrow().contains_key(crate::vm::param_binding::KWARGS_MARKER))
+                {
+                    return false;
+                }
+                arguments.len()
+            }
+        };
+        positional == method.parameters.len()
+            && self.tracepoints.is_empty()
+            && self.coverage.is_none()
+            && method.body_facts.enters_plainly(|| plain(method))
+            && !self.any_refinement_active()
+            && (stands_on_a_plain_object(receiver)
+                || known_native_miss(
+                    class,
+                    method,
+                    None,
+                    crate::class::method_state(),
+                    native_answer_follows_class(class, receiver),
+                ))
+    }
+
+    /// Run `method`'s body for `receiver` with `arguments`, once
+    /// `enters_plainly` has said it can.
+    pub(super) fn enter_plain_method(
+        &mut self,
+        class: Rc<Class>,
+        method: Rc<Method>,
+        receiver: Object,
+        arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        let (callee_name, frame_name, defined_name) =
+            self.frame_names_for(&method, &class, &method.name, false);
+        self.warn_block_the_method_ignores(&method, &class, position)?;
+        self.user_def_nesting += 1;
+        let caller_depth = self.refinement_scopes.len();
+        self.running_methods.push(crate::vm::core::RunningMethod {
+            method: Rc::clone(&method),
+            arguments: Vec::new(),
+            frame: None,
+            owner: method
+                .provenance
+                .alias_origin
+                .clone()
+                .or_else(|| method.owner_class.clone())
+                .or_else(|| Some(Rc::clone(&class))),
+        });
+        self.method_nesting_stack
+            .push(method.captured_nesting.clone());
+        self.class_var_cref_stack.push(
+            method
+                .captured_nesting
+                .first()
+                .cloned()
+                .or_else(|| Some(Rc::clone(&class))),
+        );
+        let allocation_owner = method
+            .owner_class
+            .as_ref()
+            .filter(|owner| !owner.is_singleton_class())
+            .and_then(|owner| method.body_facts.owner_path(owner));
+        let opened_on = method
+            .source_location
+            .as_ref()
+            .filter(|written| written.filename.is_some())
+            .map_or(position.line as usize, |written| written.line);
+        self.enter_running_code(method.body_facts.places(&method), opened_on);
+        let returned_name = Rc::clone(&callee_name);
+        let frame_file = self.frames_file();
+        let mut frame = CallFrame::method(Rc::clone(&frame_name), None, callee_name, defined_name)
+            .entered_at(position.line as usize, position.column as usize)
+            .owned_by(allocation_owner)
+            .with_source_file(frame_file);
+        frame.entered_from(self.environment.current_scope());
+        self.call_stack.push(frame);
+        self.park_last_match_and_line();
+        let traced_receiver = receiver.clone();
+        let mut result = self.run_plain_body(&method, receiver, arguments, passed);
+        // A trace the body switched on hears the method return.
+        if let Ok(value) = &result
+            && !self.tracepoints.is_empty()
+            && let Err(error) = self.fire_method_event(
+                "return",
+                crate::vm::tracepoint::TracedMethod {
+                    name: &returned_name,
+                    method: &method,
+                    found_on: &class,
+                    receiver: &traced_receiver,
+                },
+                Some(value),
+                position,
+            )
+        {
+            result = Err(error);
+        }
+        self.unpark_last_match_and_line();
+        if let Err(error) = &result {
+            self.trace_error_leaving_frame(error);
+        }
+        self.call_stack.pop();
+        self.method_nesting_stack.pop();
+        self.class_var_cref_stack.pop();
+        self.running_methods.pop();
+        self.refinement_scopes.truncate(caller_depth);
+        if let Some(innermost) = self.refinement_scopes.last_mut() {
+            innermost.clear();
+        }
+        self.user_def_nesting = self.user_def_nesting.saturating_sub(1);
+        let finished = result.map_err(|error| {
+            error.with_stack_frame(StackFrame::new(
+                frame_name.to_string(),
+                position_to_location(position),
+            ))
+        });
+        self.leave_running_code();
+        finished
+    }
+
+    fn run_plain_body(
+        &mut self,
+        method: &Method,
+        self_value: Object,
+        arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
+    ) -> Result<Object, MetorexError> {
+        self.environment_mut().push_isolated_scope();
+        let block = self.pending_block.take();
+        let saved_class_var_home = std::mem::take(&mut self.class_var_home);
+        let saved_file = self.enter_method_file(method);
+        let opened = self.open_method_frame(method, method.definee.clone());
+        let frame = opened.frame;
+        let result = (|| -> Result<Object, MetorexError> {
+            self.environment_mut().define_named("self", self_value);
+            if let Some(block_value) = block {
+                self.environment_mut()
+                    .define_named("block_given?", Object::Bool(true));
+                self.environment_mut()
+                    .define_named("__block__", block_value);
+            }
+            let positional_end = arguments.len() - passed.as_ref().map_or(0, |held| held.count);
+            self.hold_method_frame(method, false);
+            bind_params(
+                self,
+                &method.parameters,
+                &arguments[..positional_end],
+                &[],
+                &[],
+                &None,
+            )?;
+            if let Some(passed) = &passed {
+                self.bind_passed_keywords(
+                    &method.signature.keyword_parameters,
+                    &passed.sources,
+                    &arguments[positional_end..],
+                )
+                .map_err(|error| self.keyword_error_in_callee(error, method))?;
+            }
+            self.run_compiled_method_body(&method.unit, &method.body, method, method.lambda_body)
+        })();
+        if let Err(error) = &result {
+            self.trace_error_leaving_frame(error);
+        }
+        self.leave_method_file(saved_file);
+        self.class_var_home = saved_class_var_home;
+        self.close_method_frame(opened);
+        // A trace the body switched on reads `binding` off the `return`
+        // event, which sees the method's own locals.
+        if !self.tracepoints.is_empty() {
+            self.traced_binding = self
+                .call_native_function("binding_kernel", Vec::new(), Position::new(0, 0, 0))
+                .ok();
+        }
+        self.environment_mut().pop_scope();
+        returned_to(frame, result)
+    }
+}

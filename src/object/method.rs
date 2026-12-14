@@ -38,6 +38,7 @@ pub struct BodyFacts {
     takes_a_block: std::cell::OnceCell<bool>,
     reported_as_c: std::cell::OnceCell<bool>,
     plain_reader: std::cell::OnceCell<bool>,
+    enters_plainly: std::cell::OnceCell<bool>,
     /// The name of the file the method was written in, as the machine
     /// shares it, with the encoding the file names, once a call entered it.
     /// Whether another method of the same name uses its block: 0 before it
@@ -94,6 +95,13 @@ impl BodyFacts {
         enter: impl FnOnce() -> (Rc<str>, Option<String>),
     ) -> &(Rc<str>, Option<String>) {
         self.called().entered_file.get_or_init(enter)
+    }
+
+    /// Whether a call of the method can enter its body without the checks
+    /// for what may stand in front of it, as `found` answers the first time
+    /// it is asked.
+    pub fn enters_plainly(&self, found: impl FnOnce() -> bool) -> bool {
+        *self.enters_plainly.get_or_init(found)
     }
 
     /// Whether the method is one of the core library's, as `found` answers

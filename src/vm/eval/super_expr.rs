@@ -154,8 +154,7 @@ impl VirtualMachine {
                 Some(top) if top.block_depth() > 0 => top.owner_class().cloned(),
                 _ => None,
             };
-            let running_owner =
-                block_owner.or_else(|| self.method_owner_stack.last().cloned().flatten());
+            let running_owner = block_owner.or_else(|| self.running_owner());
             // A module made by a subclass of Module runs the instance methods
             // that subclass and its modules define, and `super` from one goes
             // on through those ancestors, as it does for any other object.
@@ -209,13 +208,16 @@ impl VirtualMachine {
             // A subclass running a superclass's `def self.name` reaches what
             // that superclass extended the same way.
             let writes_running_class_method = |class: &Rc<crate::class::Class>| {
-                self.method_running_stack.last().is_some_and(|running| {
-                    crate::vm::method_lookup::module_own_method(class, &method_name)
-                        .is_some_and(|own| Rc::ptr_eq(&own, running))
-                        && class
-                            .find_own_method(&format!("__class__{}", method_name))
+                self.running_methods
+                    .last()
+                    .map(|running| &running.method)
+                    .is_some_and(|running| {
+                        crate::vm::method_lookup::module_own_method(class, &method_name)
                             .is_some_and(|own| Rc::ptr_eq(&own, running))
-                })
+                            && class
+                                .find_own_method(&format!("__class__{}", method_name))
+                                .is_some_and(|own| Rc::ptr_eq(&own, running))
+                    })
             };
             let mut class_method_writer = Some(Rc::clone(&self_class));
             while let Some(class) = class_method_writer.clone() {
@@ -231,8 +233,9 @@ impl VirtualMachine {
                     .get_class_var(&format!("__ext__{}", method_name))
                     .view()
                 && !self
-                    .method_running_stack
+                    .running_methods
                     .last()
+                    .map(|running| &running.method)
                     .is_some_and(|running| Rc::ptr_eq(running, extended))
             {
                 return self.invoke_method(
@@ -329,7 +332,10 @@ impl VirtualMachine {
             // The search starts above the class whose own class method is
             // running, so each override in a chain reaches the next one up
             // rather than itself.
-            let running = self.method_running_stack.last().cloned();
+            let running = self
+                .running_methods
+                .last()
+                .map(|running| Rc::clone(&running.method));
             let own_class_method = |class: &Rc<crate::class::Class>| {
                 class
                     .singleton_class_slot()
@@ -482,8 +488,7 @@ impl VirtualMachine {
             Some(top) if top.block_depth() > 0 => top.owner_class().cloned(),
             _ => None,
         };
-        let running_owner =
-            block_owner.or_else(|| self.method_owner_stack.last().cloned().flatten());
+        let running_owner = block_owner.or_else(|| self.running_owner());
         // A method a refinement holds stands in front of the class it
         // refines, so `super` from it starts at that class's own method.
         let refined_at = running_owner
@@ -1042,9 +1047,9 @@ impl VirtualMachine {
             .is_some_and(|top| top.block_depth() > 0);
         let at = match (in_block, self.lexical_home_frame.flatten()) {
             (true, Some(home)) => self
-                .method_running_frames
+                .running_methods
                 .iter()
-                .rposition(|frame| *frame == Some(home)),
+                .rposition(|running| running.frame == Some(home)),
             _ => None,
         };
         // A block run after the method it was written in returned finds that
@@ -1058,16 +1063,17 @@ impl VirtualMachine {
         let at = if outlived.is_some() {
             None
         } else {
-            at.or_else(|| self.method_running_stack.len().checked_sub(1))
+            at.or_else(|| self.running_methods.len().checked_sub(1))
         };
-        let Some(method) =
-            outlived.or_else(|| at.and_then(|at| self.method_running_stack.get(at)).cloned())
-        else {
-            return Ok(self.method_arg_stack.last().cloned().unwrap_or_default());
+        let Some(method) = outlived.or_else(|| {
+            at.and_then(|at| self.running_methods.get(at))
+                .map(|running| Rc::clone(&running.method))
+        }) else {
+            return Ok(Vec::new());
         };
         let given = at
-            .and_then(|at| self.method_arg_stack.get(at))
-            .cloned()
+            .and_then(|at| self.running_methods.get(at))
+            .map(|running| running.arguments.clone())
             .unwrap_or_default();
         // A method built from a block has a block's parameters, which Ruby
         // does not hand on for it.
@@ -1198,10 +1204,7 @@ impl VirtualMachine {
             }
         }
         let defining_class = self
-            .method_owner_stack
-            .last()
-            .cloned()
-            .flatten()
+            .running_owner()
             .filter(|owner| chain.iter().any(|c| Rc::ptr_eq(c, owner)))
             .or_else(|| chain.iter().find(|c| c.name() == class_name).cloned());
 
@@ -1486,10 +1489,7 @@ impl VirtualMachine {
                 // extended reaches the singleton ancestors past that module,
                 // as `super` does.
                 let running_owner = self
-                    .method_owner_stack
-                    .last()
-                    .cloned()
-                    .flatten()
+                    .running_owner()
                     .filter(|owner| !in_a_block && !owner.is_singleton_class());
                 let mut holder = running_owner.as_ref().map(|_| Rc::clone(self_class));
                 while let (Some(owner), Some(class)) = (&running_owner, holder.clone()) {
@@ -1536,10 +1536,7 @@ impl VirtualMachine {
                     }
                 }
                 let running_owner = self
-                    .method_owner_stack
-                    .last()
-                    .cloned()
-                    .flatten()
+                    .running_owner()
                     .filter(|_| !in_a_block)
                     .filter(|owner| chain.iter().any(|held| Rc::ptr_eq(held, owner)));
                 let placed = running_owner

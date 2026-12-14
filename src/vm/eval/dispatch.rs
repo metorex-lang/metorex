@@ -215,7 +215,7 @@ impl VirtualMachine {
         let defining_class = if defining_method.is_some() {
             match self.call_stack.last() {
                 Some(top) if top.block_depth() > 0 => top.owner_class().cloned(),
-                _ => self.method_owner_stack.last().cloned().flatten(),
+                _ => self.running_owner(),
             }
         } else {
             None

@@ -1563,3 +1563,12 @@ fn respond_to_answers_kept_by_a_class_change_when_its_methods_or_markings_change
          [[true, false, true], [true, true, true], [true, true]]\n[true]\nRactor::MovedError\n[true]\n"
     );
 }
+
+#[test]
+fn a_trace_switched_on_inside_a_method_body_hears_that_method_return() {
+    let output = run_example("methods/trace_enabled_inside_a_body.rb");
+    assert_eq!(
+        output,
+        "[[:start, :started, :started]]\nrefused start\ndone\n"
+    );
+}

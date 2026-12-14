@@ -73,16 +73,11 @@ pub(crate) struct FiberContext {
     /// The block bodies and loops this fiber is inside, which say what a
     /// `break` written here returns from.
     pub(crate) running_block_breaks: Vec<Option<std::rc::Rc<crate::object::BlockFlags>>>,
-    /// The classes the methods this fiber is running were found on, which
-    /// `super` reads to know where to look next.
-    pub(crate) method_owner_stack: Vec<Option<std::rc::Rc<crate::class::Class>>>,
     /// The class and module bodies this fiber is running as compiled units.
     pub(crate) body_contexts: Vec<crate::vm::units::BodyContext>,
-    /// The methods this fiber is running, with their arguments and frames,
-    /// which a bare `super` reads.
-    pub(crate) method_running_stack: Vec<std::rc::Rc<crate::object::Method>>,
-    pub(crate) method_arg_stack: Vec<Vec<crate::object::Object>>,
-    pub(crate) method_running_frames: Vec<Option<u64>>,
+    /// The methods this fiber is running, with their arguments, frames,
+    /// and owners, which `super` reads.
+    pub(crate) running_methods: Vec<crate::vm::core::RunningMethod>,
     /// The tags of the `catch` blocks this fiber is inside, which a `throw`
     /// on it reaches and a `throw` on another fiber does not.
     pub(crate) catch_tags: Vec<crate::object::Object>,

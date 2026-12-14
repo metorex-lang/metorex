@@ -354,11 +354,12 @@ impl VirtualMachine {
             .filter(|frame| runs_a_method_body(frame))
             .count();
         let definition_lines: Option<Vec<Option<u32>>> =
-            (method_frames == self.method_running_stack.len()).then(|| {
-                self.method_running_stack
+            (method_frames == self.running_methods.len()).then(|| {
+                self.running_methods
                     .iter()
-                    .map(|method| {
-                        method
+                    .map(|running| {
+                        running
+                            .method
                             .source_location
                             .as_ref()
                             .and_then(|location| u32::try_from(location.line).ok())

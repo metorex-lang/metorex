@@ -730,16 +730,11 @@ impl VirtualMachine {
                 lexical_home_frame: None,
                 attached_block_flags: Vec::new(),
                 running_block_breaks: Vec::new(),
-                // A block run on the fiber reads the owners of the methods
-                // running where it was resumed from, as it did before the
-                // stack travelled with each fiber.
-                method_owner_stack: self.method_owner_stack.clone(),
                 body_contexts: Vec::new(),
-                // As with the owners, a block run on the fiber reads the
-                // methods running where it was resumed from.
-                method_running_stack: self.method_running_stack.clone(),
-                method_arg_stack: self.method_arg_stack.clone(),
-                method_running_frames: self.method_running_frames.clone(),
+                // A block run on the fiber reads the methods running where
+                // it was resumed from, as it did before the stack travelled
+                // with each fiber.
+                running_methods: self.running_methods.clone(),
                 catch_tags: Vec::new(),
                 nesting: 0,
             }
@@ -776,20 +771,8 @@ impl VirtualMachine {
                 &mut self.running_block_breaks,
                 taken.running_block_breaks,
             ),
-            method_owner_stack: std::mem::replace(
-                &mut self.method_owner_stack,
-                taken.method_owner_stack,
-            ),
             body_contexts: std::mem::replace(&mut self.body_contexts, taken.body_contexts),
-            method_running_stack: std::mem::replace(
-                &mut self.method_running_stack,
-                taken.method_running_stack,
-            ),
-            method_arg_stack: std::mem::replace(&mut self.method_arg_stack, taken.method_arg_stack),
-            method_running_frames: std::mem::replace(
-                &mut self.method_running_frames,
-                taken.method_running_frames,
-            ),
+            running_methods: std::mem::replace(&mut self.running_methods, taken.running_methods),
             catch_tags: std::mem::replace(&mut self.catch_tags, taken.catch_tags),
             nesting: crate::vm::program::replace_nesting(taken.nesting),
         }

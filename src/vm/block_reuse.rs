@@ -117,9 +117,9 @@ impl VirtualMachine {
                 .last()
                 .map(|nesting| weak_list(nesting)),
             method_owner: self
-                .method_owner_stack
+                .running_methods
                 .last()
-                .map(|owner| owner.as_ref().map(Rc::downgrade)),
+                .map(|running| running.owner.as_ref().map(Rc::downgrade)),
             source_file: self.current_source_file.clone(),
             current_file: self.current_file.clone(),
             within: self
@@ -155,9 +155,9 @@ impl VirtualMachine {
             (open, kept) => *kept = open.map(|nesting| weak_list(nesting)),
         }
         built.method_owner = self
-            .method_owner_stack
+            .running_methods
             .last()
-            .map(|owner| owner.as_ref().map(Rc::downgrade));
+            .map(|running| running.owner.as_ref().map(Rc::downgrade));
         built.source_file.clone_from(&self.current_source_file);
         built.current_file.clone_from(&self.current_file);
         built.within = self
@@ -173,7 +173,10 @@ impl VirtualMachine {
     /// Whether `built` holds everything building a block here reads, the
     /// scopes open aside.
     fn built_here_apart_from_scopes(&self, built: &Built) -> bool {
-        let same_owner = match (&built.method_owner, self.method_owner_stack.last()) {
+        let same_owner = match (
+            &built.method_owner,
+            self.running_methods.last().map(|running| &running.owner),
+        ) {
             (None, None) | (Some(None), Some(None)) => true,
             (Some(Some(kept)), Some(Some(open))) => std::ptr::eq(kept.as_ptr(), Rc::as_ptr(open)),
             _ => false,
