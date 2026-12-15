@@ -82,7 +82,7 @@ fn next_version() -> u64 {
 }
 
 /// The name a scope binds the receiver under.
-const SELF: &str = "self";
+pub(crate) const SELF: &str = "self";
 
 /// The names a method's scope binds the block its call was given under, and
 /// whether it was given one.
@@ -304,18 +304,18 @@ fn cell_of_local(local: &mut FrameLocal) -> Option<Rc<RefCell<Object>>> {
 }
 
 /// Write `value` to `local`, which ends its reservation, answering its cell
-/// and whether the write ended one, or None when it is unheld.
+/// and whether the write ended one, or the value back when it is unheld.
 fn write_local(
     local: &mut FrameLocal,
     value: Object,
     spare: &mut Vec<Rc<RefCell<Object>>>,
-) -> Option<(Rc<RefCell<Object>>, bool)> {
+) -> Result<(Rc<RefCell<Object>>, bool), Object> {
     let cell = match local {
-        FrameLocal::Unheld => return None,
+        FrameLocal::Unheld => return Err(value),
         FrameLocal::Bound(cell) => {
             note_callable_change(&cell.borrow(), &value);
             *cell.borrow_mut() = value;
-            return Some((Rc::clone(cell), false));
+            return Ok((Rc::clone(cell), false));
         }
         FrameLocal::Reserved(Some(cell)) => Rc::clone(cell),
         FrameLocal::Reserved(None) => cell_holding(spare, Object::Nil),
@@ -323,7 +323,7 @@ fn write_local(
     note_callable_change(&Object::Nil, &value);
     *cell.borrow_mut() = value;
     *local = FrameLocal::Bound(Rc::clone(&cell));
-    Some((cell, true))
+    Ok((cell, true))
 }
 
 /// End the reservation of `local`, answering whether that bound it, or None
@@ -342,27 +342,37 @@ fn unhoist_local(local: &mut FrameLocal, spare: &mut Vec<Rc<RefCell<Object>>>) -
     }
 }
 
-/// What method frames let go of, which nothing else held, kept for the
+/// What body frames let go of, which nothing else held, kept for the
 /// next frames rather than allocated again.
 #[derive(Debug, Default)]
 pub struct FrameSpares {
     cells: Vec<Rc<RefCell<Object>>>,
     locals: Vec<Vec<FrameLocal>>,
+    named: Vec<Vec<(String, Rc<RefCell<Object>>)>>,
+    names: Vec<String>,
 }
 
-/// What a method's body binds while it runs with no `Scope` of its own:
-/// the receiver, the block its call was given, and its locals by place.
-/// A `Scope` made for the body takes them over.
+/// What a method's or a block's body binds while it runs with no `Scope`
+/// of its own: the receiver, the block its call was given, its locals by
+/// place, the names it closed over, and the parameters a block binds by
+/// name. A `Scope` made for the body takes them over.
 #[derive(Debug)]
-pub struct MethodFrame {
-    receiver: Object,
+pub struct BodyFrame {
+    /// A method body's receiver. A block's is the `self` it closed over.
+    receiver: Option<Object>,
     block: Option<Object>,
     layout: Option<Rc<FrameLayout>>,
     locals: RefCell<Vec<FrameLocal>>,
+    captured: Option<CapturedNames>,
+    /// The locals listed where a block was written, held for a block's
+    /// body alone.
+    reserved: Option<Rc<Vec<String>>>,
+    /// The names a block's body binds by name, in the order bound.
+    named: RefCell<Vec<(String, Rc<RefCell<Object>>)>>,
 }
 
-impl MethodFrame {
-    /// The frame of a body run on `receiver` with `block`, holding
+impl BodyFrame {
+    /// The frame of a method body run on `receiver` with `block`, holding
     /// `layout`'s locals, each reserved for its assignment.
     pub fn new(
         receiver: Object,
@@ -370,15 +380,66 @@ impl MethodFrame {
         layout: Option<&Rc<FrameLayout>>,
         spares: &mut FrameSpares,
     ) -> Self {
+        Self::closing_over(receiver, block, layout, None, spares)
+    }
+
+    /// `new`, for a body that reads and writes `captured` through their
+    /// cells, which its locals by place leave to them.
+    pub fn closing_over(
+        receiver: Object,
+        block: Option<Object>,
+        layout: Option<&Rc<FrameLayout>>,
+        captured: Option<CapturedNames>,
+        spares: &mut FrameSpares,
+    ) -> Self {
         let mut locals = spares.locals.pop().unwrap_or_default();
         if let Some(layout) = layout {
-            locals.resize_with(layout.names.len(), || FrameLocal::Reserved(None));
+            match &captured {
+                Some(captured) => {
+                    let held = captured.held_in(layout);
+                    locals.extend(held.iter().map(|&closed_over| {
+                        if closed_over {
+                            FrameLocal::Unheld
+                        } else {
+                            FrameLocal::Reserved(None)
+                        }
+                    }));
+                }
+                None => locals.resize_with(layout.names.len(), || FrameLocal::Reserved(None)),
+            }
         }
-        MethodFrame {
-            receiver,
+        if captured.as_ref().is_some_and(|held| held.names_a_constant) {
+            count_capitalized_local();
+        }
+        BodyFrame {
+            receiver: Some(receiver),
             block,
             layout: layout.cloned(),
             locals: RefCell::new(locals),
+            captured,
+            reserved: None,
+            named: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The frame of a block's body, which closed over `captured` where the
+    /// locals `reserved` lists were in scope.
+    pub fn of_block(
+        captured: CapturedNames,
+        reserved: Rc<Vec<String>>,
+        spares: &mut FrameSpares,
+    ) -> Self {
+        if captured.names_a_constant {
+            count_capitalized_local();
+        }
+        BodyFrame {
+            receiver: None,
+            block: None,
+            layout: None,
+            locals: RefCell::new(Vec::new()),
+            captured: Some(captured),
+            reserved: Some(reserved),
+            named: RefCell::new(spares.named.pop().unwrap_or_default()),
         }
     }
 
@@ -386,8 +447,18 @@ impl MethodFrame {
     pub fn release(self, spares: &mut FrameSpares) {
         let mut locals = self.locals.into_inner();
         keep_cells_of(&mut locals, &mut spares.cells);
-        if spares.locals.len() < SPARE_BINDINGS {
+        if spares.locals.len() < SPARE_BINDINGS && locals.capacity() > 0 {
             spares.locals.push(locals);
+        }
+        let mut named = self.named.into_inner();
+        for (name, cell) in named.drain(..) {
+            keep_spare_cell(&mut spares.cells, cell);
+            if spares.names.len() < SPARE_BINDINGS {
+                spares.names.push(name);
+            }
+        }
+        if named.capacity() > 0 && spares.named.len() < SPARE_BINDINGS {
+            spares.named.push(named);
         }
     }
 
@@ -400,13 +471,21 @@ impl MethodFrame {
     ) -> Rc<RefCell<Scope>> {
         let scope =
             spare.unwrap_or_else(|| Rc::new(RefCell::new(Scope::with_parent(Rc::clone(root)))));
-        scope.borrow_mut().enter_method(Rc::clone(root), self);
+        scope.borrow_mut().enter_body(Rc::clone(root), self);
         scope
     }
 
-    /// What the body runs on.
-    pub fn receiver(&self) -> Object {
-        self.receiver.clone()
+    /// What the body runs on: a method's receiver, or the `self` a block
+    /// closed over.
+    pub fn receiver(&self) -> Option<Object> {
+        match &self.receiver {
+            Some(receiver) => Some(receiver.clone()),
+            None => self
+                .captured
+                .as_ref()?
+                .receiver()
+                .map(|cell| cell.borrow().clone()),
+        }
     }
 
     /// Whether the frame holds `layout`'s locals.
@@ -427,8 +506,8 @@ impl MethodFrame {
         place: usize,
         value: Object,
         spares: &mut FrameSpares,
-    ) -> Option<Rc<RefCell<Object>>> {
-        let local = self.locals.get_mut().get_mut(place)?;
+    ) -> Result<Rc<RefCell<Object>>, Object> {
+        let local = &mut self.locals.get_mut()[place];
         write_local(local, value, &mut spares.cells).map(|(cell, _)| cell)
     }
 
@@ -448,6 +527,16 @@ impl MethodFrame {
             .is_some_and(|layout| layout.leads_with(parameters))
     }
 
+    /// `Scope::bind_frame_parameter` for this frame.
+    pub fn bind_frame_parameter(
+        &mut self,
+        place: usize,
+        value: Object,
+        spares: &mut FrameSpares,
+    ) -> Result<(), Object> {
+        self.assign_frame_local(place, value, spares).map(drop)
+    }
+
     /// `Scope::bind_frame_place` for this frame.
     pub fn bind_frame_place(
         &mut self,
@@ -464,8 +553,7 @@ impl MethodFrame {
         if !named {
             return Err(value);
         }
-        self.assign_frame_local(place, value, spares);
-        Ok(())
+        self.bind_frame_parameter(place, value, spares)
     }
 
     /// `Scope::bind_frame_named` for this frame.
@@ -476,11 +564,64 @@ impl MethodFrame {
         spares: &mut FrameSpares,
     ) -> Result<(), Object> {
         match self.place_of(name) {
-            Some(place) => {
-                self.assign_frame_local(place, value, spares);
-                Ok(())
-            }
+            Some(place) => self.bind_frame_parameter(place, value, spares),
             None => Err(value),
+        }
+    }
+
+    /// Bind each of a block's `names` to the value in its place among
+    /// `values`, as `Scope::define_named` binds them.
+    pub fn bind_block_parameters(
+        &mut self,
+        names: &[String],
+        values: Vec<Object>,
+        spares: &mut FrameSpares,
+    ) {
+        let named = self.named.get_mut();
+        for (name, value) in names.iter().zip(values) {
+            note_bound(name);
+            let cell = cell_holding(&mut spares.cells, value);
+            let mut key = spares.names.pop().unwrap_or_default();
+            key.clear();
+            key.push_str(name);
+            named.push((key, cell));
+        }
+    }
+
+    /// Whether `name` is the receiver or the block a method frame binds
+    /// apart from its locals, which only a scope holds a cell for.
+    pub fn binds_apart(&self, name: &str) -> bool {
+        (name == SELF && self.receiver.is_some())
+            || (self.block.is_some() && (name == BLOCK || name == BLOCK_GIVEN))
+    }
+
+    /// Write `value` to the local `name` names, as `Scope::set` writes one
+    /// in a method or block scope, answering whether the frame binds it.
+    /// `binds_apart` names what it does not write.
+    pub fn set(&mut self, name: &str, value: Object, spares: &mut FrameSpares) -> bool {
+        if let Some(place) = self.place_of(name)
+            && !matches!(self.locals.get_mut()[place], FrameLocal::Unheld)
+        {
+            return self.assign_frame_local(place, value, spares).is_ok();
+        }
+        let named = self.named.get_mut();
+        let cell = match named.iter().find(|(held, _)| same_name(held, name)) {
+            Some((_, cell)) => cell,
+            None => match self.captured.as_ref().and_then(|held| held.get(name)) {
+                Some(cell) => cell,
+                None => return false,
+            },
+        };
+        note_callable_change(&cell.borrow(), &value);
+        *cell.borrow_mut() = value;
+        true
+    }
+
+    /// `Scope::unhoist` for this frame, which reserves no name of its own
+    /// but its locals by place.
+    pub fn unhoist(&mut self, name: &str, spares: &mut FrameSpares) {
+        if let Some(place) = self.place_of(name) {
+            self.unhoist_frame_local(place, spares);
         }
     }
 
@@ -489,11 +630,79 @@ impl MethodFrame {
         self.layout.as_ref()?.place_of(name)
     }
 
-    /// What the frame binds `name` to, as `Scope::get` reads a method
-    /// scope's own names.
+    /// `Scope::get_ref` for the names this frame binds: the cell of
+    /// `name`, or None when the frame binds no `name`. `binds_apart` names
+    /// what it holds no cell for.
+    pub fn get_ref(&self, name: &str) -> Option<Rc<RefCell<Object>>> {
+        if let Some(place) = self.place_of(name)
+            && let Some(cell) = cell_of_local(&mut self.locals.borrow_mut()[place])
+        {
+            return Some(cell);
+        }
+        if let Some((_, cell)) = self
+            .named
+            .borrow()
+            .iter()
+            .find(|(held, _)| same_name(held, name))
+        {
+            return Some(Rc::clone(cell));
+        }
+        self.captured
+            .as_ref()
+            .and_then(|held| held.get(name))
+            .map(Rc::clone)
+    }
+
+    /// The names the body closed over, when it closed over any.
+    pub fn captured_names(&self) -> Option<&CapturedNames> {
+        self.captured.as_ref()
+    }
+
+    /// `Scope::binds` for this frame: whether it binds `name` itself,
+    /// leaving out what it closed over.
+    pub fn binds(&self, name: &str) -> bool {
+        let by_place = self
+            .place_of(name)
+            .is_some_and(|place| !matches!(self.locals.borrow()[place], FrameLocal::Unheld));
+        self.binds_apart(name)
+            || by_place
+            || self
+                .named
+                .borrow()
+                .iter()
+                .any(|(held, _)| same_name(held, name))
+    }
+
+    /// `Scope::is_only_hoisted` for the names this frame binds, or None
+    /// when it binds no `name`, which leaves the answer to the root scope.
+    pub fn is_only_hoisted(&self, name: &str) -> Option<bool> {
+        if name == SELF || (self.block.is_some() && (name == BLOCK || name == BLOCK_GIVEN)) {
+            return Some(false);
+        }
+        if let Some(place) = self.place_of(name) {
+            match &self.locals.borrow()[place] {
+                FrameLocal::Reserved(_) => return Some(true),
+                FrameLocal::Bound(_) => return Some(false),
+                FrameLocal::Unheld => {}
+            }
+        }
+        let named = self
+            .named
+            .borrow()
+            .iter()
+            .any(|(held, _)| same_name(held, name));
+        let captured = self
+            .captured
+            .as_ref()
+            .is_some_and(|held| held.contains_key(name));
+        (named || captured).then_some(false)
+    }
+
+    /// What the frame binds `name` to, as `Scope::get` reads a method or
+    /// block scope's own names and what it closed over.
     pub fn get_here(&self, name: &str) -> Option<Object> {
         if name == SELF {
-            return Some(self.receiver.clone());
+            return self.receiver();
         }
         if let Some(block) = &self.block {
             match name {
@@ -502,13 +711,25 @@ impl MethodFrame {
                 _ => {}
             }
         }
-        let place = self.place_of(name)?;
-        match &self.locals.borrow()[place] {
-            FrameLocal::Bound(cell) | FrameLocal::Reserved(Some(cell)) => {
-                Some(cell.borrow().clone())
+        if let Some(place) = self.place_of(name) {
+            match &self.locals.borrow()[place] {
+                FrameLocal::Bound(cell) | FrameLocal::Reserved(Some(cell)) => {
+                    return Some(cell.borrow().clone());
+                }
+                FrameLocal::Reserved(None) => return Some(Object::Nil),
+                FrameLocal::Unheld => {}
             }
-            _ => Some(Object::Nil),
         }
+        if let Some((_, cell)) = self
+            .named
+            .borrow()
+            .iter()
+            .find(|(held, _)| same_name(held, name))
+        {
+            return Some(cell.borrow().clone());
+        }
+        let cell = self.captured.as_ref()?.get(name)?;
+        Some(cell.borrow().clone())
     }
 }
 
@@ -722,35 +943,15 @@ impl Scope {
     }
 
     /// Hold `layout`'s locals by place, each reserved for its assignment,
-    /// leaving out any this scope binds by name already or closed over when
-    /// `bound_by_name` says it may bind one. A scope holding a frame keeps it, and answers
-    /// false.
-    pub fn attach_frame(&mut self, layout: &Rc<FrameLayout>, bound_by_name: bool) -> bool {
-        if self.frame.is_some() {
-            return false;
-        }
-        let closed_over = self
-            .captured
-            .as_ref()
-            .filter(|_| bound_by_name)
-            .map(|captured| captured.held_in(layout));
+    /// in a scope holding no frame yet.
+    pub fn attach_frame(&mut self, layout: &Rc<FrameLayout>) {
+        debug_assert!(self.frame.is_none(), "a scope holds one frame");
         let locals = self.frame_locals.get_mut();
         locals.clear();
-        for (at, name) in layout.names.iter().enumerate() {
-            let bound = || {
-                (!self.variables.is_empty() && self.variables.contains_key(&**name))
-                    || closed_over.as_ref().is_some_and(|held| held[at])
-            };
-            locals.push(if !(bound_by_name && bound()) {
-                FrameLocal::Reserved(None)
-            } else {
-                FrameLocal::Unheld
-            });
-        }
+        locals.resize_with(layout.names.len(), || FrameLocal::Reserved(None));
         self.bound_before_frame = self.variables.len();
         self.frame = Some(Rc::clone(layout));
         self.version = next_version();
-        true
     }
 
     /// The cell this scope binds `name` in apart from `variables`, when
@@ -768,14 +969,6 @@ impl Scope {
         }
     }
 
-    /// Bind the block a method's call was given, which `yield` and
-    /// `block_given?` read.
-    pub fn hand_block(&mut self, block: Object) {
-        self.version = next_version();
-        self.block_cell = Some(self.spare_cell_holding(block));
-        self.given_cell = Some(BLOCK_GIVEN_CELL.with(Rc::clone));
-    }
-
     /// A cell holding `value`, one this scope let go of earlier when it
     /// has one.
     fn spare_cell_holding(&mut self, value: Object) -> Rc<RefCell<Object>> {
@@ -783,15 +976,25 @@ impl Scope {
     }
 
     /// Make this emptied scope the one the body `frame` stands for runs
-    /// in under `parent`, binding its receiver as `self`, the block its
-    /// call was given, and its locals by place.
-    fn enter_method(&mut self, parent: Rc<RefCell<Scope>>, frame: &MethodFrame) {
+    /// in under `parent`, binding a method's receiver as `self`, the block
+    /// its call was given, its locals by place, what the body closed over,
+    /// and the parameters a block bound by name.
+    fn enter_body(&mut self, parent: Rc<RefCell<Scope>>, frame: &BodyFrame) {
         self.parent = Some(parent);
         self.is_method_boundary = true;
-        self.self_cell = Some(self.spare_cell_holding(frame.receiver.clone()));
+        if let Some(receiver) = &frame.receiver {
+            self.self_cell = Some(self.spare_cell_holding(receiver.clone()));
+        }
         if let Some(block) = &frame.block {
             self.block_cell = Some(self.spare_cell_holding(block.clone()));
             self.given_cell = Some(BLOCK_GIVEN_CELL.with(Rc::clone));
+        }
+        self.captured = frame.captured.clone();
+        if let Some(reserved) = &frame.reserved {
+            self.reserved = Rc::clone(reserved);
+        }
+        for (name, cell) in frame.named.borrow_mut().drain(..) {
+            self.insert_variable(name, cell);
         }
         if let Some(layout) = &frame.layout {
             std::mem::swap(self.frame_locals.get_mut(), &mut frame.locals.borrow_mut());
@@ -814,19 +1017,19 @@ impl Scope {
     }
 
     /// Write `value` to the frame local at `place`, which ends its
-    /// reservation, answering its cell, or None when the scope does not
-    /// hold it by place.
+    /// reservation, answering its cell, or the value back when the scope
+    /// does not hold it by place.
     pub fn assign_frame_local(
         &mut self,
         place: usize,
         value: Object,
-    ) -> Option<Rc<RefCell<Object>>> {
-        let local = self.frame_locals.get_mut().get_mut(place)?;
+    ) -> Result<Rc<RefCell<Object>>, Object> {
+        let local = &mut self.frame_locals.get_mut()[place];
         let (cell, bound) = write_local(local, value, &mut self.spare_cells)?;
         if bound {
             self.version = next_version();
         }
-        Some(cell)
+        Ok(cell)
     }
 
     /// Whether the frame this scope holds starts with `parameters`, each
@@ -841,11 +1044,7 @@ impl Scope {
     /// said holds the parameter, answering the value back when the scope
     /// does not hold it by place.
     pub fn bind_frame_parameter(&mut self, place: usize, value: Object) -> Result<(), Object> {
-        if matches!(self.frame_locals.get_mut()[place], FrameLocal::Unheld) {
-            return Err(value);
-        }
-        self.assign_frame_local(place, value);
-        Ok(())
+        self.assign_frame_local(place, value).map(drop)
     }
 
     /// Write `value` to the frame local at `place` when `name` is the local
@@ -862,11 +1061,10 @@ impl Scope {
             .as_ref()
             .and_then(|layout| layout.names.get(place))
             .is_some_and(|held| &**held == name);
-        if !named || matches!(self.frame_locals.get_mut()[place], FrameLocal::Unheld) {
+        if !named {
             return Err(value);
         }
-        self.assign_frame_local(place, value);
-        Ok(())
+        self.assign_frame_local(place, value).map(drop)
     }
 
     /// Write `value` to the frame local `name` names, keeping the cell it
@@ -874,10 +1072,7 @@ impl Scope {
     /// that local by place.
     pub fn bind_frame_named(&mut self, name: &str, value: Object) -> Result<(), Object> {
         match self.frame_place(name) {
-            Some(place) => {
-                self.assign_frame_local(place, value);
-                Ok(())
-            }
+            Some(place) => self.assign_frame_local(place, value).map(drop),
             None => Err(value),
         }
     }
@@ -1490,8 +1685,7 @@ impl Scope {
             return true;
         }
         if let Some(place) = self.frame_place(name) {
-            self.assign_frame_local(place, value);
-            return true;
+            return self.assign_frame_local(place, value).is_ok();
         }
         if let Some(value_ref) = self.captured_ref(name) {
             note_callable_change(&value_ref.borrow(), &value);

@@ -223,13 +223,11 @@ impl crate::vm::VirtualMachine {
 
     /// Have the method scope execution stands in hold the parameters and
     /// locals of `method`'s body by place, before its arguments are bound.
-    /// The scope binds only its own names by name so far, unless `closed_over`
-    /// says a block's names are bound in it too.
-    pub(crate) fn hold_method_frame(&self, method: &crate::object::Method, closed_over: bool) {
+    pub(crate) fn hold_method_frame(&self, method: &crate::object::Method) {
         if let Some(layout) = self.method_frame_layout(method) {
             let mut scope = self.environment().current_scope_ref().borrow_mut();
             if scope.is_method_boundary() {
-                scope.attach_frame(&layout, closed_over);
+                scope.attach_frame(&layout);
             }
         }
     }

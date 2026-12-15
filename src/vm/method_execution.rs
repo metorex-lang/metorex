@@ -1116,8 +1116,6 @@ impl VirtualMachine {
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
     ) -> Result<Object, MetorexError> {
-        self.environment_mut().push_isolated_scope();
-
         // Take the pending block now so nested calls don't see it.
         let block = self.pending_block.take();
 
@@ -1127,6 +1125,22 @@ impl VirtualMachine {
             Some(bound) => (**bound).clone(),
             None => self_value,
         };
+
+        // A body from a `define_method` block reads and writes the
+        // variables the block closed over through their cells, and keeps
+        // the `block_given?` of the frame the block was written in, which
+        // is why Ruby answers false there however the method is called.
+        // `block_given?` and `yield` reach the call's block from a default
+        // value as well as from the body, so the block is held from the
+        // start.
+        let from_a_block = method.provenance.captured_vars.is_some();
+        let layout = self.method_frame_layout(method);
+        self.environment_mut().enter_closure_frame(
+            self_value,
+            block.clone().filter(|_| !from_a_block),
+            layout.as_ref(),
+            method.provenance.captured_vars.clone(),
+        );
 
         // Restore the lexical nesting the Proc was written in, so a nested
         // `def` in the body lands where Ruby's default definee points.
@@ -1173,29 +1187,6 @@ impl VirtualMachine {
         let frame = opened.frame;
 
         let result = (|| -> Result<Object, MetorexError> {
-            self.environment_mut()
-                .define_named("self", self_value.clone());
-
-            // A body from a `define_method` block reads and writes the
-            // variables the block closed over through their cells. The scope's
-            // own `self`, the receiver, comes ahead of the captured one.
-            if let Some(captured) = &method.provenance.captured_vars {
-                self.environment_mut().attach_captured(Rc::clone(captured));
-            }
-
-            // `block_given?` and `yield` reach the call's block from a default
-            // value as well as from the body, so the block is bound before
-            // the parameters. A body that came from a `define_method` block
-            // keeps the `block_given?` of the frame the block was written
-            // in, which is why Ruby answers false there however the method
-            // is called.
-            let from_a_block = method.provenance.captured_vars.is_some();
-            // A method's scope sits under the root one, which answers false
-            // to `block_given?`, so only a block given is bound here.
-            if let Some(block_value) = block.as_ref().filter(|_| !from_a_block) {
-                self.environment_mut().hand_block(block_value.clone());
-            }
-
             // The named &block parameter is bound after the others, since a
             // default value cannot read it.
             let (positional, kwargs, keyword_hash) = match &passed {
@@ -1216,7 +1207,6 @@ impl VirtualMachine {
                 method.signature.keyword_rest_parameter.as_deref(),
                 &kwargs,
             )?;
-            self.hold_method_frame(method, from_a_block);
             bind_params(
                 self,
                 &method.parameters,
@@ -1288,7 +1278,7 @@ impl VirtualMachine {
                 .call_native_function("binding_kernel", Vec::new(), Position::new(0, 0, 0))
                 .ok();
         }
-        self.environment_mut().pop_scope();
+        self.environment_mut().leave_frame();
         returned_to(frame, result)
     }
 
@@ -1350,7 +1340,7 @@ impl VirtualMachine {
                 function.signature.keyword_rest_parameter.as_deref(),
                 &kwargs,
             )?;
-            self.hold_method_frame(function, false);
+            self.hold_method_frame(function);
             bind_params(
                 self,
                 &function.parameters,

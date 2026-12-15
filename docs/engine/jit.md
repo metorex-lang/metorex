@@ -27,13 +27,13 @@
 - A `GetIdentifier` of a name that may call a method on `self`, one
   starting with a lowercase letter or `_` other than `self`, calls a Rust
   function that keeps the method the name called last. While the name is
-  read in a method's own scope, which reads through nothing but the root
-  scope, neither scope binds it, the root scope's names and the method
+  read in a method's own frame or scope, which reads through nothing but
+  the root scope, neither binds it, the root scope's names and the method
   state are as they were, and `self` is an instance with no singleton
   class or methods of its own while no refinement is active, the next read
   calls that method without the interpreter's scope and method lookups.
-  The scope may be a block's too, with `self` read from the root scope
-  when the block binds none. A name bound to the method a `def` made, as a
+  The frame or scope may be a block's too, with `self` read as a bare
+  `self` reads it when the block closed over none. A name bound to the method a `def` made, as a
   `def` at the top level binds its name and a block captures it, is called
   on `self` while the binding holds that method and the method state is as
   it was when the class the `def` defined it in, or Object, held it under
@@ -41,7 +41,7 @@
   turn out otherwise four times, as one that reads a local does, leaves
   every later read to it. A read of a local the running block closed
   over keeps where the name sits among the names the block closed over,
-  and while the block's scope holds those same names and binds no such
+  and while the block's frame or scope holds those same names and binds no such
   name of its own, the next read takes the value from there without the
   interpreter's scope lookup, unless it is a method or a native function.
 - A `Call` written with a receiver, rather than sent with `send`, calls a

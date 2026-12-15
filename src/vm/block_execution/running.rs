@@ -129,11 +129,12 @@ impl VirtualMachine {
             );
             self.raise_expired_timeout(opened)?;
         }
-        // A block body runs in its own scope seeded from `captured_vars`, not
-        // chained to whatever method happens to be invoking it. Ruby's block
-        // sees the locals of the scope it was written in, and nothing of its
-        // caller's.
-        self.environment_mut().push_isolated_scope();
+        // A block body runs in a frame of its own reading through the names
+        // it closed over, not chained to whatever method happens to be
+        // invoking it. Ruby's block sees the locals of the scope it was
+        // written in, and nothing of its caller's.
+        self.environment_mut()
+            .enter_block_frame(block.captured(), block.reserved());
         // Restore the lexical class/module nesting from the block's
         // definition site so an uppercase `Foo = ...` inside the body
         // assigns to the same enclosing module the surrounding code would
@@ -171,10 +172,6 @@ impl VirtualMachine {
         }
         self.running_block_breaks.push(running_break_flag(block));
         let result = (|| -> Result<Object, MetorexError> {
-            // The names the block closed over are read through, not copied.
-            self.environment_mut().attach_captured(block.captured());
-            self.environment_mut().attach_reserved(block.reserved());
-
             // A lambda takes its arguments the way a method does, so the
             // count has to match what it declared.
             if block.is_lambda {
@@ -183,12 +180,11 @@ impl VirtualMachine {
 
             // Define parameters as regular variables (handles *args/&block prefixes)
             let arguments = marked_keyword_tail(block, arguments);
-            bind_block_params(
+            bind_block_arguments(
                 self,
                 &block.binding_parameters(),
                 &block.parameter_defaults,
                 arguments,
-                Position::new(0, 0, 0),
             )?;
 
             // A name written after the `;` in the parameter list is a local
@@ -271,7 +267,7 @@ impl VirtualMachine {
         if block.is_lambda {
             self.lambda_body_depth -= 1;
         }
-        self.environment_mut().pop_scope();
+        self.environment_mut().leave_frame();
         self.class_var_cref_stack.pop();
         self.leave_block_nesting();
         self.leave_block_refinements(carries_refinements);
@@ -400,7 +396,8 @@ impl VirtualMachine {
         .owned_by_class(block.defining_class.clone())
         .with_source_file(self.frames_file());
         self.call_stack_push(frame);
-        self.environment_mut().push_isolated_scope();
+        self.environment_mut()
+            .enter_block_frame(block.captured(), block.reserved());
         // The body belongs to the file the block was written in.
         let saved_file = self.enter_block_file(block);
 
@@ -420,17 +417,12 @@ impl VirtualMachine {
             Ok((block_position, declared)) => {
                 let mut last_value = Object::Nil;
                 let ran = (|| -> Result<ControlFlow, MetorexError> {
-                    // The names the block closed over are read through, not copied.
-                    self.environment_mut().attach_captured(block.captured());
-                    self.environment_mut().attach_reserved(block.reserved());
-
                     // Define parameters as regular variables (handles *args/&block prefixes)
-                    bind_block_params(
+                    bind_block_arguments(
                         self,
                         &block.binding_parameters(),
                         &block.parameter_defaults,
                         arguments,
-                        Position::new(0, 0, 0),
                     )?;
 
                     // A name written after the `;` is a local of the block,
@@ -493,7 +485,7 @@ impl VirtualMachine {
         self.class_var_cref_stack.pop();
 
         self.leave_block_file(saved_file);
-        self.environment_mut().pop_scope();
+        self.environment_mut().leave_frame();
         self.call_stack_pop();
         result
     }

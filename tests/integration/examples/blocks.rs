@@ -65,3 +65,31 @@ fn a_block_lists_the_locals_of_its_method_on_every_call() {
         )
     );
 }
+
+#[test]
+fn a_block_body_reads_its_parameters_and_closed_over_locals_through_what_asks_for_its_scope() {
+    let output = run_example("blocks/block_scope_made_on_request.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "306\n",
+            "[[:doubled, :inner, :outer, :seen], 4, 3]\n",
+            "[10, 20]\n",
+            "[[1, :none, []], [1, 2, [3]]]\n",
+            ":outer\n",
+            "\"Tally\"\n",
+            "false\n",
+            "true\n",
+            "[6]\n",
+            "3\n",
+            "[7, Object]\n",
+            "[2, 4]\n",
+            "7\n",
+            "8\n",
+            "[false, nil]\n",
+            "[false, :called]\n",
+            "[[:count, :doubled, :first, :second], 10]\n",
+            "[[:count, :doubled, :first, :second], 15]\n"
+        )
+    );
+}

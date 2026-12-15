@@ -2,7 +2,7 @@
 // This module implements a stack-based scope management system
 
 use crate::object::Object;
-use crate::scope::{FrameLayout, FrameSpares, MethodFrame, Scope};
+use crate::scope::{BodyFrame, CapturedNames, FrameLayout, FrameSpares, Scope};
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
@@ -27,8 +27,8 @@ pub struct Environment {
     frame_spares: FrameSpares,
 }
 
-/// One level of the stack: a scope, or a method body's frame, which has a
-/// scope only once something asked for one.
+/// One level of the stack: a scope, or a method's or block's body frame,
+/// which has a scope only once something asked for one.
 #[derive(Debug)]
 enum Entry {
     Scope(Rc<RefCell<Scope>>),
@@ -37,7 +37,7 @@ enum Entry {
 
 #[derive(Debug)]
 struct MethodEntry {
-    frame: MethodFrame,
+    frame: BodyFrame,
     scope: OnceCell<Rc<RefCell<Scope>>>,
 }
 
@@ -121,7 +121,33 @@ impl Environment {
         block: Option<Object>,
         layout: Option<&Rc<FrameLayout>>,
     ) {
-        let frame = MethodFrame::new(receiver, block, layout, &mut self.frame_spares);
+        let frame = BodyFrame::new(receiver, block, layout, &mut self.frame_spares);
+        self.enter_frame(frame);
+    }
+
+    /// `enter_method_frame`, for a body that reads and writes `captured`
+    /// through their cells, as a `define_method` block's body does.
+    pub fn enter_closure_frame(
+        &mut self,
+        receiver: Object,
+        block: Option<Object>,
+        layout: Option<&Rc<FrameLayout>>,
+        captured: Option<CapturedNames>,
+    ) {
+        let frame =
+            BodyFrame::closing_over(receiver, block, layout, captured, &mut self.frame_spares);
+        self.enter_frame(frame);
+    }
+
+    /// Enter a block's body, which closed over `captured` where the locals
+    /// `reserved` lists were in scope, and is given a scope under the root,
+    /// as `push_isolated_scope` pushes, once something asks for one.
+    pub fn enter_block_frame(&mut self, captured: CapturedNames, reserved: Rc<Vec<String>>) {
+        let frame = BodyFrame::of_block(captured, reserved, &mut self.frame_spares);
+        self.enter_frame(frame);
+    }
+
+    fn enter_frame(&mut self, frame: BodyFrame) {
         self.entries.push(Entry::Method(MethodEntry {
             frame,
             scope: OnceCell::new(),
@@ -136,8 +162,9 @@ impl Environment {
         self.pop_entry()
     }
 
-    /// Leave the method frame `enter_method_frame` entered.
-    pub fn leave_method_frame(&mut self) {
+    /// Leave the method or block frame `enter_method_frame`,
+    /// `enter_closure_frame`, or `enter_block_frame` entered.
+    pub fn leave_frame(&mut self) {
         self.pop_entry();
     }
 
@@ -187,30 +214,45 @@ impl Environment {
         method.frame.make_scope(&self.root, spare)
     }
 
-    /// The method frame execution stands in, while it has no scope. Only
-    /// its own method's unit runs in it: a block, `eval`, or another
+    /// The body frame execution stands in, while it has no scope. Only
+    /// its own body's unit runs in it: a block, `eval`, or another
     /// method's body runs in a scope or frame of its own.
-    fn bare_frame(&self) -> Option<&MethodFrame> {
+    fn bare_frame(&self) -> Option<&BodyFrame> {
         match self.entries.last() {
             Some(Entry::Method(method)) if method.scope.get().is_none() => Some(&method.frame),
             _ => None,
         }
     }
 
-    /// The receiver of the method frame execution stands in, while it has
-    /// no scope.
-    pub fn bare_receiver(&self) -> Option<Object> {
-        self.bare_frame().map(MethodFrame::receiver)
+    /// The receiver of the body frame execution stands in, while it has
+    /// no scope: `Some(None)` for a block that closed over no `self`, which
+    /// reads the one the root scope or the top level answers.
+    pub fn bare_receiver(&self) -> Option<Option<Object>> {
+        self.bare_frame().map(BodyFrame::receiver)
     }
 
     /// `bare_frame`, to write to, with what frames let go of.
-    fn bare_frame_mut(&mut self) -> Option<(&mut MethodFrame, &mut FrameSpares)> {
+    fn bare_frame_mut(&mut self) -> Option<(&mut BodyFrame, &mut FrameSpares)> {
         match self.entries.last_mut() {
             Some(Entry::Method(method)) if method.scope.get().is_none() => {
                 Some((&mut method.frame, &mut self.frame_spares))
             }
             _ => None,
         }
+    }
+
+    /// `read` of the names the body execution stands in closed over, and
+    /// whether it binds `name` itself, or None when it closed over none.
+    pub fn read_closed_over<T>(
+        &self,
+        name: &str,
+        read: impl FnOnce(&crate::scope::Captures, bool) -> Option<T>,
+    ) -> Option<T> {
+        if let Some(frame) = self.bare_frame() {
+            return read(frame.captured_names()?, frame.binds(name));
+        }
+        let scope = self.current_scope_ref().borrow();
+        read(scope.captured_names()?, scope.binds(name))
     }
 
     /// Where execution stands, for a call made from here to record.
@@ -231,16 +273,15 @@ impl Environment {
         }
     }
 
-    /// Have the method frame or method scope execution stands in hold
-    /// `layout`'s locals by place, answering whether it holds them.
+    /// Whether the method frame or method scope execution stands in holds
+    /// `layout`'s locals by place. A scope that does not runs the body's
+    /// locals by name.
     pub fn hold_frame(&self, layout: &Rc<FrameLayout>) -> bool {
         if let Some(frame) = self.bare_frame() {
             debug_assert!(frame.holds_frame(layout));
             return true;
         }
-        let mut scope = self.current_scope_ref().borrow_mut();
-        scope.holds_frame(layout)
-            || (scope.is_method_boundary() && scope.attach_frame(layout, true))
+        self.current_scope_ref().borrow().holds_frame(layout)
     }
 
     /// The cell of the local at `place` among `layout`'s, binding one
@@ -274,15 +315,13 @@ impl Environment {
     ) -> Result<Rc<RefCell<Object>>, Object> {
         if let Some((frame, spares)) = self.bare_frame_mut() {
             debug_assert!(frame.holds_frame(layout));
-            return frame
-                .assign_frame_local(place, value.clone(), spares)
-                .ok_or(value);
+            return frame.assign_frame_local(place, value, spares);
         }
         let mut scope = self.current_scope_ref().borrow_mut();
         if !scope.holds_frame(layout) {
             return Err(value);
         }
-        scope.assign_frame_local(place, value.clone()).ok_or(value)
+        scope.assign_frame_local(place, value)
     }
 
     /// Unhoist the local at `place` among `layout`'s, answering whether
@@ -325,8 +364,7 @@ impl Environment {
     /// `Scope::bind_frame_parameter` where execution stands.
     pub fn bind_frame_parameter(&mut self, place: usize, value: Object) -> Result<(), Object> {
         if let Some((frame, spares)) = self.bare_frame_mut() {
-            frame.assign_frame_local(place, value, spares);
-            return Ok(());
+            return frame.bind_frame_parameter(place, value, spares);
         }
         self.current_scope_ref()
             .borrow_mut()
@@ -371,7 +409,28 @@ impl Environment {
 
     /// Defines a variable in the current scope
     pub fn define(&mut self, name: String, value: Object) {
+        let value = match self.bare_frame_mut() {
+            Some((frame, spares)) => match frame.bind_frame_named(&name, value, spares) {
+                Ok(()) => return,
+                Err(value) => value,
+            },
+            None => value,
+        };
         self.current_scope_ref().borrow_mut().define(name, value);
+    }
+
+    /// Bind each of a block's `names` to the value in its place among
+    /// `values`, as `define_named` binds them. Only a block's body runs in
+    /// a bare frame when its parameters are bound.
+    pub fn bind_block_parameters(&mut self, names: &[String], values: Vec<Object>) {
+        if let Some((frame, spares)) = self.bare_frame_mut() {
+            frame.bind_block_parameters(names, values, spares);
+            return;
+        }
+        let mut scope = self.current_scope_ref().borrow_mut();
+        for (name, value) in names.iter().zip(values) {
+            scope.define_named(name, value);
+        }
     }
 
     /// `define`, from a borrowed name, which the scope copies into a binding
@@ -380,11 +439,6 @@ impl Environment {
         self.current_scope_ref()
             .borrow_mut()
             .define_named(name, value);
-    }
-
-    /// `Scope::hand_block` on the current scope.
-    pub fn hand_block(&mut self, block: Object) {
-        self.current_scope_ref().borrow_mut().hand_block(block);
     }
 
     /// `Scope::assign_own` on the current scope.
@@ -416,6 +470,12 @@ impl Environment {
     /// Whether `name` is only reserved for an assignment further down, which
     /// means no local of that name is in scope where execution stands.
     pub fn name_is_only_hoisted(&self, name: &str) -> bool {
+        if let Some(frame) = self.bare_frame() {
+            return match frame.is_only_hoisted(name) {
+                Some(hoisted) => hoisted,
+                None => self.root.borrow().is_only_hoisted(name),
+            };
+        }
         self.current_scope_ref().borrow().is_only_hoisted(name)
     }
 
@@ -436,6 +496,10 @@ impl Environment {
     /// Say that the assignment a hoisted name was reserved for has begun,
     /// so a block written in its value closes over the name.
     pub fn unhoist(&mut self, name: &str) {
+        if let Some((frame, spares)) = self.bare_frame_mut() {
+            frame.unhoist(name, spares);
+            return;
+        }
         self.current_scope_ref().borrow_mut().unhoist(name);
     }
 
@@ -474,6 +538,11 @@ impl Environment {
     /// Sets a variable value by traversing the scope chain from the current scope
     /// Returns true if the variable was found and updated, false otherwise
     pub fn set(&mut self, name: &str, value: Object) -> bool {
+        if let Some((frame, spares)) = self.bare_frame_mut()
+            && !frame.binds_apart(name)
+        {
+            return frame.set(name, value, spares);
+        }
         self.current_scope_ref().borrow_mut().set(name, value)
     }
 
@@ -578,6 +647,13 @@ impl Environment {
 
     /// Gets a shared reference to a variable
     pub fn get_ref(&self, name: &str) -> Option<std::rc::Rc<std::cell::RefCell<Object>>> {
+        if let Some(frame) = self.bare_frame()
+            && !frame.binds_apart(name)
+        {
+            return frame
+                .get_ref(name)
+                .or_else(|| self.root.borrow().get_ref(name));
+        }
         self.current_scope_ref().borrow().get_ref(name)
     }
 }

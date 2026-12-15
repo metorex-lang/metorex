@@ -164,38 +164,34 @@ impl VirtualMachine {
             return false;
         };
         let name = unit.names[usize::from(name)].text.as_str();
-        let scope = self.environment().current_scope_ref().borrow();
-        let Some(captured) = scope.captured_names() else {
+        let read = self
+            .environment()
+            .read_closed_over(name, |captured, bound_here| {
+                let kept = site
+                    .closed_over
+                    .get()
+                    .filter(|(names, _)| *names == captured.identity())
+                    .map(|(_, index)| index);
+                let index = match kept {
+                    Some(index) => index,
+                    None => {
+                        let index = captured.get_index_of(name);
+                        site.closed_over.set(Some((captured.identity(), index)));
+                        index
+                    }
+                };
+                if bound_here {
+                    return None;
+                }
+                let (held_name, cell) = captured.get_index(index?)?;
+                debug_assert_eq!(held_name, name, "a closed-over name keeps its place");
+                let value = cell.borrow().clone();
+                (!matches!(value.view(), View::Method(_) | View::NativeFunction(_)))
+                    .then_some(value)
+            });
+        let Some(value) = read else {
             return false;
         };
-        let kept = site
-            .closed_over
-            .get()
-            .filter(|(names, _)| *names == captured.identity())
-            .map(|(_, index)| index);
-        let index = match kept {
-            Some(index) => index,
-            None => {
-                let index = captured.get_index_of(name);
-                site.closed_over.set(Some((captured.identity(), index)));
-                index
-            }
-        };
-        let Some(index) = index else {
-            return false;
-        };
-        if scope.binds(name) {
-            return false;
-        }
-        let Some((held_name, cell)) = captured.get_index(index) else {
-            return false;
-        };
-        debug_assert_eq!(held_name, name, "a closed-over name keeps its place");
-        let value = cell.borrow().clone();
-        if matches!(value.view(), View::Method(_) | View::NativeFunction(_)) {
-            return false;
-        }
-        drop(scope);
         run.set_register(usize::from(to), value);
         true
     }
@@ -320,6 +316,10 @@ impl VirtualMachine {
     fn receiver_and_root(&self) -> Option<(Object, Rc<RefCell<Scope>>)> {
         let environment = self.environment();
         if let Some(receiver) = environment.bare_receiver() {
+            let receiver = match receiver {
+                Some(receiver) => receiver,
+                None => self.eval_self(crate::lexer::Position::default()).ok()?,
+            };
             return Some((receiver, Rc::clone(environment.root_scope())));
         }
         let scope = environment.current_scope_ref().borrow();

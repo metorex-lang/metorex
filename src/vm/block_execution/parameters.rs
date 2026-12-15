@@ -140,6 +140,24 @@ pub(crate) fn bind_group_names(
     Ok(())
 }
 
+/// Bind a running block's `params` to `arguments`, into the block's frame
+/// when each takes the argument in its place.
+#[inline(always)]
+pub(crate) fn bind_block_arguments(
+    vm: &mut VirtualMachine,
+    params: &[String],
+    defaults: &[(usize, crate::ast::Expression)],
+    arguments: Vec<Object>,
+) -> Result<(), MetorexError> {
+    if binds_one_to_one(params, defaults, &arguments) {
+        vm.environment_mut()
+            .bind_block_parameters(params, arguments);
+        vm.pending_block = None;
+        return Ok(());
+    }
+    bind_block_params(vm, params, defaults, arguments, Position::new(0, 0, 0))
+}
+
 pub(crate) fn bind_block_params(
     vm: &mut VirtualMachine,
     params: &[String],
@@ -148,9 +166,8 @@ pub(crate) fn bind_block_params(
     position: Position,
 ) -> Result<(), MetorexError> {
     if binds_one_to_one(params, defaults, &arguments) {
-        for (param, value) in params.iter().zip(arguments) {
-            vm.environment_mut().define_named(param, value);
-        }
+        vm.environment_mut()
+            .bind_block_parameters(params, arguments);
         vm.pending_block = None;
         return Ok(());
     }

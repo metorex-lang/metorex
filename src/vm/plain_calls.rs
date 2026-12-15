@@ -243,7 +243,7 @@ impl VirtualMachine {
                 .call_native_function("binding_kernel", Vec::new(), Position::new(0, 0, 0))
                 .ok();
         }
-        self.environment_mut().leave_method_frame();
+        self.environment_mut().leave_frame();
         returned_to(frame, result)
     }
 }
