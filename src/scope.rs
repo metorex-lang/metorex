@@ -819,7 +819,8 @@ impl Captures {
         let entries = &mut self.entries;
         let (mut handed, mut matched) = (0, 0);
         walk(&mut |name, cell| {
-            if entries[..handed].iter().any(|(held, _)| **held == *name) {
+            let earlier = &entries[..handed.min(entries.len())];
+            if earlier.iter().any(|(held, _)| **held == *name) {
                 return;
             }
             if let Some((held, kept)) = entries.get_mut(handed)

@@ -38,7 +38,7 @@ module SubmoduleUpdate
   end
 
   def move(path, entries)
-    run("git", "-C", path, "fetch", "--tags", "origin")
+    run("git", "-C", path, "fetch", "--tags", "--force", "origin")
     if entries.first.source == :commit
       run("git", "-C", path, "checkout", entries.first.target)
       return

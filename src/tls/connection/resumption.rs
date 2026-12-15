@@ -50,11 +50,11 @@ impl Connection {
         Session::from_bytes(&ticket_key().open(&nonce, &[], sealed)?)
     }
 
-    /// The SessionTicket extension's body: the ticket of a TLS 1.2 session
-    /// offered, or nothing to ask for a new one.
+    /// The SessionTicket extension's body: the ticket of a TLS 1.2 or older
+    /// session offered, or nothing to ask for a new one.
     pub(super) fn offered_tls12_ticket(&self) -> Vec<u8> {
         match &self.offered_session {
-            Some(session) if session.version == TLS1_2 => session.ticket.clone(),
+            Some(session) if session.version < TLS1_3 => session.ticket.clone(),
             _ => Vec::new(),
         }
     }

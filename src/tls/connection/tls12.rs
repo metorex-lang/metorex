@@ -1,13 +1,17 @@
 // The TLS 1.2 handshake (RFC 5246) with ECDHE over X25519 (RFC 8422) and
-// AES-128-GCM records (RFC 5288). The hellos are read in connection.rs,
-// which hands over here once both sides agree to TLS 1.2.
+// AES-128-GCM records (RFC 5288), and the TLS 1.0 and 1.1 handshakes (RFC
+// 2246 and 4346) it grew from, with AES-128-CBC records and HMAC-SHA1. The
+// hellos are read in connection.rs, which hands over here once both sides
+// agree to one of them.
 
 use super::*;
 
 /// The bytes of the master secret and of each Finished's verify_data.
 const MASTER_SECRET_LENGTH: usize = 48;
 const VERIFY_DATA_LENGTH: usize = 12;
-/// A key block holds two 16-byte keys and two 4-byte salts.
+/// A key block holds two 16-byte keys and two 4-byte salts. Under TLS 1.0
+/// and 1.1 it holds two MAC keys first, and the IVs TLS 1.0 starts each
+/// direction's chain from last.
 const KEY_LENGTH: usize = 16;
 const SALT_LENGTH: usize = 4;
 /// The certificate_type a CertificateRequest asks for RSA keys by.
@@ -82,7 +86,7 @@ impl Connection {
             }
             (Stage::WaitClientCertificateVerify, CERTIFICATE_VERIFY) => {
                 let mut reader = Reader::new(body);
-                let scheme = reader.number(2)? as u16;
+                let scheme = self.signed_scheme(&mut reader)?;
                 let signature = reader.vector(2)?;
                 let signed = self.transcript.clone();
                 self.check_signature(scheme, &signed, signature)?;
@@ -117,19 +121,29 @@ impl Connection {
         &mut self,
         message: &[u8],
         suite: u16,
+        version: u16,
     ) -> Result<(), TlsError> {
-        if suite != TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 {
+        self.version = version;
+        let spoken = if version < TLS1_2 {
+            self.suite = suite;
+            self.cbc_suites.contains(&suite)
+        } else {
+            suite == TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        };
+        if !spoken {
             return Err(failure(alert::HANDSHAKE_FAILURE, "no shared cipher"));
         }
-        if self.max_version >= TLS1_3 && &self.server_random[24..] == DOWNGRADE_TO_TLS1_2 {
+        let marked = &self.server_random[24..];
+        if (self.max_version >= TLS1_3 && marked == DOWNGRADE_TO_TLS1_2)
+            || (self.max_version >= TLS1_2 && version < TLS1_2 && marked == DOWNGRADE_TO_TLS1_1)
+        {
             return Err(failure(alert::ILLEGAL_PARAMETER, "inappropriate fallback"));
         }
-        self.version = TLS1_2;
         self.transcript.extend_from_slice(message);
         if let Some(session) = self
             .offered_session
             .clone()
-            .filter(|held| held.version == TLS1_2)
+            .filter(|held| held.version == version)
             && self.server_session_id == self.sent_session_id
         {
             self.resumed = true;
@@ -168,7 +182,8 @@ impl Connection {
         session_id: Vec<u8>,
         progress: &mut Progress,
     ) -> Result<(), TlsError> {
-        self.version = TLS1_2;
+        self.version = session.version;
+        self.suite = session.suite;
         self.resumed = true;
         self.ticket_expected = false;
         self.master_secret = session.secret.clone();
@@ -191,8 +206,8 @@ impl Connection {
     /// ticket key.
     fn tls12_ticket_message(&self) -> Vec<u8> {
         let session = Session {
-            version: TLS1_2,
-            suite: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            version: self.version,
+            suite: self.tls12_suite(),
             id: Vec::new(),
             secret: self.master_secret.clone(),
             ticket: Vec::new(),
@@ -222,8 +237,8 @@ impl Connection {
             .unwrap_or_else(|| sha256(&ticket).to_vec());
         let resumable = !id.is_empty();
         let session = Session {
-            version: TLS1_2,
-            suite: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            version: self.version,
+            suite: self.tls12_suite(),
             id,
             secret: self.master_secret.clone(),
             ticket,
@@ -279,6 +294,9 @@ impl Connection {
             RSA_PKCS1_SHA256 => {
                 key.verify_pkcs1(&crypto::SHA256_DIGEST_INFO, &sha256(signed), signature)
             }
+            RSA_PKCS1_MD5_SHA1 if self.version < TLS1_2 => {
+                key.verify_pkcs1(&[], &crypto::md5_sha1(signed), signature)
+            }
             _ => false,
         };
         if proved {
@@ -289,18 +307,54 @@ impl Connection {
     }
 
     /// The scheme and signature over `signed`, made with this side's key.
+    /// TLS 1.0 and 1.1 name no scheme, and sign the MD5 and SHA-1 digests
+    /// with no DigestInfo.
     fn tls12_signature(&self, scheme: u16, signed: &[u8]) -> Result<Vec<u8>, TlsError> {
+        let legacy = self.version < TLS1_2;
         let signature = self
             .private_key
             .as_ref()
             .and_then(|key| match scheme {
+                _ if legacy => key.sign_pkcs1(&[], &crypto::md5_sha1(signed)),
                 RSA_PSS_RSAE_SHA256 => key.sign_pss(signed, &random_bytes::<HASH_LENGTH>()),
                 _ => key.sign_pkcs1(&crypto::SHA256_DIGEST_INFO, &sha256(signed)),
             })
             .ok_or_else(|| failure(alert::INTERNAL_ERROR, "the key could not sign"))?;
-        let mut written = scheme.to_be_bytes().to_vec();
+        let mut written = if legacy {
+            Vec::new()
+        } else {
+            scheme.to_be_bytes().to_vec()
+        };
         written.extend(with_length(2, &signature));
         Ok(written)
+    }
+
+    /// The scheme a signature is made with: the one it names under TLS 1.2,
+    /// and MD5 and SHA-1 under TLS 1.0 and 1.1, which name none.
+    fn signed_scheme(&self, reader: &mut Reader) -> Result<u16, TlsError> {
+        if self.version < TLS1_2 {
+            return Ok(RSA_PKCS1_MD5_SHA1);
+        }
+        Ok(reader.number(2)? as u16)
+    }
+
+    /// The cipher suite agreed on: the CBC suite chosen under TLS 1.0 and
+    /// 1.1, and the one GCM suite TLS 1.2 speaks.
+    pub(super) fn tls12_suite(&self) -> u16 {
+        if self.version < TLS1_2 {
+            self.suite
+        } else {
+            TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        }
+    }
+
+    /// The PRF of the version agreed on.
+    fn version_prf(&self, secret: &[u8], label: &str, seed: &[u8], length: usize) -> Vec<u8> {
+        if self.version < TLS1_2 {
+            crypto::legacy_prf(secret, label, seed, length)
+        } else {
+            crypto::prf(secret, label, seed, length)
+        }
     }
 
     /// The ECDHE parameters of a ServerKeyExchange: the curve and the
@@ -329,7 +383,7 @@ impl Connection {
             return Err(failure(alert::ILLEGAL_PARAMETER, "wrong curve"));
         }
         let parameters = &body[..reader.at];
-        let scheme = reader.number(2)? as u16;
+        let scheme = self.signed_scheme(&mut reader)?;
         let signature = reader.vector(2)?;
         self.check_signature(scheme, &self.key_exchange_signed(parameters), signature)?;
         self.server_share.copy_from_slice(point);
@@ -346,7 +400,7 @@ impl Connection {
         let mut randoms = self.client_random.to_vec();
         randoms.extend_from_slice(&self.server_random);
         self.master_secret =
-            crypto::prf(&premaster, "master secret", &randoms, MASTER_SECRET_LENGTH);
+            self.version_prf(&premaster, "master secret", &randoms, MASTER_SECRET_LENGTH);
         self.tls12_directions()
     }
 
@@ -355,6 +409,30 @@ impl Connection {
     fn tls12_directions(&self) -> (Direction, Direction) {
         let mut seed = self.server_random.to_vec();
         seed.extend_from_slice(&self.client_random);
+        if self.version < TLS1_2 {
+            let key_length = if self.suite == TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA {
+                2 * KEY_LENGTH
+            } else {
+                KEY_LENGTH
+            };
+            let block = crypto::legacy_prf(
+                &self.master_secret,
+                "key expansion",
+                &seed,
+                2 * (MAC_LENGTH + key_length + CBC_BLOCK),
+            );
+            let (macs, rest) = block.split_at(2 * MAC_LENGTH);
+            let (keys, ivs) = rest.split_at(2 * key_length);
+            let direction = |at: usize| {
+                Direction::legacy(
+                    self.version,
+                    &macs[at * MAC_LENGTH..(at + 1) * MAC_LENGTH],
+                    &keys[at * key_length..(at + 1) * key_length],
+                    &ivs[at * CBC_BLOCK..(at + 1) * CBC_BLOCK],
+                )
+            };
+            return (direction(0), direction(1));
+        }
         let block = crypto::prf(
             &self.master_secret,
             "key expansion",
@@ -369,12 +447,12 @@ impl Connection {
     }
 
     fn tls12_finished(&self, label: &str) -> Vec<u8> {
-        let verify_data = crypto::prf(
-            &self.master_secret,
-            label,
-            &sha256(&self.transcript),
-            VERIFY_DATA_LENGTH,
-        );
+        let digest = if self.version < TLS1_2 {
+            crypto::md5_sha1(&self.transcript)
+        } else {
+            sha256(&self.transcript)
+        };
+        let verify_data = self.version_prf(&self.master_secret, label, &digest, VERIFY_DATA_LENGTH);
         handshake_message(FINISHED, &verify_data)
     }
 
@@ -436,10 +514,13 @@ impl Connection {
     /// key share, any certificate request, and ServerHelloDone.
     pub(super) fn send_tls12_server_flight(
         &mut self,
+        version: u16,
         progress: &mut Progress,
     ) -> Result<(), TlsError> {
-        self.version = TLS1_2;
-        if self.max_version >= TLS1_3 {
+        self.version = version;
+        if version < TLS1_2 && self.max_version >= TLS1_2 {
+            self.server_random[24..].copy_from_slice(DOWNGRADE_TO_TLS1_1);
+        } else if version == TLS1_2 && self.max_version >= TLS1_3 {
             self.server_random[24..].copy_from_slice(DOWNGRADE_TO_TLS1_2);
         }
         let mut flight = self.tls12_server_hello(&[]);
@@ -453,9 +534,11 @@ impl Connection {
         flight.extend(handshake_message(SERVER_KEY_EXCHANGE, &exchange));
         if self.request_certificate {
             let mut request = with_length(1, &[RSA_SIGN]);
-            let mut algorithms = RSA_PSS_RSAE_SHA256.to_be_bytes().to_vec();
-            push_u16(&mut algorithms, RSA_PKCS1_SHA256);
-            request.extend(with_length(2, &algorithms));
+            if version == TLS1_2 {
+                let mut algorithms = RSA_PSS_RSAE_SHA256.to_be_bytes().to_vec();
+                push_u16(&mut algorithms, RSA_PKCS1_SHA256);
+                request.extend(with_length(2, &algorithms));
+            }
             request.extend(with_length(2, &[]));
             flight.extend(handshake_message(CERTIFICATE_REQUEST, &request));
         }
@@ -474,10 +557,10 @@ impl Connection {
 
     fn tls12_server_hello(&self, session_id: &[u8]) -> Vec<u8> {
         let mut hello = Vec::new();
-        push_u16(&mut hello, TLS1_2);
+        push_u16(&mut hello, self.version);
         hello.extend_from_slice(&self.server_random);
         hello.extend(with_length(1, session_id));
-        push_u16(&mut hello, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
+        push_u16(&mut hello, self.tls12_suite());
         hello.push(0);
         let mut listed = Vec::new();
         if self.renegotiation_info_offered {

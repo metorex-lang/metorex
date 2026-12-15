@@ -11,7 +11,7 @@ PATH
 PATH
   remote: ../../../../gems/crass
   specs:
-    crass (1.0.9)
+    crass (1.0.10)
 
 PATH
   remote: ../../../../gems/erubi
@@ -21,7 +21,7 @@ PATH
 PATH
   remote: ../../../../gems/globalid
   specs:
-    globalid (1.4.0)
+    globalid (1.5.0)
       activesupport (>= 6.1)
 
 PATH
@@ -275,12 +275,12 @@ CHECKSUMS
   builder (3.3.0)
   concurrent-ruby (1.3.8)
   connection_pool (2.5.5) sha256=e54ff92855753df1fd7c59fa04a398833355f27dd14c074f8c83a05f72a716ad
-  crass (1.0.9)
+  crass (1.0.10)
   date (3.5.1) sha256=750d06384d7b9c15d562c76291407d89e368dda4d4fff957eb94962d325a0dc0
   drb (2.2.3) sha256=0b00d6fdb50995fe4a45dea13663493c841112e4068656854646f418fda13373
   erb (6.0.7) sha256=c5ca6dc25b0ef974a44dc8f59fe847577122483b1968a38dec305c60bf91ee92
   erubi (1.13.1)
-  globalid (1.4.0)
+  globalid (1.5.0)
   i18n (1.15.2)
   io-console (0.9.5) sha256=83dd9bbf4c4680416629245b39cd4212eb5f4d9a4ea91804870c1f6b846414d5
   irb (1.16.0) sha256=2abe56c9ac947cdcb2f150572904ba798c1e93c890c256f8429981a7675b0806

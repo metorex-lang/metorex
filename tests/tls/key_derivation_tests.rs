@@ -1,10 +1,13 @@
 // RFC 5869's first test case, the TLS 1.3 key schedule of RFC 8448's
 // simple handshake, and the TLS 1.2 PRF test vector for SHA-256 that the
 // IETF TLS working group published, with RFC 5869's first case over
-// SHA-384 checked against MRI's OpenSSL.
+// SHA-384 and the TLS 1.0 PRF over the same inputs checked against
+// OpenSSL.
 
 use super::bytes;
-use metorex::tls::crypto::{Hash, derive_secret, expand_label, hkdf_expand, hkdf_extract, prf};
+use metorex::tls::crypto::{
+    Hash, derive_secret, expand_label, hkdf_expand, hkdf_extract, legacy_prf, prf,
+};
 
 #[test]
 fn hkdf_gives_the_keying_material_rfc_5869_lists() {
@@ -88,6 +91,19 @@ fn the_tls_1_2_prf_gives_the_published_output() {
             "6b301791e90d35c9c9a46b4e14baf9af0fa022f7077def17abfd3797c0564bab",
             "4fbc91666e9def9b97fce34f796789baa48082d122ee42c5a72e5a5110fff701",
             "87347b66"
+        ))
+    );
+}
+
+#[test]
+fn the_tls_1_0_prf_gives_the_output_openssl_does() {
+    assert_eq!(
+        legacy_prf(&[0xab; 48], "PRF Testvector", &[0xcd; 64], 104),
+        bytes(concat!(
+            "d3d4d1e349b5d515044666d51de32bab258cb521b6b053463e354832fd976754",
+            "443bcf9a296519bc289abcbc1187e4ebd31e602353776c408aafb74cbc85eff6",
+            "9255f9788faa184cbb957a9819d84a5d7eb006eb459d3ae8de9810454b8b2d8f",
+            "1afbc655a8c9a013"
         ))
     );
 }

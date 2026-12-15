@@ -352,6 +352,26 @@ fn a_tls_client_held_below_tls_1_2_refuses_to_connect() {
 }
 
 #[test]
+fn tls_1_0_and_1_1_connect_at_security_level_0_with_aes_256_in_cbc_mode() {
+    let output = run_example("sockets/tls_1_0_and_1_1_at_security_level_0.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "[\"TLSv1\", [\"ECDHE-RSA-AES256-SHA\", \"TLSv1.0\", 256, 256], 20000, [\"TLSv1\", \"a001 NOOP\\r\\n\"]]\n",
+            "[\"TLSv1.1\", [\"ECDHE-RSA-AES256-SHA\", \"TLSv1.0\", 256, 256], 20000, [\"TLSv1.1\", \"a001 NOOP\\r\\n\"]]\n",
+            "[\"ECDHE-RSA-AES128-SHA\", \"TLSv1.0\", 128, 128]\n",
+            "[\"ECDHE-RSA-AES128-SHA\", \"TLSv1.0\", 128, 128]\n",
+            "[OpenSSL::SSL::SSLError, OpenSSL::SSL::SSLError]\n",
+            "\"TLSv1.1\"\n",
+            "[OpenSSL::SSL::SSLError, OpenSSL::SSL::SSLError]\n",
+            "\"TLSv1.3\"\n",
+            "[\"ECDHE-RSA-AES256-SHA\", \"TLSv1.0\", 256, 256]\n",
+            "[\"ECDHE-RSA-AES128-SHA\", \"TLSv1.0\", 128, 128]\n"
+        )
+    );
+}
+
+#[test]
 fn a_tls_client_sends_the_issuers_its_ca_file_holds() {
     let output = run_example("sockets/tls_client_sends_the_chain_its_ca_file_completes.rb");
     assert_eq!(output, "\"ok\"\n[\"/CN=Unknown CA\", \"/CN=client\"]\n");

@@ -1,4 +1,4 @@
-//! TLS 1.3 and the cryptography under it, for OpenSSL::SSL.
+//! TLS 1.0 to 1.3 and the cryptography under them, for OpenSSL::SSL.
 
 pub mod certificate;
 pub mod chacha20_poly1305;

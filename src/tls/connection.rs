@@ -1,37 +1,57 @@
-// TLS 1.3 (RFC 8446) and TLS 1.2 (RFC 5246) as a client or a server, with
-// no I/O of its own: the bytes read from the peer are fed in, and the bytes
-// to send and the application data read come back out. TLS 1.3 speaks one
-// cipher suites, TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256,
-// preferring the first, and TLS 1.2 speaks
-// TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256. Both agree keys with X25519 and
-// prove the server's certificate with rsa_pss_rsae_sha256, and TLS 1.2 also
-// with rsa_pkcs1_sha256. A server can ask the client for a certificate,
-// which the client proves the same way.
+// TLS 1.3 (RFC 8446), TLS 1.2 (RFC 5246), and TLS 1.1 and 1.0 (RFC 4346
+// and 2246) as a client or a server, with no I/O of its own: the bytes read
+// from the peer are fed in, and the bytes to send and the application data
+// read come back out. TLS 1.3 speaks TLS_AES_128_GCM_SHA256,
+// TLS_AES_256_GCM_SHA384, and TLS_CHACHA20_POLY1305_SHA256, TLS 1.2 speaks
+// TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, and TLS 1.1 and 1.0 speak
+// TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA and its AES-128 form. All agree keys
+// with X25519. The server's certificate is proved with rsa_pss_rsae_sha256,
+// under TLS 1.2 also with rsa_pkcs1_sha256, and under TLS 1.1 and 1.0 with
+// PKCS #1 over MD5 and SHA-1. A server can ask the client for a
+// certificate, which the client proves the same way.
 
 use super::chacha20_poly1305::ChaCha20Poly1305;
 use super::crypto::{self, HASH_LENGTH, Hash, RsaKey};
 use super::gcm::Gcm;
 use super::session::{Session, now_in_milliseconds};
 use super::x25519;
-use crate::vm::native_methods::digest_algorithms::sha256;
+use crate::vm::native_methods::aes::cbc;
+use crate::vm::native_methods::digest_algorithms::{hmac, sha256};
 
 const TLS_AES_128_GCM_SHA256: u16 = 0x1301;
 const TLS_AES_256_GCM_SHA384: u16 = 0x1302;
 const TLS_CHACHA20_POLY1305_SHA256: u16 = 0x1303;
 const TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256: u16 = 0xC02F;
+const TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA: u16 = 0xC013;
+const TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA: u16 = 0xC014;
+/// The suites TLS 1.0 and 1.1 speak, in the order a client offers them
+/// unless its cipher list names some of them.
+const CBC_SUITES: [u16; 2] = [
+    TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+    TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+];
 /// The cipher suite value a client lists to ask for secure renegotiation
 /// without sending the extension (RFC 5746).
 const TLS_EMPTY_RENEGOTIATION_INFO_SCSV: u16 = 0x00FF;
+pub const TLS1_0: u16 = 0x0301;
+pub const TLS1_1: u16 = 0x0302;
 pub const TLS1_2: u16 = 0x0303;
 pub const TLS1_3: u16 = 0x0304;
 /// The last 8 bytes of the random a server able to speak TLS 1.3 sends when
 /// it agrees to TLS 1.2 (RFC 8446, section 4.1.3).
 const DOWNGRADE_TO_TLS1_2: &[u8; 8] = b"DOWNGRD\x01";
+/// The last 8 bytes of the random a server able to speak TLS 1.2 sends when
+/// it agrees to TLS 1.1 or older.
+const DOWNGRADE_TO_TLS1_1: &[u8; 8] = b"DOWNGRD\x00";
 /// The curve_type of a ServerKeyExchange naming its group.
 const NAMED_CURVE: u8 = 3;
 const GROUP_X25519: u16 = 0x001d;
 const RSA_PSS_RSAE_SHA256: u16 = 0x0804;
 const RSA_PKCS1_SHA256: u16 = 0x0401;
+/// The signatures of TLS 1.0 and 1.1, which name no scheme: PKCS #1 v1.5
+/// over the MD5 and SHA-1 digests with no DigestInfo. No value TLS 1.2
+/// names is zero.
+const RSA_PKCS1_MD5_SHA1: u16 = 0;
 
 const CHANGE_CIPHER_SPEC: u8 = 20;
 const ALERT: u8 = 21;
@@ -163,13 +183,110 @@ fn suite_hash(suite: u16) -> Hash {
 
 /// The keys one direction of the connection protects records with.
 struct Direction {
-    gcm: Aead,
+    cipher: Cipher,
     iv: [u8; 12],
     sequence: u64,
     /// TLS 1.2 records keep their content type in the header, send the
     /// nonce's last 8 bytes in front of the ciphertext, and authenticate
-    /// the sequence number and the plaintext's length (RFC 5288).
+    /// the sequence number and the plaintext's length (RFC 5288). TLS 1.0
+    /// and 1.1 records keep it in the header too.
     explicit_nonce: bool,
+}
+
+/// What protects a direction's records: an AEAD under TLS 1.2 and 1.3, and
+/// AES-CBC with HMAC-SHA1 under TLS 1.0 and 1.1.
+enum Cipher {
+    Aead(Aead),
+    Cbc(Box<Cbc>),
+}
+
+/// The bytes of an AES block, and of the HMAC-SHA1 each TLS 1.0 and 1.1
+/// record carries.
+const CBC_BLOCK: usize = 16;
+const MAC_LENGTH: usize = 20;
+
+/// One direction of TLS 1.0 or 1.1 with TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA
+/// or its AES-128 form: each record's plaintext is followed by an
+/// HMAC-SHA1 over it and padded to whole blocks before AES in CBC mode runs
+/// over it (RFC 4346, section 6.2.3.2).
+struct Cbc {
+    key: Vec<u8>,
+    mac_key: Vec<u8>,
+    version: u16,
+    /// Under TLS 1.0, the block each record's chain starts from: the last
+    /// ciphertext block of the record before, or the IV the key block
+    /// gives for the first. TLS 1.1 sends a fresh one in front of each
+    /// record instead.
+    chain: Option<Vec<u8>>,
+}
+
+impl Cbc {
+    fn mac(&self, sequence: u64, kind: u8, plaintext: &[u8]) -> Vec<u8> {
+        let mut input = sequence.to_be_bytes().to_vec();
+        input.push(kind);
+        push_u16(&mut input, self.version);
+        push_u16(&mut input, plaintext.len() as u16);
+        input.extend_from_slice(plaintext);
+        hmac("SHA1", &self.mac_key, &input).unwrap_or_default()
+    }
+
+    fn seal(&mut self, sequence: u64, kind: u8, chunk: &[u8]) -> Vec<u8> {
+        let mut data = chunk.to_vec();
+        data.extend(self.mac(sequence, kind, chunk));
+        let padding = CBC_BLOCK - 1 - data.len() % CBC_BLOCK;
+        data.extend(std::iter::repeat_n(padding as u8, padding + 1));
+        let (iv, mut body) = match &self.chain {
+            Some(chain) => (chain.clone(), Vec::new()),
+            None => {
+                let iv = random_bytes::<CBC_BLOCK>().to_vec();
+                (iv.clone(), iv)
+            }
+        };
+        let (sealed, last) = cbc(&self.key, &iv, &data, true).unwrap_or_default();
+        if self.chain.is_some() {
+            self.chain = Some(last);
+        }
+        body.extend(sealed);
+        let mut record = vec![kind];
+        push_u16(&mut record, self.version);
+        record.extend(with_length(2, &body));
+        record
+    }
+
+    /// The plaintext of a record, header included, whose padding and MAC
+    /// check out.
+    fn open(&mut self, sequence: u64, record: &[u8]) -> Result<Vec<u8>, TlsError> {
+        let bad_mac = || failure(alert::BAD_RECORD_MAC, "bad record mac");
+        let body = &record[5..];
+        let (iv, sealed) = match &self.chain {
+            Some(chain) => (chain.clone(), body),
+            None => {
+                let (iv, sealed) = body.split_at(CBC_BLOCK.min(body.len()));
+                (iv.to_vec(), sealed)
+            }
+        };
+        if sealed.len() < MAC_LENGTH + 1 || !sealed.len().is_multiple_of(CBC_BLOCK) {
+            return Err(bad_mac());
+        }
+        let (mut data, last) = cbc(&self.key, &iv, sealed, false).unwrap_or_default();
+        if self.chain.is_some() {
+            self.chain = Some(last);
+        }
+        let padding = *data.last().unwrap_or(&u8::MAX) as usize;
+        let padded = data.len().checked_sub(padding + 1 + MAC_LENGTH);
+        let Some(length) = padded.filter(|_| {
+            data[data.len() - padding - 1..]
+                .iter()
+                .all(|byte| *byte as usize == padding)
+        }) else {
+            return Err(bad_mac());
+        };
+        let mac = data.split_off(length);
+        if mac[..MAC_LENGTH] != self.mac(sequence, record[0], &data)[..] {
+            return Err(bad_mac());
+        }
+        Ok(data)
+    }
 }
 
 /// The tag GCM adds to each sealed record.
@@ -183,7 +300,7 @@ impl Direction {
         let iv_bytes = crypto::expand_label(hash, secret, "iv", &[], 12);
         let mut iv = [0u8; 12];
         iv.copy_from_slice(&iv_bytes);
-        let gcm = match suite {
+        let aead = match suite {
             TLS_CHACHA20_POLY1305_SHA256 => {
                 let key = crypto::expand_label(hash, secret, "key", &[], 32);
                 Aead::ChaCha20Poly1305(ChaCha20Poly1305::new(&key).expect("a 32-byte key"))
@@ -198,7 +315,7 @@ impl Direction {
             }
         };
         Direction {
-            gcm,
+            cipher: Cipher::Aead(aead),
             iv,
             sequence: 0,
             explicit_nonce: false,
@@ -211,19 +328,35 @@ impl Direction {
         let mut iv = [0u8; 12];
         iv[..4].copy_from_slice(salt);
         Direction {
-            gcm: Aead::Gcm(Box::new(Gcm::new(key).expect("a 16-byte key"))),
+            cipher: Cipher::Aead(Aead::Gcm(Box::new(Gcm::new(key).expect("a 16-byte key")))),
             iv,
             sequence: 0,
             explicit_nonce: true,
         }
     }
 
-    fn nonce(&mut self) -> [u8; 12] {
-        let mut nonce = self.iv;
-        for (at, byte) in self.sequence.to_be_bytes().iter().enumerate() {
+    /// A TLS 1.0 or 1.1 direction, from its MAC key, its AES key, and, for
+    /// TLS 1.0, the IV its first record chains from.
+    fn legacy(version: u16, mac_key: &[u8], key: &[u8], iv: &[u8]) -> Direction {
+        Direction {
+            cipher: Cipher::Cbc(Box::new(Cbc {
+                key: key.to_vec(),
+                mac_key: mac_key.to_vec(),
+                version,
+                chain: (version == TLS1_0).then(|| iv.to_vec()),
+            })),
+            iv: [0; 12],
+            sequence: 0,
+            explicit_nonce: true,
+        }
+    }
+
+    /// The nonce of the record numbered `sequence`.
+    fn nonce(iv: &[u8; 12], sequence: u64) -> [u8; 12] {
+        let mut nonce = *iv;
+        for (at, byte) in sequence.to_be_bytes().iter().enumerate() {
             nonce[4 + at] ^= byte;
         }
-        self.sequence += 1;
         nonce
     }
 
@@ -238,9 +371,14 @@ impl Direction {
 
     /// One record carrying `chunk` as content of type `kind`.
     fn seal(&mut self, kind: u8, chunk: &[u8]) -> Vec<u8> {
+        let sequence = self.sequence;
+        self.sequence += 1;
+        let aead = match &mut self.cipher {
+            Cipher::Cbc(cbc) => return cbc.seal(sequence, kind, chunk),
+            Cipher::Aead(aead) => aead,
+        };
+        let nonce = Self::nonce(&self.iv, sequence);
         if self.explicit_nonce {
-            let sequence = self.sequence;
-            let nonce = self.nonce();
             let additional = Self::tls12_additional(sequence, kind, chunk.len());
             let mut record = vec![kind];
             push_u16(&mut record, TLS1_2);
@@ -249,7 +387,7 @@ impl Direction {
                 (EXPLICIT_NONCE_LENGTH + chunk.len() + TAG_LENGTH) as u16,
             );
             record.extend_from_slice(&sequence.to_be_bytes());
-            record.extend(self.gcm.seal(&nonce, &additional, chunk));
+            record.extend(aead.seal(&nonce, &additional, chunk));
             return record;
         }
         let mut inner = chunk.to_vec();
@@ -257,8 +395,7 @@ impl Direction {
         let mut record = vec![APPLICATION_DATA];
         push_u16(&mut record, TLS1_2);
         push_u16(&mut record, (inner.len() + TAG_LENGTH) as u16);
-        let nonce = self.nonce();
-        let sealed = self.gcm.seal(&nonce, &record, &inner);
+        let sealed = aead.seal(&nonce, &record, &inner);
         record.extend(sealed);
         record
     }
@@ -266,6 +403,12 @@ impl Direction {
     /// The content type and plaintext of a sealed record, header included.
     fn open(&mut self, record: &[u8]) -> Result<(u8, Vec<u8>), TlsError> {
         let bad_mac = || failure(alert::BAD_RECORD_MAC, "bad record mac");
+        let sequence = self.sequence;
+        self.sequence += 1;
+        let aead = match &mut self.cipher {
+            Cipher::Cbc(cbc) => return Ok((record[0], cbc.open(sequence, record)?)),
+            Cipher::Aead(aead) => aead,
+        };
         if self.explicit_nonce {
             let body = &record[5..];
             if body.len() < EXPLICIT_NONCE_LENGTH + TAG_LENGTH {
@@ -274,20 +417,17 @@ impl Direction {
             let mut nonce = self.iv;
             nonce[4..].copy_from_slice(&body[..EXPLICIT_NONCE_LENGTH]);
             let additional = Self::tls12_additional(
-                self.sequence,
+                sequence,
                 record[0],
                 body.len() - EXPLICIT_NONCE_LENGTH - TAG_LENGTH,
             );
-            self.sequence += 1;
-            let plaintext = self
-                .gcm
+            let plaintext = aead
                 .open(&nonce, &additional, &body[EXPLICIT_NONCE_LENGTH..])
                 .ok_or_else(bad_mac)?;
             return Ok((record[0], plaintext));
         }
-        let nonce = self.nonce();
-        let mut inner = self
-            .gcm
+        let nonce = Self::nonce(&self.iv, sequence);
+        let mut inner = aead
             .open(&nonce, &record[..5], &record[5..])
             .ok_or_else(bad_mac)?;
         while inner.last() == Some(&0) {
@@ -369,6 +509,8 @@ pub struct Connection {
     /// The TLS 1.3 cipher suites this side agrees to, in the order a
     /// client offers them.
     allowed_suites: Vec<u16>,
+    /// The TLS 1.0 and 1.1 cipher suites this side agrees to.
+    cbc_suites: Vec<u16>,
     /// The session a client offers to resume.
     offered_session: Option<Session>,
     /// Whether the handshake resumed a session.
@@ -538,6 +680,7 @@ impl Connection {
             signature_scheme: RSA_PSS_RSAE_SHA256,
             server_share: [0; 32],
             suite: TLS_AES_128_GCM_SHA256,
+            cbc_suites: CBC_SUITES.to_vec(),
             allowed_suites: vec![
                 TLS_AES_256_GCM_SHA384,
                 TLS_CHACHA20_POLY1305_SHA256,
@@ -561,10 +704,10 @@ impl Connection {
     /// sets no limit.
     pub fn limit_versions(&mut self, min: u16, max: u16) {
         if min != 0 {
-            self.min_version = min.clamp(TLS1_2, TLS1_3);
+            self.min_version = min.clamp(TLS1_0, TLS1_3);
         }
         if max != 0 {
-            self.max_version = max.clamp(TLS1_2, TLS1_3);
+            self.max_version = max.clamp(TLS1_0, TLS1_3);
         }
     }
 
@@ -587,9 +730,27 @@ impl Connection {
             .collect();
     }
 
+    /// Hold TLS 1.0 and 1.1 to the CBC suites a cipher list names, in that
+    /// order. A list naming none of them, such as `DEFAULT`, keeps both.
+    pub fn limit_cbc_suites(&mut self, names: &[String]) {
+        let named: Vec<u16> = names
+            .iter()
+            .filter_map(|name| match name.as_str() {
+                "ECDHE-RSA-AES256-SHA" => Some(TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA),
+                "ECDHE-RSA-AES128-SHA" => Some(TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA),
+                _ => None,
+            })
+            .collect();
+        if !named.is_empty() {
+            self.cbc_suites = named;
+        }
+    }
+
     /// The name OpenSSL gives the cipher suite agreed on.
     pub fn cipher_name(&self) -> &'static str {
         match (self.version, self.suite) {
+            (TLS1_0 | TLS1_1, TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA) => "ECDHE-RSA-AES256-SHA",
+            (TLS1_0 | TLS1_1, _) => "ECDHE-RSA-AES128-SHA",
             (TLS1_2, _) => "ECDHE-RSA-AES128-GCM-SHA256",
             (_, TLS_CHACHA20_POLY1305_SHA256) => "TLS_CHACHA20_POLY1305_SHA256",
             (_, TLS_AES_256_GCM_SHA384) => "TLS_AES_256_GCM_SHA384",
@@ -639,7 +800,7 @@ impl Connection {
             return Vec::new();
         }
         self.sent_session_id = match &self.offered_session {
-            Some(session) if session.version == TLS1_2 && !session.id.is_empty() => {
+            Some(session) if session.version < TLS1_3 && !session.id.is_empty() => {
                 session.id.clone()
             }
             _ => random_bytes::<32>().to_vec(),
@@ -653,9 +814,10 @@ impl Connection {
 
     fn client_hello(&self) -> Vec<u8> {
         let speaks_1_3 = self.max_version >= TLS1_3;
+        // TLS 1.2 and the versions before it share their extensions.
         let speaks_1_2 = self.min_version <= TLS1_2;
         let mut body = Vec::new();
-        push_u16(&mut body, TLS1_2);
+        push_u16(&mut body, self.max_version.min(TLS1_2));
         body.extend_from_slice(&self.client_random);
         body.extend(with_length(1, &self.sent_session_id));
         let mut suites = Vec::new();
@@ -664,8 +826,13 @@ impl Connection {
                 push_u16(&mut suites, *suite);
             }
         }
-        if speaks_1_2 {
+        if speaks_1_2 && self.max_version >= TLS1_2 {
             push_u16(&mut suites, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
+        }
+        if self.min_version < TLS1_2 {
+            for suite in &self.cbc_suites {
+                push_u16(&mut suites, *suite);
+            }
         }
         body.extend(with_length(2, &suites));
         body.extend(with_length(1, &[0]));
@@ -678,9 +845,9 @@ impl Connection {
             listed.extend(extension(EXTENSION_SERVER_NAME, &with_length(2, &entry)));
         }
         if speaks_1_3 {
-            let mut versions = TLS1_3.to_be_bytes().to_vec();
-            if speaks_1_2 {
-                push_u16(&mut versions, TLS1_2);
+            let mut versions = Vec::new();
+            for version in (self.min_version..=TLS1_3).rev() {
+                push_u16(&mut versions, version);
             }
             listed.extend(extension(
                 EXTENSION_SUPPORTED_VERSIONS,
@@ -728,10 +895,16 @@ impl Connection {
     }
 
     fn plain_record(&self, kind: u8, body: &[u8]) -> Vec<u8> {
+        // TLS 1.0 and 1.1 records name their version once it is agreed on.
+        let version = if matches!(self.version, TLS1_0 | TLS1_1) {
+            self.version
+        } else {
+            TLS1_2
+        };
         let mut written = Vec::new();
         for chunk in body.chunks(RECORD_LIMIT) {
             written.push(kind);
-            push_u16(&mut written, TLS1_2);
+            push_u16(&mut written, version);
             written.extend(with_length(2, chunk));
         }
         written
@@ -905,7 +1078,7 @@ impl Connection {
     ) -> Result<(), TlsError> {
         let kind = message[0];
         let body = &message[4..];
-        if self.version == TLS1_2 {
+        if matches!(self.version, TLS1_0..=TLS1_2) {
             return self.handle_tls12_handshake(message, progress);
         }
         match (self.stage, kind) {
@@ -994,8 +1167,8 @@ impl Connection {
         if version < self.min_version || version > self.max_version {
             return Err(failure(alert::PROTOCOL_VERSION, "unsupported protocol"));
         }
-        if version == TLS1_2 {
-            return self.read_tls12_server_hello(message, suite);
+        if version <= TLS1_2 {
+            return self.read_tls12_server_hello(message, suite, version);
         }
         if !self.allowed_suites.contains(&suite) {
             return Err(failure(alert::HANDSHAKE_FAILURE, "no shared cipher"));
@@ -1212,7 +1385,6 @@ impl Connection {
             .chunks(2)
             .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
             .find(|suite| self.allowed_suites.contains(suite));
-        let offered_tls12_suite = lists(TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
         self.renegotiation_info_offered = lists(TLS_EMPTY_RENEGOTIATION_INFO_SCSV);
         let mut listed_versions: Option<Vec<u16>> = None;
         let mut share = None;
@@ -1294,16 +1466,32 @@ impl Connection {
             && listed_versions
                 .as_ref()
                 .is_some_and(|versions| versions.contains(&TLS1_3));
-        let speaks_1_2 = allowed(TLS1_2)
-            && match &listed_versions {
-                Some(versions) => versions.contains(&TLS1_2),
-                None => legacy_version >= TLS1_2,
+        let client_speaks = |version: u16| match &listed_versions {
+            Some(versions) => versions.contains(&version),
+            None => legacy_version >= version,
+        };
+        let older = [TLS1_2, TLS1_1, TLS1_0]
+            .into_iter()
+            .find(|version| allowed(*version) && client_speaks(*version));
+        if !speaks_1_3 && let Some(version) = older {
+            // The first suite the client lists that the version speaks.
+            let suite = if version == TLS1_2 {
+                Some(TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256).filter(|suite| lists(*suite))
+            } else {
+                suites
+                    .chunks(2)
+                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                    .find(|suite| self.cbc_suites.contains(suite))
             };
-        if !speaks_1_3 && speaks_1_2 {
-            if !offered_tls12_suite || !groups_name_x25519 {
+            let Some(suite) = suite.filter(|_| groups_name_x25519) else {
                 return Err(failure(alert::HANDSHAKE_FAILURE, "no shared cipher"));
+            };
+            if version < TLS1_2 {
+                self.suite = suite;
             }
-            self.signature_scheme = if signs_with_pss {
+            self.signature_scheme = if version < TLS1_2 {
+                RSA_PKCS1_MD5_SHA1
+            } else if signs_with_pss {
                 RSA_PSS_RSAE_SHA256
             } else if signs_with_pkcs1 || !signature_algorithms_listed {
                 RSA_PKCS1_SHA256
@@ -1317,13 +1505,13 @@ impl Connection {
             if let Some(ticket) = offered_ticket
                 && !session.is_empty()
                 && let Some(resumed) =
-                    Self::open_ticket(&ticket).filter(|held| held.version == TLS1_2)
+                    Self::open_ticket(&ticket).filter(|held| held.version == version)
             {
                 self.transcript.extend_from_slice(message);
                 return self.resume_tls12_session(resumed, session, progress);
             }
             self.transcript.extend_from_slice(message);
-            return self.send_tls12_server_flight(progress);
+            return self.send_tls12_server_flight(version, progress);
         }
         if !speaks_1_3 {
             return Err(failure(alert::PROTOCOL_VERSION, "unsupported protocol"));

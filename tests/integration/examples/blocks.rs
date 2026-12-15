@@ -93,3 +93,9 @@ fn a_block_body_reads_its_parameters_and_closed_over_locals_through_what_asks_fo
         )
     );
 }
+
+#[test]
+fn a_block_literal_runs_again_after_locals_are_first_assigned_below_it() {
+    let output = run_example("blocks/block_literal_after_new_locals.rb");
+    assert_eq!(output, "[[0, 1, 2], 2, 2]\n");
+}

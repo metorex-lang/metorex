@@ -1,7 +1,7 @@
 PATH
   remote: ../../../../gems/jmespath
   specs:
-    jmespath (1.6.2)
+    jmespath (1.7.0)
 
 GEM
   remote: https://rubygems.org/
@@ -33,7 +33,7 @@ DEPENDENCIES
 
 CHECKSUMS
   diff-lcs (1.6.2) sha256=9ae0d2cba7d4df3075fe8cd8602a8604993efc0dfa934cff568969efb1909962
-  jmespath (1.6.2)
+  jmespath (1.7.0)
   json (2.18.3) sha256=927f21e6c49a5ed5bcc9fbe142fefb3a685a0f69520e0cb9601454e41d737033
   rspec (3.13.2) sha256=206284a08ad798e61f86d7ca3e376718d52c0bc944626b2349266f239f820587
   rspec-core (3.13.7) sha256=c64ff16d9788119805cbc6a3f4b6d87cc22417c2d25976a3330de136896b5469

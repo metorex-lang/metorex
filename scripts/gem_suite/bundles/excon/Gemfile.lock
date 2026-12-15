@@ -1,7 +1,7 @@
 PATH
   remote: ../../../../gems/excon
   specs:
-    excon (1.12.0)
+    excon (1.13.0)
 
 PATH
   remote: ../../../../gems/rack
@@ -38,7 +38,7 @@ DEPENDENCIES
 
 CHECKSUMS
   drb (2.2.3) sha256=0b00d6fdb50995fe4a45dea13663493c841112e4068656854646f418fda13373
-  excon (1.12.0)
+  excon (1.13.0)
   minitest (6.0.0) sha256=4ca597fc1d735ea18d2b4b98c5fb1d5a6da4a6f35ddf32bd5fa3eded33a453be
   nio4r (2.7.5) sha256=6c90168e48fb5f8e768419c93abb94ba2b892a1d0602cb06eef16d8b7df1dca1
   prism (1.8.2) sha256=de088096c9a0e1f298edf2b2a84740ed54d56b5d60b88536f40831599d1116ef

@@ -2865,6 +2865,12 @@ fn a_tls_server_held_to_tlsv1_refuses_the_client_with_a_protocol_version_alert()
 }
 
 #[test]
+fn a_cipher_string_naming_a_security_level_sets_the_context_to_it() {
+    let output = run_example("stdlib/openssl_cipher_string_sets_security_level.rb");
+    assert_eq!(output, "2\n0\n2\n1\n1\n");
+}
+
+#[test]
 fn a_store_refuses_an_issuer_that_may_not_sign_certificates() {
     let output = run_example("stdlib/openssl_store_checks_that_each_issuer_may_sign.rb");
     assert_eq!(

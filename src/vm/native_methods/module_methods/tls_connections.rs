@@ -24,6 +24,14 @@ fn unsigned(held: Option<&Object>) -> Option<BigUint> {
     held?.as_big_integer()?.to_biguint()
 }
 
+/// The names of a list OpenSSL writes with colons between them.
+fn names_in(held: Option<&Object>) -> Vec<String> {
+    String::from_utf8_lossy(&bytes_of(held))
+        .split(':')
+        .map(str::to_string)
+        .collect()
+}
+
 /// The bits of `OpenSSL::SSL::VERIFY_PEER` and `VERIFY_FAIL_IF_NO_PEER_CERT`.
 const VERIFY_PEER: i64 = 1;
 const VERIFY_FAIL_IF_NO_PEER_CERT: i64 = 2;
@@ -120,6 +128,9 @@ impl VirtualMachine {
     ///   none.
     /// * `:hello_name, record` answers the server name the ClientHello in
     ///   the record asks for, or nil.
+    /// * `:suites, number, names` holds TLS 1.3 to the suites named, and
+    ///   `:cbc_suites, number, names` holds TLS 1.0 and 1.1 to those a
+    ///   cipher list names. Each list has colons between its names.
     /// * `:versions, number, min, max` holds the connection to those
     ///   protocol versions, where zero sets no limit.
     /// * `:version, number` answers the version agreed on, such as
@@ -227,23 +238,18 @@ impl VirtualMachine {
                 Ok(Object::Nil)
             }
             "version" => Ok(match connection.version() {
+                crate::tls::connection::TLS1_0 => Object::string("TLSv1"),
+                crate::tls::connection::TLS1_1 => Object::string("TLSv1.1"),
                 crate::tls::connection::TLS1_2 => Object::string("TLSv1.2"),
                 crate::tls::connection::TLS1_3 => Object::string("TLSv1.3"),
                 _ => Object::Nil,
             }),
             "suites" => {
-                let names: Vec<String> = match arguments.get(2).view() {
-                    Some(View::Array(listed)) => listed
-                        .borrow()
-                        .iter()
-                        .filter_map(|held| match held.view() {
-                            View::String(text) => Some(text.as_str().to_string()),
-                            _ => None,
-                        })
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                connection.limit_suites(&names);
+                connection.limit_suites(&names_in(arguments.get(2)));
+                Ok(Object::Nil)
+            }
+            "cbc_suites" => {
+                connection.limit_cbc_suites(&names_in(arguments.get(2)));
                 Ok(Object::Nil)
             }
             "cipher" => Ok(Object::string(connection.cipher_name())),

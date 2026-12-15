@@ -228,7 +228,12 @@ fn decrypt_block(
 /// Run whole blocks of `data` through AES in CBC mode from `chain`, the
 /// initialization vector or the block before, answering the output and the
 /// block the next call chains from.
-fn cbc(key: &[u8], chain: &[u8], data: &[u8], encrypting: bool) -> Option<(Vec<u8>, Vec<u8>)> {
+pub(crate) fn cbc(
+    key: &[u8],
+    chain: &[u8],
+    data: &[u8],
+    encrypting: bool,
+) -> Option<(Vec<u8>, Vec<u8>)> {
     let round_keys = expand_key(key)?;
     if chain.len() != BLOCK_BYTES || !data.len().is_multiple_of(BLOCK_BYTES) {
         return None;

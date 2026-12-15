@@ -3258,13 +3258,15 @@ module OpenSSL
     TLS1_2_VERSION = 0x0303
     TLS1_3_VERSION = 0x0304
 
-    # The cipher suites spoken here, with the key bits SSLSocket#cipher and
-    # SSLContext#ciphers report for each.
-    CIPHER_BITS = {
-      "TLS_AES_256_GCM_SHA384" => [256, 256],
-      "TLS_CHACHA20_POLY1305_SHA256" => [256, 256],
-      "TLS_AES_128_GCM_SHA256" => [128, 128],
-      "ECDHE-RSA-AES128-GCM-SHA256" => [128, 128]
+    # The cipher suites spoken here, with the version each belongs to and
+    # the key bits SSLSocket#cipher and SSLContext#ciphers report for it.
+    CIPHERS = {
+      "TLS_AES_256_GCM_SHA384" => ["TLSv1.3", 256, 256],
+      "TLS_CHACHA20_POLY1305_SHA256" => ["TLSv1.3", 256, 256],
+      "TLS_AES_128_GCM_SHA256" => ["TLSv1.3", 128, 128],
+      "ECDHE-RSA-AES128-GCM-SHA256" => ["TLSv1.2", 128, 128],
+      "ECDHE-RSA-AES256-SHA" => ["TLSv1.0", 256, 256],
+      "ECDHE-RSA-AES128-SHA" => ["TLSv1.0", 128, 128]
     }.freeze
 
     # The settings a TLS connection is made under.
@@ -3331,10 +3333,25 @@ module OpenSSL
 
       # The oldest and newest protocol versions the context allows, which
       # OpenSSL has no reader for. Zero or nil sets no limit, and the
-      # OP_NO_TLSv1_2 and OP_NO_TLSv1_3 options narrow them.
+      # OP_NO_TLSv1 to OP_NO_TLSv1_3 options narrow them. TLS 1.0 and 1.1
+      # sign with SHA-1, which OpenSSL allows only at security level 0, so
+      # above it the oldest version is TLS 1.2.
       def __min_version__
         return OpenSSL::SSL::TLS1_3_VERSION if (options.to_i & OpenSSL::SSL::OP_NO_TLSv1_2) != 0 && @min_version.to_i < OpenSSL::SSL::TLS1_3_VERSION
-        @min_version
+        oldest = if !__speaks_older_versions__
+                   OpenSSL::SSL::TLS1_2_VERSION
+                 elsif (options.to_i & OpenSSL::SSL::OP_NO_TLSv1).zero?
+                   OpenSSL::SSL::TLS1_VERSION
+                 elsif (options.to_i & OpenSSL::SSL::OP_NO_TLSv1_1).zero?
+                   OpenSSL::SSL::TLS1_1_VERSION
+                 else
+                   OpenSSL::SSL::TLS1_2_VERSION
+                 end
+        [@min_version.to_i, oldest].max
+      end
+
+      def __speaks_older_versions__
+        security_level.to_i.zero?
       end
 
       def __max_version__
@@ -3345,7 +3362,7 @@ module OpenSSL
       def initialize(version = nil)
         @options = 0x120000
         @session_cache_mode = 2
-        @security_level = 1
+        @security_level = 2
         self.ssl_version = version if version
         self.verify_mode = OpenSSL::SSL::VERIFY_NONE
         self.verify_hostname = false
@@ -3378,7 +3395,7 @@ module OpenSSL
         self.min_version = self.max_version = version
       end
 
-      # The TLS 1.3 suites OpenSSL knows, of which those in CIPHER_BITS are
+      # The TLS 1.3 suites OpenSSL knows, of which those in CIPHERS are
       # spoken here.
       TLS1_3_SUITES = %w[
         TLS_AES_256_GCM_SHA384 TLS_CHACHA20_POLY1305_SHA256 TLS_AES_128_GCM_SHA256
@@ -3389,16 +3406,16 @@ module OpenSSL
       def ciphersuites=(names)
         listed = names.is_a?(Array) ? names.map(&:to_s) : names.to_s.split(":")
         raise SSLError, "SSL_CTX_set_ciphersuites: no cipher match" if (listed & TLS1_3_SUITES).empty?
-        @ciphersuites = listed & CIPHER_BITS.keys
+        @ciphersuites = listed & CIPHERS.keys
       end
 
       def __ciphersuites__
-        @ciphersuites || CIPHER_BITS.keys.grep(/\ATLS_/)
+        @ciphersuites || CIPHERS.keys.grep(/\ATLS_/)
       end
 
       def ciphers
-        names = __ciphersuites__ + CIPHER_BITS.keys.grep_v(/\ATLS_/)
-        names.map { |name| [name, name.start_with?("TLS_") ? "TLSv1.3" : "TLSv1.2", *CIPHER_BITS[name]] }
+        names = __ciphersuites__ + CIPHERS.keys.grep_v(/\ATLS_/)
+        names.map { |name| [name, *CIPHERS[name]] }
       end
 
       # The words an OpenSSL cipher string names groups of ciphers by.
@@ -3417,7 +3434,16 @@ module OpenSSL
         unless text.nil? || SSLContext.__matches_a_cipher__(text.to_s)
           raise SSLError, "SSL_CTX_set_cipher_list: no cipher match"
         end
+        level = text.to_s.scan(/@SECLEVEL=(\d+)/).last
+        @security_level = level.first.to_i if level
         @ciphers = list
+      end
+
+      # The names in the cipher list, which may be a string or an array.
+      def __cipher_names__
+        list = @ciphers
+        return list.map { |held| held.is_a?(Array) ? held.first.to_s : held.to_s } if list.is_a?(Array)
+        list.to_s.split(/[:, ]+/)
       end
 
       def self.__matches_a_cipher__(text)
@@ -3728,7 +3754,7 @@ module OpenSSL
       end
 
       def cipher
-        @cipher && [@cipher, @version, *CIPHER_BITS.fetch(@cipher)]
+        @cipher && [@cipher, *CIPHERS.fetch(@cipher)]
       end
 
       def ssl_version
@@ -3791,7 +3817,8 @@ module OpenSSL
                           OpenSSL.__tls__(:server, chain, key.n.to_i, key.e.to_i, key.d.to_i, @context.verify_mode.to_i)
                         end
           OpenSSL.__tls__(:versions, @connection, @context.__min_version__.to_i, @context.__max_version__.to_i)
-          OpenSSL.__tls__(:suites, @connection, @context.__ciphersuites__)
+          OpenSSL.__tls__(:suites, @connection, @context.__ciphersuites__.join(":"))
+          OpenSSL.__tls__(:cbc_suites, @connection, @context.__cipher_names__.join(":"))
           OpenSSL.__tls__(:resume, @connection, @session.to_der) if mode == :client && @session.is_a?(SSL::Session)
           @state = :handshake
           opening = OpenSSL.__tls__(:start, @connection)
@@ -3858,12 +3885,12 @@ module OpenSSL
       # The protocol_version alert, in a record of its own.
       PROTOCOL_VERSION_ALERT = [0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x46].pack("C*").freeze
 
-      # A server held to a version older than TLS 1.2, the oldest one spoken
-      # here, reads the client's hello and refuses it the way OpenSSL refuses
-      # a client offering no version the server allows.
+      # A server held to a version older than TLS 1.2 above security level
+      # 0 reads the client's hello and refuses it the way OpenSSL refuses a
+      # client offering no version the server allows.
       def refuse_older_protocol(label, blocking, exception)
         highest = @context.__max_version__.to_i
-        return if highest.zero? || highest >= OpenSSL::SSL::TLS1_2_VERSION
+        return if highest.zero? || highest >= OpenSSL::SSL::TLS1_2_VERSION || @context.__speaks_older_versions__
         hello = read_io(blocking)
         if hello == :wait_readable
           raise SSLErrorWaitReadable, "read would block" if exception
@@ -3875,11 +3902,12 @@ module OpenSSL
       end
       private :refuse_older_protocol
 
-      # A client held to a version older than TLS 1.2 has no version to
-      # offer, and sends the protocol_version alert in place of a hello.
+      # A client held to a version older than TLS 1.2 above security level 0
+      # has no version to offer, and sends the protocol_version alert in
+      # place of a hello.
       def refuse_to_offer_older_protocol(label)
         highest = @context.__max_version__.to_i
-        return if highest.zero? || highest >= OpenSSL::SSL::TLS1_2_VERSION
+        return if highest.zero? || highest >= OpenSSL::SSL::TLS1_2_VERSION || @context.__speaks_older_versions__
         __io__(:write, PROTOCOL_VERSION_ALERT)
         @state = :failed
         raise SSLError, "#{label} returned=1 errno=0 #{peer_text}state=error: no protocols available"

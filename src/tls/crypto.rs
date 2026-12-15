@@ -1,10 +1,10 @@
-// The key derivation and signatures TLS 1.3 runs on: HKDF over SHA-256 or
-// SHA-384 (RFC 5869, with TLS 1.3's labels), and RSA signatures in PSS and
+// The key derivation and signatures TLS runs on: HKDF over SHA-256 or
+// SHA-384 (RFC 5869, with TLS 1.3's labels), the PRFs of TLS 1.0 to 1.2, and RSA signatures in PSS and
 // in PKCS #1 v1.5 form (RFC 8017).
 
 use num_bigint::BigUint;
 
-use crate::vm::native_methods::digest_algorithms::{hmac, sha256, sha384};
+use crate::vm::native_methods::digest_algorithms::{hmac, md5, sha1, sha256, sha384};
 
 /// The length of a SHA-256 digest, which RSA signatures here hash with.
 pub const HASH_LENGTH: usize = 32;
@@ -87,20 +87,50 @@ pub fn expand_label(
     hkdf_expand(hash, secret, &info, length)
 }
 
+/// P_hash (RFC 5246, section 5): HMAC with `algorithm` over the label and
+/// seed, chained until `length` bytes are written.
+fn p_hash(algorithm: &str, secret: &[u8], labeled: &[u8], length: usize) -> Vec<u8> {
+    let mut output = Vec::with_capacity(length);
+    let mut chained = hmac(algorithm, secret, labeled).unwrap_or_default();
+    while output.len() < length {
+        let mut input = chained.clone();
+        input.extend_from_slice(labeled);
+        output.extend(hmac(algorithm, secret, &input).unwrap_or_default());
+        chained = hmac(algorithm, secret, &chained).unwrap_or_default();
+    }
+    output.truncate(length);
+    output
+}
+
 /// TLS 1.2's PRF (RFC 5246, section 5): P_SHA256 over the label and seed.
 pub fn prf(secret: &[u8], label: &str, seed: &[u8], length: usize) -> Vec<u8> {
     let mut labeled = label.as_bytes().to_vec();
     labeled.extend_from_slice(seed);
-    let mut output = Vec::with_capacity(length);
-    let mut chained = hmac("SHA256", secret, &labeled).unwrap_or_default();
-    while output.len() < length {
-        let mut input = chained.clone();
-        input.extend_from_slice(&labeled);
-        output.extend(hmac("SHA256", secret, &input).unwrap_or_default());
-        chained = hmac("SHA256", secret, &chained).unwrap_or_default();
-    }
-    output.truncate(length);
-    output
+    p_hash("SHA256", secret, &labeled, length)
+}
+
+/// The PRF of TLS 1.0 and 1.1 (RFC 4346, section 5): P_MD5 over the first
+/// half of the secret, XORed with P_SHA1 over the second. The halves share
+/// the middle byte of a secret of odd length.
+pub fn legacy_prf(secret: &[u8], label: &str, seed: &[u8], length: usize) -> Vec<u8> {
+    let mut labeled = label.as_bytes().to_vec();
+    labeled.extend_from_slice(seed);
+    let half = secret.len().div_ceil(2);
+    let first = p_hash("MD5", &secret[..half], &labeled, length);
+    let second = p_hash("SHA1", &secret[secret.len() - half..], &labeled, length);
+    first
+        .iter()
+        .zip(second)
+        .map(|(left, right)| left ^ right)
+        .collect()
+}
+
+/// The MD5 digest of `message` followed by its SHA-1 digest, which TLS 1.0
+/// and 1.1 sign and finish handshakes with.
+pub fn md5_sha1(message: &[u8]) -> Vec<u8> {
+    let mut digest = md5(message);
+    digest.extend(sha1(message));
+    digest
 }
 
 pub fn derive_secret(hash: Hash, secret: &[u8], label: &str, transcript: &[u8]) -> Vec<u8> {
