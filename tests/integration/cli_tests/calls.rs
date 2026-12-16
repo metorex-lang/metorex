@@ -147,3 +147,21 @@ fn a_block_literal_made_again_closes_over_the_variables_of_the_pass_it_runs_in()
         )
     );
 }
+
+/// The count on the report line that starts with `label`.
+fn reported_count(report: &str, label: &str) -> u64 {
+    report
+        .lines()
+        .find_map(|line| line.strip_prefix(label))
+        .and_then(|count| count.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no {label:?} line in:\n{report}"))
+}
+
+#[test]
+fn a_block_literal_made_once_its_method_yields_reads_where_the_call_was_written() {
+    let (printed, report) = run_counted("unmade_block_literals");
+    let pass = r#"[[[[0, "caller", 2, "unmade_block_literals.rb"], [1, "caller", 2, "unmade_block_literals.rb"]], 1], 300, 10, [true, false], 8]"#;
+    assert_eq!(printed, format!("{pass}\n{pass}\n{pass}\n44850\n"));
+    let handed = reported_count(&report, "block literals handed unmade: ");
+    assert!(handed >= 300, "{handed} literals handed unmade");
+}

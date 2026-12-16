@@ -9,6 +9,7 @@ impl VirtualMachine {
     /// so an assignment through the binding is visible to both) and the
     /// `self` in force there.
     pub(crate) fn kernel_binding(&mut self, position: Position) -> Result<Object, MetorexError> {
+        self.make_unmade_block()?;
         // Only the locals in force where the call sits belong to a
         // binding. The builtins the root scope holds are constants
         // and methods, which `local_variables` does not name.

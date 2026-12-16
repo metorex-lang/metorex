@@ -102,6 +102,9 @@ pub(crate) struct RunningMethod {
     /// from here, which is the only way to place a method defined in an
     /// anonymous module.
     pub(crate) owner: Option<Rc<crate::class::Class>>,
+    /// The block literal the call handed the body unmade, until the body
+    /// reads its block other than through `block_given?`.
+    pub(crate) unmade: Option<crate::vm::unmade_block::UnmadeBlock>,
 }
 
 impl VirtualMachine {
@@ -555,6 +558,14 @@ pub struct VirtualMachine {
     /// What the last block written closed over, which a block written in
     /// the same scopes after it shares, whichever literal it is.
     pub(crate) closure_here: crate::vm::block_reuse::ClosureCache,
+    /// A block literal set aside by the `MakeBlock` just run for the
+    /// `Call` after it.
+    pub(crate) literal_on_call: Option<crate::vm::unmade_block::LiteralOnCall>,
+    /// The block literal a call hands the method it enters unmade, until
+    /// the method's frame takes it.
+    pub(crate) handed_literal: Option<crate::vm::unmade_block::UnmadeBlock>,
+    /// What making a block where a call was made sets aside of the stacks.
+    pub(crate) set_aside: crate::vm::unmade_block::SetAside,
     /// The scope the main script's own top level runs in. TOPLEVEL_BINDING
     /// stands over it, so the locals it names are whatever that scope holds
     /// when it is asked.
@@ -969,6 +980,9 @@ impl VirtualMachine {
             rendering_frozen_error: false,
             lexical_home_frame: None,
             closure_here: Default::default(),
+            literal_on_call: None,
+            handed_literal: None,
+            set_aside: Default::default(),
             main_script_scope: None,
             deconstructed_values: Vec::new(),
             pattern_failure: None,

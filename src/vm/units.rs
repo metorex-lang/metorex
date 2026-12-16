@@ -60,6 +60,14 @@ impl UnitSlot {
     pub fn compiled(&self, compile: impl FnOnce() -> Compiled) -> Rc<Compiled> {
         self.0.get_or_init(|| Rc::new(compile())).clone()
     }
+
+    /// The unit the body compiled to, once it has been compiled.
+    pub fn compiled_already(&self) -> Option<&Unit> {
+        match &**self.0.get()? {
+            Compiled::Unit(unit) => Some(unit.as_ref()),
+            Compiled::Refused(_) => None,
+        }
+    }
 }
 
 /// Whether `METOREX_DISASM=1` asked for each unit to be written to standard

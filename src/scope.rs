@@ -369,6 +369,9 @@ pub struct BodyFrame {
     reserved: Option<Rc<Vec<String>>>,
     /// The names a block's body binds by name, in the order bound.
     named: RefCell<Vec<(String, Rc<RefCell<Object>>)>>,
+    /// Whether the method was handed a block literal the machine has not
+    /// made into a `Block` yet, which `block_given?` counts as a block.
+    block_unmade: bool,
 }
 
 impl BodyFrame {
@@ -419,6 +422,7 @@ impl BodyFrame {
             captured,
             reserved: None,
             named: RefCell::new(Vec::new()),
+            block_unmade: false,
         }
     }
 
@@ -440,7 +444,29 @@ impl BodyFrame {
             captured: Some(captured),
             reserved: Some(reserved),
             named: RefCell::new(spares.named.pop().unwrap_or_default()),
+            block_unmade: false,
         }
+    }
+
+    /// Say that the method was handed a block literal not made yet.
+    pub fn mark_block_unmade(&mut self) {
+        self.block_unmade = true;
+    }
+
+    /// Whether the method holds a block literal not made yet.
+    pub fn block_unmade(&self) -> bool {
+        self.block_unmade
+    }
+
+    /// Hold `block`, made from the literal the method held unmade.
+    pub fn hold_made_block(&mut self, block: Object) {
+        self.block = Some(block);
+        self.block_unmade = false;
+    }
+
+    /// Whether the method was called with a block, made or not.
+    fn given_a_block(&self) -> bool {
+        self.block.is_some() || self.block_unmade
     }
 
     /// Let go of the frame, keeping what nothing else holds among `spares`.
@@ -592,7 +618,8 @@ impl BodyFrame {
     /// apart from its locals, which only a scope holds a cell for.
     pub fn binds_apart(&self, name: &str) -> bool {
         (name == SELF && self.receiver.is_some())
-            || (self.block.is_some() && (name == BLOCK || name == BLOCK_GIVEN))
+            || (self.block.is_some() && name == BLOCK)
+            || (self.given_a_block() && name == BLOCK_GIVEN)
     }
 
     /// Write `value` to the local `name` names, as `Scope::set` writes one
@@ -676,7 +703,10 @@ impl BodyFrame {
     /// `Scope::is_only_hoisted` for the names this frame binds, or None
     /// when it binds no `name`, which leaves the answer to the root scope.
     pub fn is_only_hoisted(&self, name: &str) -> Option<bool> {
-        if name == SELF || (self.block.is_some() && (name == BLOCK || name == BLOCK_GIVEN)) {
+        if name == SELF
+            || (self.block.is_some() && name == BLOCK)
+            || (self.given_a_block() && name == BLOCK_GIVEN)
+        {
             return Some(false);
         }
         if let Some(place) = self.place_of(name) {
@@ -704,12 +734,10 @@ impl BodyFrame {
         if name == SELF {
             return self.receiver();
         }
-        if let Some(block) = &self.block {
-            match name {
-                BLOCK => return Some(block.clone()),
-                BLOCK_GIVEN => return Some(Object::Bool(true)),
-                _ => {}
-            }
+        match name {
+            BLOCK if self.block.is_some() => return self.block.clone(),
+            BLOCK_GIVEN if self.given_a_block() => return Some(Object::Bool(true)),
+            _ => {}
         }
         if let Some(place) = self.place_of(name) {
             match &self.locals.borrow()[place] {
@@ -981,6 +1009,10 @@ impl Scope {
     /// its call was given, its locals by place, what the body closed over,
     /// and the parameters a block bound by name.
     fn enter_body(&mut self, parent: Rc<RefCell<Scope>>, frame: &BodyFrame) {
+        debug_assert!(
+            !frame.block_unmade,
+            "a body's block literal is made before its scope is"
+        );
         self.parent = Some(parent);
         self.is_method_boundary = true;
         if let Some(receiver) = &frame.receiver {

@@ -41,6 +41,10 @@ struct MethodEntry {
     scope: OnceCell<Rc<RefCell<Scope>>>,
 }
 
+/// Entries set aside above where a call was made, kept between uses.
+#[derive(Debug, Default)]
+pub struct AsideEntries(Vec<Entry>);
+
 /// Where the code making a call stood: its scope, or the depth of a method
 /// frame not yet given one, which `Environment::scope_at` makes it.
 #[derive(Debug, Clone)]
@@ -221,6 +225,48 @@ impl Environment {
         match self.entries.last() {
             Some(Entry::Method(method)) if method.scope.get().is_none() => Some(&method.frame),
             _ => None,
+        }
+    }
+
+    /// How many entries the stack holds.
+    pub fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Move the entries above the first `count` to `aside`, leaving
+    /// execution standing where the `count`th stands.
+    pub fn set_aside_above(&mut self, count: usize, aside: &mut AsideEntries) {
+        aside
+            .0
+            .extend(self.entries.drain(count.min(self.entries.len())..));
+        self.depth = self.entries.len() - 1;
+    }
+
+    /// Put back the entries `set_aside_above` moved to `aside`.
+    pub fn restore_aside(&mut self, aside: &mut AsideEntries) {
+        self.entries.append(&mut aside.0);
+        self.depth = self.entries.len() - 1;
+    }
+
+    /// Say that the body frame execution stands in was handed a block
+    /// literal not made yet.
+    pub fn mark_block_unmade(&mut self) {
+        if let Some((frame, _)) = self.bare_frame_mut() {
+            frame.mark_block_unmade();
+        }
+    }
+
+    /// Whether the body frame execution stands in holds a block literal
+    /// not made yet.
+    pub fn bare_block_unmade(&self) -> bool {
+        self.bare_frame().is_some_and(BodyFrame::block_unmade)
+    }
+
+    /// Give the body frame execution stands in `block`, made from the
+    /// literal it held unmade.
+    pub fn hold_made_block(&mut self, block: Object) {
+        if let Some((frame, _)) = self.bare_frame_mut() {
+            frame.hold_made_block(block);
         }
     }
 

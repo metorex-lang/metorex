@@ -588,6 +588,7 @@ impl VirtualMachine {
                 .clone()
                 .or_else(|| method.owner_class.clone())
                 .or_else(|| Some(Rc::clone(&class))),
+            unmade: None,
         });
         // `Module.nesting` inside the body reports where the method was
         // defined, not the scopes open at the call site.

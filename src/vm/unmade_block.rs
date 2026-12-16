@@ -1,0 +1,315 @@
+//! A block literal written on a call, handed to the method the call enters
+//! before a `Block` is made of it. The `Block` is made the first time the
+//! body reads its block other than through `block_given?`, with the stacks
+//! the call pushed on set aside, so it is made as it would have been where
+//! the call was written.
+
+use std::rc::Rc;
+
+use crate::bytecode::instruction::Instruction;
+use crate::bytecode::unit::Unit;
+use crate::class::Class;
+use crate::error::MetorexError;
+use crate::object::{Method, Object, View};
+use crate::vm::core::VirtualMachine;
+
+/// How deep each stack a call pushes on stood where the call was made, and
+/// what the call replaces rather than pushes.
+#[derive(Clone)]
+pub(crate) struct CallerMark {
+    entries: usize,
+    calls: usize,
+    running: usize,
+    nestings: usize,
+    class_variable_homes: usize,
+    def_scopes: usize,
+    refinements: usize,
+    constant_homes: usize,
+    file: Option<Rc<str>>,
+    method_frame: Option<u64>,
+    lexical_home: Option<Option<u64>>,
+}
+
+/// A block literal not made into a `Block` yet, and where the call it is
+/// written on was made.
+#[derive(Clone)]
+pub(crate) struct UnmadeBlock {
+    /// The unit the literal is written in. The run of that unit holds what
+    /// it compiled to for as long as the call the literal is written on
+    /// runs, and the literal is made or let go of before that call returns.
+    unit: *const Unit,
+    literal: usize,
+    caller: CallerMark,
+}
+
+/// A block literal set aside for the call after it, with the method the
+/// call's site has cached for the receiver.
+pub(crate) struct LiteralOnCall {
+    pub(crate) block: UnmadeBlock,
+    pub(crate) class: Rc<Class>,
+    pub(crate) method: Rc<Method>,
+}
+
+/// What a `Block` made where a call was made sets aside of the stacks
+/// above that call, kept between makings so setting aside allocates
+/// nothing.
+#[derive(Default)]
+pub(crate) struct SetAside {
+    entries: crate::environment::AsideEntries,
+    calls: Vec<crate::vm::CallFrame>,
+    running: Vec<crate::vm::core::RunningMethod>,
+    nestings: Vec<crate::object::Nesting>,
+    class_variable_homes: Vec<Option<Rc<Class>>>,
+    def_scopes: Vec<Rc<Class>>,
+    refinements: Vec<Vec<crate::vm::core::RefinementEntry>>,
+    constant_homes: Vec<(usize, Option<Rc<Class>>)>,
+}
+
+/// The calls whose names reach the frame of the code calling them: they
+/// read its locals, make its scope, or call any method by name.
+const NAMES_REACHING_THE_FRAME: [&str; 13] = [
+    "eval",
+    "instance_eval",
+    "instance_exec",
+    "class_eval",
+    "class_exec",
+    "module_eval",
+    "module_exec",
+    "local_variables",
+    "send",
+    "__send__",
+    "public_send",
+    "method",
+    "public_method",
+];
+
+/// Whether a body compiled to `unit` yields, and reads the block it was
+/// called with only through `yield` and `block_given?`: it writes no block
+/// of its own, opens no scope, defines nothing, calls no `super`, asks
+/// nothing of `defined?`, and calls nothing that reaches its frame.
+pub(crate) fn yields_only(unit: &Unit) -> bool {
+    let mut yields = false;
+    for instruction in &unit.instructions {
+        match instruction {
+            Instruction::FindBlock { .. } => yields = true,
+            Instruction::MakeBlock { .. }
+            | Instruction::PushScope
+            | Instruction::Define { .. }
+            | Instruction::CallSuper { .. }
+            | Instruction::AttachSuperBlock { .. }
+            | Instruction::IsDefined { .. }
+            | Instruction::BodyStatement { .. }
+            | Instruction::ModuleBlockStatement { .. }
+            | Instruction::BeginBlockOnce { .. } => return false,
+            _ => {}
+        }
+    }
+    yields
+        && unit
+            .call_sites
+            .iter()
+            .map(|site| site.name.as_str())
+            .chain(unit.names.iter().map(|name| name.text.as_str()))
+            .all(|name| !NAMES_REACHING_THE_FRAME.contains(&name))
+}
+
+impl VirtualMachine {
+    /// Where execution stands now, for a block literal made later to be
+    /// made as it would be here.
+    fn mark_caller(&self) -> CallerMark {
+        CallerMark {
+            entries: self.environment.entry_count(),
+            calls: self.call_stack.len(),
+            running: self.running_methods.len(),
+            nestings: self.method_nesting_stack.len(),
+            class_variable_homes: self.class_var_cref_stack.len(),
+            def_scopes: self.def_scope_stack.len(),
+            refinements: self.refinement_scopes.len(),
+            constant_homes: self.constant_homes.len(),
+            file: self.current_source_file.clone(),
+            method_frame: self.current_method_frame,
+            lexical_home: self.lexical_home_frame,
+        }
+    }
+
+    /// The method the `Call` after the `MakeBlock` at `at` enters with the
+    /// literal unmade: the one its site has cached for the receiver, when
+    /// the call enters it plainly and its body reads its block only through
+    /// `yield` and `block_given?`.
+    fn unmade_on_call(
+        &self,
+        unit: &Unit,
+        registers: &[Object],
+        at: usize,
+        to: usize,
+    ) -> Option<(Rc<Class>, Rc<Method>)> {
+        let Some(Instruction::Call { base, site }) = unit.instructions.get(at + 1) else {
+            return None;
+        };
+        let site = &unit.call_sites[usize::from(*site)];
+        let base = usize::from(*base);
+        if !site.has_block
+            || site.arguments_in_list
+            || site.keywords.is_some()
+            || site.sends_literal_name
+            || matches!(site.receiver, crate::bytecode::unit::Receiver::Sent)
+            || base + site.block_offset() != to
+        {
+            return None;
+        }
+        let receiver = &registers[base];
+        let class = self.class_deciding_dispatch(receiver)?;
+        let method = site.cache.peek(&class)?;
+        let arguments = &registers[base + 1..base + 1 + site.argument_count];
+        let enters = method
+            .body_facts
+            .yields_only(|| method.unit.compiled_already().map(yields_only))
+            && self.enters_plainly(&class, &method, receiver, arguments, None);
+        enters.then_some((class, method))
+    }
+
+    /// Run the `MakeBlock` at `at`, which makes the block literal into the
+    /// register `to`, or sets it aside unmade for the call after it, when
+    /// that call enters a body that only yields to it.
+    pub(crate) fn make_block_at(
+        &mut self,
+        unit: &Unit,
+        registers: &mut [Object],
+        at: usize,
+        closure: Option<&crate::vm::block_reuse::ClosureCache>,
+    ) -> Result<(), MetorexError> {
+        let Instruction::MakeBlock { to, literal } = unit.instructions[at] else {
+            unreachable!("a block is made for a MakeBlock instruction")
+        };
+        let (to, literal) = (usize::from(to), usize::from(literal));
+        if let Some((class, method)) = self.unmade_on_call(unit, registers, at, to) {
+            registers[to] = Object::Nil;
+            self.literal_on_call = Some(LiteralOnCall {
+                block: UnmadeBlock {
+                    unit,
+                    literal,
+                    caller: self.mark_caller(),
+                },
+                class,
+                method,
+            });
+            return Ok(());
+        }
+        registers[to] = self.evaluate_block_literal(
+            &unit.blocks[literal],
+            &unit.block_bodies[literal],
+            closure,
+        )?;
+        Ok(())
+    }
+
+    /// Call the method `literal` was set aside for, on `receiver`, handing
+    /// it the literal unmade. A `break` in the block, once made, returns
+    /// from this call, as it does from a call a block is attached to.
+    pub(crate) fn call_with_unmade_block(
+        &mut self,
+        receiver: Object,
+        arguments: Vec<Object>,
+        literal: LiteralOnCall,
+        position: crate::lexer::Position,
+    ) -> Result<Object, MetorexError> {
+        let calling_frame = self.calling_frame();
+        crate::vm::counters::count_literal_handed_unmade();
+        self.handed_literal = Some(literal.block);
+        let result =
+            self.invoke_method(literal.class, literal.method, receiver, arguments, position);
+        debug_assert!(
+            self.handed_literal.is_none(),
+            "a method a literal was set aside for enters plainly"
+        );
+        match result {
+            Err(MetorexError::BlockBreak {
+                value, home_frame, ..
+            }) if home_frame == calling_frame => Ok(value),
+            other => other,
+        }
+    }
+
+    /// The `Block` the body execution stands in was handed unmade, made
+    /// now as it would have been where the call was made, which the body
+    /// holds from here on. None when the body holds none unmade.
+    pub(crate) fn make_unmade_block(&mut self) -> Result<Option<Object>, MetorexError> {
+        if !self.environment.bare_block_unmade() {
+            return Ok(None);
+        }
+        let unmade = self
+            .running_methods
+            .last_mut()
+            .and_then(|running| running.unmade.take())
+            .expect("a body handed a literal unmade holds it in its running method");
+        // SAFETY: the unit the literal is written in is held by the run
+        // making the call this body runs for, which has not returned.
+        let unit = unsafe { &*unmade.unit };
+        let made = self.as_caller(&unmade.caller, |vm| {
+            vm.evaluate_block_literal(
+                &unit.blocks[unmade.literal],
+                &unit.block_bodies[unmade.literal],
+                None,
+            )
+        })?;
+        if let View::Block(held) = made.view() {
+            self.attached_block_flags.push(Rc::clone(&held.flags));
+        }
+        self.environment.hold_made_block(made.clone());
+        Ok(Some(made))
+    }
+
+    /// Run `make` with every stack cut back to where `caller` marks and
+    /// what calls replace put back as it was there, then restore them.
+    fn as_caller<T>(&mut self, caller: &CallerMark, make: impl FnOnce(&mut Self) -> T) -> T {
+        let mut aside = std::mem::take(&mut self.set_aside);
+        self.environment
+            .set_aside_above(caller.entries, &mut aside.entries);
+        aside
+            .calls
+            .extend(above(&mut self.call_stack, caller.calls));
+        aside
+            .running
+            .extend(above(&mut self.running_methods, caller.running));
+        aside
+            .nestings
+            .extend(above(&mut self.method_nesting_stack, caller.nestings));
+        aside.class_variable_homes.extend(above(
+            &mut self.class_var_cref_stack,
+            caller.class_variable_homes,
+        ));
+        aside
+            .def_scopes
+            .extend(above(&mut self.def_scope_stack, caller.def_scopes));
+        aside
+            .refinements
+            .extend(above(&mut self.refinement_scopes, caller.refinements));
+        aside
+            .constant_homes
+            .extend(above(&mut self.constant_homes, caller.constant_homes));
+        let file = std::mem::replace(&mut self.current_source_file, caller.file.clone());
+        let method_frame = std::mem::replace(&mut self.current_method_frame, caller.method_frame);
+        let lexical_home = std::mem::replace(&mut self.lexical_home_frame, caller.lexical_home);
+        let made = make(self);
+        self.current_source_file = file;
+        self.current_method_frame = method_frame;
+        self.lexical_home_frame = lexical_home;
+        self.environment.restore_aside(&mut aside.entries);
+        self.call_stack.append(&mut aside.calls);
+        self.running_methods.append(&mut aside.running);
+        self.method_nesting_stack.append(&mut aside.nestings);
+        self.class_var_cref_stack
+            .append(&mut aside.class_variable_homes);
+        self.def_scope_stack.append(&mut aside.def_scopes);
+        self.refinement_scopes.append(&mut aside.refinements);
+        self.constant_homes.append(&mut aside.constant_homes);
+        self.set_aside = aside;
+        made
+    }
+}
+
+/// The part of `stack` above its first `count`, taken off it.
+fn above<T>(stack: &mut Vec<T>, count: usize) -> std::vec::Drain<'_, T> {
+    let from = count.min(stack.len());
+    stack.drain(from..)
+}

@@ -1,7 +1,7 @@
 //! What a run with `METOREX_COUNTERS=1` counts, and the report it prints to
 //! standard error at exit: each kind of instruction executed, each call by the method it was made from and the method it reached with
 //! the heap allocations made while it ran, every heap allocation, each
-//! block a literal built, the units the JIT compiled and the runs of their
+//! block a literal built, each literal handed to a method unmade, the units the JIT compiled and the runs of their
 //! machine code that went back to the interpreter, and each library
 //! metorex carries that was parsed from its source.
 
@@ -15,6 +15,7 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static ALLOCATIONS: AtomicU64 = AtomicU64::new(0);
 static ALLOCATED_BYTES: AtomicU64 = AtomicU64::new(0);
 static BLOCKS_BUILT: AtomicU64 = AtomicU64::new(0);
+static LITERALS_HANDED_UNMADE: AtomicU64 = AtomicU64::new(0);
 static CLOSURES_SHARED: AtomicU64 = AtomicU64::new(0);
 static UNITS_COMPILED_TO_MACHINE_CODE: AtomicU64 = AtomicU64::new(0);
 static MACHINE_CODE_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -135,6 +136,14 @@ pub fn count_block_built() {
     }
 }
 
+/// Count a block literal handed to the method a call enters without a
+/// block made of it.
+pub fn count_literal_handed_unmade() {
+    if enabled() {
+        LITERALS_HANDED_UNMADE.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Count a block built that shares the cells an earlier block closed over.
 pub fn count_closure_shared() {
     if enabled() {
@@ -204,6 +213,10 @@ pub fn report(out: &mut dyn Write) {
     text.push_str(&format!(
         "blocks built: {}\n",
         BLOCKS_BUILT.load(Ordering::Relaxed)
+    ));
+    text.push_str(&format!(
+        "block literals handed unmade: {}\n",
+        LITERALS_HANDED_UNMADE.load(Ordering::Relaxed)
     ));
     text.push_str(&format!(
         "blocks sharing the cells an earlier block closed over: {}\n",

@@ -39,6 +39,7 @@ pub struct BodyFacts {
     reported_as_c: std::cell::OnceCell<bool>,
     plain_reader: std::cell::OnceCell<bool>,
     enters_plainly: std::cell::OnceCell<bool>,
+    yields_only: std::cell::OnceCell<bool>,
     /// The name of the file the method was written in, as the machine
     /// shares it, with the encoding the file names, once a call entered it.
     /// Whether another method of the same name uses its block: 0 before it
@@ -102,6 +103,16 @@ impl BodyFacts {
     /// it is asked.
     pub fn enters_plainly(&self, found: impl FnOnce() -> bool) -> bool {
         *self.enters_plainly.get_or_init(found)
+    }
+
+    /// Whether the body reads the block it is called with only through
+    /// `yield` and `block_given?`, as `found` answers the first time it
+    /// answers at all, which it does once the body is compiled.
+    pub fn yields_only(&self, found: impl FnOnce() -> Option<bool>) -> bool {
+        if let Some(known) = self.yields_only.get() {
+            return *known;
+        }
+        found().is_some_and(|answer| *self.yields_only.get_or_init(|| answer))
     }
 
     /// Whether the method is one of the core library's, as `found` answers

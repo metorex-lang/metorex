@@ -11,6 +11,9 @@ use crate::vm::utils::position_to_location;
 impl VirtualMachine {
     /// The block the running method was called with, which `yield` calls.
     pub(crate) fn block_to_yield(&mut self, position: Position) -> Result<Object, MetorexError> {
+        if let Some(block) = self.make_unmade_block()? {
+            return Ok(block);
+        }
         let block = self.environment().get("__block__").or_else(|| {
             // Also check if there's a named block parameter
             self.environment().get("block_given?").and_then(|bg| {

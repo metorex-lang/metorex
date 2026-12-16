@@ -1373,6 +1373,9 @@ fn make_call(
     code: &MachineCode,
     at: usize,
 ) -> Result<Next, MetorexError> {
+    if vm.literal_on_call.is_some() {
+        return vm.step_instruction(run, at);
+    }
     if vm.step_kept_respond_to(run, at) {
         return Ok(Next::Step);
     }

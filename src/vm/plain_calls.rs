@@ -123,6 +123,7 @@ impl VirtualMachine {
                 .clone()
                 .or_else(|| method.owner_class.clone())
                 .or_else(|| Some(Rc::clone(&class))),
+            unmade: self.handed_literal.take(),
         });
         self.method_nesting_stack
             .push(method.captured_nesting.clone());
@@ -206,6 +207,13 @@ impl VirtualMachine {
         let layout = self.method_frame_layout(method);
         self.environment_mut()
             .enter_method_frame(self_value, block, layout.as_ref());
+        if self
+            .running_methods
+            .last()
+            .is_some_and(|running| running.unmade.is_some())
+        {
+            self.environment_mut().mark_block_unmade();
+        }
         let saved_class_var_home = std::mem::take(&mut self.class_var_home);
         let saved_file = self.enter_method_file(method);
         let opened = self.open_method_frame(method, method.definee.clone());

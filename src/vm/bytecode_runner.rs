@@ -272,6 +272,14 @@ impl VirtualMachine {
         if observing {
             crate::vm::jit::observe(unit, at, instruction, run.registers, extension.high);
         }
+        if matches!(instruction, Instruction::MakeBlock { .. })
+            && unit.statement_starts[at].is_none()
+        {
+            let made = self
+                .make_block_at(unit, run.registers, at, None)
+                .map(|()| Next::Step);
+            return self.settle_instruction(run, at, made);
+        }
         let ran = match unit.statement_starts[at] {
             Some(statement) => self
                 .begin_unit_statement(run.registers, statement)
@@ -543,20 +551,12 @@ impl VirtualMachine {
         at: usize,
         closure: &crate::vm::block_reuse::ClosureCache,
     ) -> Result<Next, MetorexError> {
-        let Instruction::MakeBlock { to, literal } = run.unit.instructions[at] else {
+        if !matches!(run.unit.instructions[at], Instruction::MakeBlock { .. }) {
             return self.step_instruction(run, at);
-        };
-        let literal = usize::from(literal);
+        }
         let made = self
-            .evaluate_block_literal(
-                &run.unit.blocks[literal],
-                &run.unit.block_bodies[literal],
-                Some(closure),
-            )
-            .map(|block| {
-                run.registers[usize::from(to)] = block;
-                Next::Step
-            });
+            .make_block_at(run.unit, run.registers, at, Some(closure))
+            .map(|()| Next::Step);
         self.settle_instruction(run, at, made)
     }
 
@@ -830,7 +830,9 @@ impl VirtualMachine {
             Instruction::Call { base, site } => {
                 let site = &unit.call_sites[index(site)];
                 let base = register(base);
-                if let Some(answer) = self.kept_respond_to_at(site, &registers[base..]) {
+                if self.literal_on_call.is_none()
+                    && let Some(answer) = self.kept_respond_to_at(site, &registers[base..])
+                {
                     registers[base] = answer;
                     return Ok(Next::Step);
                 }
@@ -2159,7 +2161,10 @@ impl VirtualMachine {
         let written = written_receiver(site.receiver);
         let pending =
             std::mem::replace(&mut self.program_call_pending, !self.tracepoints.is_empty());
-        let result = if site.sends_literal_name && self.send_in_force_at(site, &receiver) {
+        let result = if let Some(literal) = self.literal_on_call.take() {
+            site.cache.count_hit();
+            self.call_with_unmade_block(receiver, arguments, literal, position)
+        } else if site.sends_literal_name && self.send_in_force_at(site, &receiver) {
             self.send_literal_name(receiver, &site.name, arguments, block, position)
         } else {
             self.call_with_block_through(

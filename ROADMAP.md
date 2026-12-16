@@ -277,8 +277,12 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: `define_named` and `bind_block_params` are absent from send_rubyfunc_block's and send_bmethod's profiles, and `push_isolated_scope` is absent from keyword_args's
   - [ ] A block literal handed to a call becomes a `Block` object only when the callee takes it as one, through `&block`, `proc`, or `Proc.new`
     - Acceptance: `evaluate_block_literal` is absent from send_rubyfunc_block's profile
-    - [ ] A call whose site has cached a method body hands the body the literal and the frame the call was made from, rather than a `Block`, and the `Block` is made from them the first time the body reads its block other than through `block_given?`
+    - [x] A call whose site has cached a method body hands the body the literal and the frame the call was made from, rather than a `Block`, and the `Block` is made from them the first time the body reads its block other than through `block_given?`
       - Acceptance: `evaluate_block_literal` is absent from send_rubyfunc_block's profile
+      - [x] A block literal's `Block` can be made after the call it is written on has entered its callee, reading the caller's `self`, constant nesting, file, refinements, and `return` target from where the call recorded them rather than from the tops of the stacks
+        - Acceptance: a `tests/_examples` file whose callee yields to a literal made after entry prints the caller's `self`, a constant resolved in the caller's nesting, `__FILE__`, and the value of a `return` from the literal, matching CRuby's output
+      - [x] A call entered without the general checks hands a body that reads its block only through `yield` and `block_given?` the literal unmade, and `yield` makes the `Block` from the recorded caller
+        - Acceptance: `evaluate_block_literal` is absent from send_rubyfunc_block's profile
     - [ ] `yield` to a literal a body holds unmade runs the literal's body in the cells of the frame it was written in, with no `Block` made
       - Acceptance: a `tests/_examples` file yielding 1,000 times to a literal written on a call reports `blocks built: 0` under `METOREX_COUNTERS`
   - [ ] Machine code calls a method its call site has cached by entering the callee's run directly, and reads a constant from its site's cache without calling into the interpreter
