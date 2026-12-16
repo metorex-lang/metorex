@@ -109,11 +109,6 @@ pipeline {
     disableConcurrentBuilds(abortPrevious: true)
   }
 
-  // Once a day main is built to run the versions stage alone.
-  triggers {
-    cron(env.BRANCH_NAME == 'main' ? 'H 6 * * *' : '')
-  }
-
   stages {
     stage('ci-image') {
       options {
@@ -138,33 +133,11 @@ pipeline {
       }
     }
 
-    // What Metorex carries that upstream has moved past marks the build
-    // unstable, with the list in the console.
-    stage('versions') {
-      options {
-        timeout(time: 10, unit: 'MINUTES')
-      }
-      agent {
-        kubernetes {
-          defaultContainer 'ci'
-          yaml buildPod('risa', '1', '2')
-        }
-      }
-      steps {
-        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
-          sh 'ruby scripts/check_versions.rb'
-        }
-      }
-    }
-
     // The stages run one after another, so each one's output stands alone
     // in the console. A failing stage marks the build failed and the stages
     // after it still run, so one run reports every failure. Each stage's
     // test reports appear under Tests, with the output of each failure.
     stage('lint') {
-      when {
-        not { triggeredBy 'TimerTrigger' }
-      }
       options {
         timeout(time: 10, unit: 'MINUTES')
       }
@@ -187,9 +160,6 @@ pipeline {
     }
 
     stage('test') {
-      when {
-        not { triggeredBy 'TimerTrigger' }
-      }
       options {
         timeout(time: 30, unit: 'MINUTES')
       }
@@ -224,9 +194,6 @@ pipeline {
     }
 
     stage('ruby-spec') {
-      when {
-        not { triggeredBy 'TimerTrigger' }
-      }
       options {
         timeout(time: 40, unit: 'MINUTES')
       }
@@ -261,9 +228,6 @@ pipeline {
     // The same suites with the JIT compiling every unit on its first
     // run, so each instruction runs from machine code.
     stage('jit') {
-      when {
-        not { triggeredBy 'TimerTrigger' }
-      }
       options {
         timeout(time: 60, unit: 'MINUTES')
       }
@@ -297,9 +261,6 @@ pipeline {
     }
 
     stage('rspec-suites') {
-      when {
-        not { triggeredBy 'TimerTrigger' }
-      }
       options {
         timeout(time: 120, unit: 'MINUTES')
       }
@@ -333,9 +294,6 @@ pipeline {
     // to write for a file that passes more. The branches share the pod's
     // CPUs, so each runs as many files at once as its share of the work.
     stage('gems') {
-      when {
-        not { triggeredBy 'TimerTrigger' }
-      }
       options {
         timeout(time: 180, unit: 'MINUTES')
       }
@@ -408,9 +366,6 @@ pipeline {
     }
 
     stage('coverage') {
-      when {
-        not { triggeredBy 'TimerTrigger' }
-      }
       options {
         timeout(time: 20, unit: 'MINUTES')
       }

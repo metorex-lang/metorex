@@ -1,5 +1,5 @@
-# Prints what Metorex carries that upstream has moved past, and exits 1 when
-# anything is behind:
+# Prints what Metorex carries that upstream has moved past. What is behind is
+# a report for choosing when to move, so the script exits 0 either way:
 #
 # - the newest Ruby release on cache.ruby-lang.org, against the version
 #   `metorex -v` reports, which the bundled and default gems the vendor
@@ -299,5 +299,4 @@ end
 if $PROGRAM_NAME == __FILE__
   behind = VersionCheck.behind(File.expand_path("..", __dir__), VersionCheck.method(:fetch_from_network))
   puts behind
-  exit(behind.empty? ? 0 : 1)
 end
