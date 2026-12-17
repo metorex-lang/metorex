@@ -415,6 +415,8 @@ enum Helper {
     SetLocal,
     Unhoist,
     GetIdentifier,
+    /// A `GetConstant`, read from its cache while that answers.
+    ReadConstant,
     /// A `GetIdentifier` of a name that may call a method on `self`.
     BareName,
     /// A `Call` that may reach a native method without the lookup.
@@ -434,12 +436,13 @@ enum Helper {
 }
 
 impl Helper {
-    const ALL: [Helper; 14] = [
+    const ALL: [Helper; 15] = [
         Helper::StartStatement,
         Helper::GetLocal,
         Helper::SetLocal,
         Helper::Unhoist,
         Helper::GetIdentifier,
+        Helper::ReadConstant,
         Helper::BareName,
         Helper::Call,
         Helper::CallResolved,
@@ -458,6 +461,7 @@ impl Helper {
             Helper::SetLocal => set_local,
             Helper::Unhoist => unhoist,
             Helper::GetIdentifier => get_identifier,
+            Helper::ReadConstant => read_constant,
             Helper::BareName => bare_name,
             Helper::Call => call,
             Helper::CallResolved => call_resolved,
@@ -548,6 +552,7 @@ impl Planned {
                     callee,
                     Callee::Helper(
                         Helper::ReadSlot
+                            | Helper::ReadConstant
                             | Helper::WriteSlot
                             | Helper::WriteAttribute
                             | Helper::BareName
@@ -964,6 +969,9 @@ fn plan(vm: &VirtualMachine, unit: &Unit) -> (Vec<Planned>, Vec<Option<SlotRead>
                 Instruction::GetIdentifier { .. } => {
                     Action::Call(Callee::Helper(Helper::GetIdentifier))
                 }
+                _ if instruction.constant_read().is_some() => {
+                    Action::Call(Callee::Helper(Helper::ReadConstant))
+                }
                 Instruction::Call { site, .. } if !seen_others && may_call_natively(unit, site) => {
                     Action::Call(Callee::Helper(Helper::Call))
                 }
@@ -1361,6 +1369,10 @@ extern "C" fn get_identifier(context: *mut Context, at: u32) -> u64 {
     })
 }
 
+extern "C" fn read_constant(context: *mut Context, at: u32) -> u64 {
+    hand_back(context, at, |vm, run, _, at| vm.step_read_constant(run, at))
+}
+
 extern "C" fn call(context: *mut Context, at: u32) -> u64 {
     hand_back(context, at, make_call)
 }
@@ -1461,6 +1473,7 @@ extern "C" fn run_through(context: *mut Context, at: u32) -> u64 {
                 Callee::Helper(Helper::SetLocal) => vm.step_set_local(run, at),
                 Callee::Helper(Helper::Unhoist) => vm.step_unhoist(run, at),
                 Callee::Helper(Helper::GetIdentifier) => vm.step_get_identifier(run, at),
+                Callee::Helper(Helper::ReadConstant) => vm.step_read_constant(run, at),
                 Callee::Helper(Helper::BareName) => read_bare_name(vm, run, code, at),
                 Callee::Helper(Helper::Call) => make_call(vm, run, code, at),
                 Callee::Helper(Helper::CallResolved) => make_resolved_call(vm, run, code, at),

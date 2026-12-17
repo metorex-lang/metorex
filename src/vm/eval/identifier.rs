@@ -147,12 +147,26 @@ impl VirtualMachine {
         cache: &ConstantCache,
         position: Position,
     ) -> Result<Object, MetorexError> {
-        // TOPLEVEL_BINDING is refreshed on each read.
-        if self.in_a_non_main_ractor() || name == "TOPLEVEL_BINDING" {
-            return self.read_identifier(name, position);
+        match self.constant_kept(name, cache) {
+            Some(value) => Ok(value),
+            None => self.look_up_constant(name, cache, position),
+        }
+    }
+
+    /// Whether a read of the constant `name` looks it up each time rather
+    /// than through its cache. TOPLEVEL_BINDING is refreshed on each read.
+    fn reads_constant_afresh(&self, name: &str) -> bool {
+        self.in_a_non_main_ractor() || name == "TOPLEVEL_BINDING"
+    }
+
+    /// The value `cache` holds for the constant `name` read here, when it
+    /// still answers.
+    pub(crate) fn constant_kept(&mut self, name: &str, cache: &ConstantCache) -> Option<Object> {
+        if self.reads_constant_afresh(name) {
+            return None;
         }
         self.settle_autoloads_named(name);
-        if let Some(value) = cache.find(
+        cache.find(
             |scope| self.in_constant_scope(scope),
             || match self.environment().get(name) {
                 None => Local::Absent,
@@ -161,8 +175,19 @@ impl VirtualMachine {
                 }
                 Some(held) => Local::Plain(held),
             },
-        ) {
-            return Ok(value);
+        )
+    }
+
+    /// Look the constant `name` up, keeping what it read in `cache` when
+    /// the lookup ran no code that changed it.
+    pub(crate) fn look_up_constant(
+        &mut self,
+        name: &str,
+        cache: &ConstantCache,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        if self.reads_constant_afresh(name) {
+            return self.read_identifier(name, position);
         }
         let states = (crate::class::constant_state(), crate::class::method_state());
         let (value, answer) = self.eval_identifier_answered(name, position)?;

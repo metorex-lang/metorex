@@ -275,7 +275,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: below the calls of `add` in keyword_args's profile, `push_isolated_scope`, `make_method_scope`, and `Scope::enter_method` are absent
     - [x] A block's body runs its parameters in the run as a method's body does, with no `Scope` of its own until something asks for one
       - Acceptance: `define_named` and `bind_block_params` are absent from send_rubyfunc_block's and send_bmethod's profiles, and `push_isolated_scope` is absent from keyword_args's
-  - [ ] A block literal handed to a call becomes a `Block` object only when the callee takes it as one, through `&block`, `proc`, or `Proc.new`
+  - [x] A block literal handed to a call becomes a `Block` object only when the callee takes it as one, through `&block`, `proc`, or `Proc.new`
     - Acceptance: `evaluate_block_literal` is absent from send_rubyfunc_block's profile
     - [x] A call whose site has cached a method body hands the body the literal and the frame the call was made from, rather than a `Block`, and the `Block` is made from them the first time the body reads its block other than through `block_given?`
       - Acceptance: `evaluate_block_literal` is absent from send_rubyfunc_block's profile
@@ -292,7 +292,13 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - [x] `yield` runs a literal handed unmade from a block statement the running method holds by value, made into a `Block` object only when `binding` asks for it
         - Acceptance: a `tests/_examples` file yielding 1,000 times to a literal written on a call reports `blocks built: 0` under `METOREX_COUNTERS`
   - [ ] Machine code calls a method its call site has cached by entering the callee's run directly, and reads a constant from its site's cache without calling into the interpreter
-    - Acceptance: `call_from_unit`, `call_with_block_through`, and `read_constant_through` are absent from send_rubyfunc_block's profile
+    - Acceptance: `call_from_unit`, `call_with_block_through`, and `read_constant_through` are absent below the block handed to `times` in send_rubyfunc_block's profile
+    - [x] Machine code reads a constant its `GetConstant` site has cached from that cache, without `step`
+      - Acceptance: `read_constant_through` is absent below the block handed to `times` in send_rubyfunc_block's profile
+    - [ ] Machine code makes a call carrying a literal handed unmade by entering the callee its site has cached, without `step_instruction` or `call_from_unit`
+      - Acceptance: `call_from_unit` is absent below the block handed to `times` in send_rubyfunc_block's profile
+    - [ ] Machine code makes a call with no literal by entering the plain method its site has cached, without `call_with_block_through`
+      - Acceptance: `call_with_block_through` is absent below the block handed to `times` in send_rubyfunc_block's profile
   - [ ] The four rows take no more than CRuby's time
     - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on keyword_args, send_bmethod, send_rubyfunc_block, and respond_to
 - [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's

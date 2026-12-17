@@ -666,6 +666,15 @@ pub enum Instruction {
 }
 
 impl Instruction {
+    /// The register a `GetConstant` reads into and the name it reads, or
+    /// None for any other instruction.
+    pub fn constant_read(self) -> Option<(u8, u16)> {
+        match self {
+            Instruction::GetConstant { to, name } => Some((to, name)),
+            _ => None,
+        }
+    }
+
     /// The instruction's name, as the counters and the disassembly write it.
     pub fn name(&self) -> &'static str {
         match self {

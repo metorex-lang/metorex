@@ -519,6 +519,28 @@ impl VirtualMachine {
         self.step_instruction(run, at)
     }
 
+    /// Run the `GetConstant` at `at`, from its cache while that answers.
+    pub(crate) fn step_read_constant(
+        &mut self,
+        run: &mut UnitRun,
+        at: usize,
+    ) -> Result<Next, MetorexError> {
+        let (to, name) = run.unit.instructions[at]
+            .constant_read()
+            .expect("a constant is read only at a GetConstant");
+        let held = &run.unit.names[usize::from(name)].text;
+        let cache = &run.unit.constant_caches[usize::from(name)];
+        let read = match self.constant_kept(held, cache) {
+            Some(value) => Ok(value),
+            None => self.look_up_constant(held, cache, run.unit.positions.at(at)),
+        };
+        let ran = read.map(|value| {
+            run.registers[usize::from(to)] = value;
+            Next::Step
+        });
+        self.settle_instruction(run, at, ran)
+    }
+
     /// Run the `CallResolved` at `at`.
     #[inline(always)]
     pub(crate) fn step_call_resolved(

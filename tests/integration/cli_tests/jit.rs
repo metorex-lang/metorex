@@ -344,6 +344,16 @@ fn a_constant_set_while_machine_code_runs_is_read_from_then_on() {
 }
 
 #[test]
+fn machine_code_reads_constants_from_their_caches_and_looks_up_the_rest() {
+    let (interpreted, compiled) = interpreted_and_compiled("constant_reads");
+    assert_eq!(
+        interpreted,
+        "[3, Binding, :Undefined, 4, Binding, :Undefined, 5, Binding, :Undefined]\n[7, 8, 9]\n"
+    );
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn an_instance_variable_read_follows_a_change_of_shape() {
     let (interpreted, compiled) = interpreted_and_compiled("shape_changed");
     assert_eq!(compiled, interpreted);
