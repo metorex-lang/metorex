@@ -311,7 +311,7 @@ fn runs_in_machine_code(unit: &Unit, instruction: Instruction) -> bool {
     if let Instruction::GetIdentifier { name, .. } = instruction {
         return may_call_bare(unit, name);
     }
-    if let Instruction::Call { site, .. } = instruction {
+    if let Some((_, site)) = instruction.call() {
         return may_call_natively(unit, site);
     }
     if let Instruction::StoreTarget { target, .. } = instruction {
@@ -1386,7 +1386,7 @@ fn make_call(
     at: usize,
 ) -> Result<Next, MetorexError> {
     if vm.literal_on_call.is_some() {
-        return vm.step_instruction(run, at);
+        return vm.step_call_handing_literal(run, at);
     }
     if vm.step_kept_respond_to(run, at) {
         return Ok(Next::Step);

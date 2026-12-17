@@ -295,7 +295,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
     - Acceptance: `call_from_unit`, `call_with_block_through`, and `read_constant_through` are absent below the block handed to `times` in send_rubyfunc_block's profile
     - [x] Machine code reads a constant its `GetConstant` site has cached from that cache, without `step`
       - Acceptance: `read_constant_through` is absent below the block handed to `times` in send_rubyfunc_block's profile
-    - [ ] Machine code makes a call carrying a literal handed unmade by entering the callee its site has cached, without `step_instruction` or `call_from_unit`
+    - [x] Machine code makes a call carrying a literal handed unmade by entering the callee its site has cached, without `step_instruction` or `call_from_unit`
       - Acceptance: `call_from_unit` is absent below the block handed to `times` in send_rubyfunc_block's profile
     - [ ] Machine code makes a call with no literal by entering the plain method its site has cached, without `call_with_block_through`
       - Acceptance: `call_with_block_through` is absent below the block handed to `times` in send_rubyfunc_block's profile

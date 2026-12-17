@@ -2088,9 +2088,9 @@ impl VirtualMachine {
         class: &Rc<crate::class::Class>,
     ) -> Result<Next, MetorexError> {
         let unit = run.unit;
-        let Instruction::Call { base, site } = unit.instructions[at] else {
-            unreachable!("a native call is made for a Call instruction")
-        };
+        let (base, site) = unit.instructions[at]
+            .call()
+            .expect("a native call is made for a Call instruction");
         let site = &unit.call_sites[usize::from(site)];
         let base = usize::from(base);
         if !site.arguments_in_list
@@ -2188,27 +2188,85 @@ impl VirtualMachine {
         block: Option<Object>,
         position: Position,
     ) -> Result<Object, MetorexError> {
+        if let Some(literal) = self.literal_on_call.take() {
+            return self.call_handing_literal(receiver, site, arguments, literal, position);
+        }
+        self.around_unit_call(site, position, |vm, written| {
+            if site.sends_literal_name && vm.send_in_force_at(site, &receiver) {
+                vm.send_literal_name(receiver, &site.name, arguments, block, position)
+            } else {
+                vm.call_with_block_through(
+                    receiver,
+                    &site.name,
+                    arguments,
+                    block,
+                    written,
+                    position,
+                    Some(&site.cache),
+                )
+            }
+        })
+    }
+
+    /// Run the `Call` at `at`, entering the method the block literal before
+    /// it was set aside for, with the literal unmade.
+    pub(crate) fn step_call_handing_literal(
+        &mut self,
+        run: &mut UnitRun,
+        at: usize,
+    ) -> Result<Next, MetorexError> {
+        let unit = run.unit;
+        let (base, site) = unit.instructions[at]
+            .call()
+            .expect("a literal is set aside only for a Call");
+        let literal = self
+            .literal_on_call
+            .take()
+            .expect("a literal is set aside for this call");
+        let site = &unit.call_sites[usize::from(site)];
+        let base = usize::from(base);
+        let receiver = run.registers[base].clone();
+        let arguments = run.registers[base + 1..base + 1 + site.argument_count].to_vec();
+        let ran = self
+            .call_handing_literal(receiver, site, arguments, literal, unit.positions.at(at))
+            .map(|value| {
+                run.registers[base] = value;
+                Next::Step
+            });
+        self.settle_instruction(run, at, ran)
+    }
+
+    /// Call the method `literal` was set aside for at `site`, handing it the
+    /// literal unmade.
+    fn call_handing_literal(
+        &mut self,
+        receiver: Object,
+        site: &CallSite,
+        arguments: Vec<Object>,
+        literal: crate::vm::unmade_block::LiteralOnCall,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        self.around_unit_call(site, position, |vm, _| {
+            site.cache.count_hit();
+            vm.call_with_unmade_block(receiver, arguments, literal, position)
+        })
+    }
+
+    /// Run `call` for `site` as a call written in a unit: nested one deeper,
+    /// releasing the blocks attached while it runs, and reporting a failed
+    /// lookup with the name the site was written with.
+    fn around_unit_call(
+        &mut self,
+        site: &CallSite,
+        position: Position,
+        call: impl FnOnce(&mut Self, WrittenReceiver) -> Result<Object, MetorexError>,
+    ) -> Result<Object, MetorexError> {
         crate::vm::program::enter_nesting(position)?;
         let attached = self.attached_block_flags.len();
         let written = written_receiver(site.receiver);
         let pending =
             std::mem::replace(&mut self.program_call_pending, !self.tracepoints.is_empty());
-        let result = if let Some(literal) = self.literal_on_call.take() {
-            site.cache.count_hit();
-            self.call_with_unmade_block(receiver, arguments, literal, position)
-        } else if site.sends_literal_name && self.send_in_force_at(site, &receiver) {
-            self.send_literal_name(receiver, &site.name, arguments, block, position)
-        } else {
-            self.call_with_block_through(
-                receiver,
-                &site.name,
-                arguments,
-                block,
-                written,
-                position,
-                Some(&site.cache),
-            )
-        };
+        let result = call(self, written);
         self.program_call_pending = pending;
         self.release_attached_blocks(attached);
         crate::vm::program::leave_nesting();

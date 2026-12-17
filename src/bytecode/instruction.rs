@@ -675,6 +675,15 @@ impl Instruction {
         }
     }
 
+    /// The register a `Call` gathers its receiver and arguments from and
+    /// the site it calls through, or None for any other instruction.
+    pub fn call(self) -> Option<(u8, u16)> {
+        match self {
+            Instruction::Call { base, site } => Some((base, site)),
+            _ => None,
+        }
+    }
+
     /// The instruction's name, as the counters and the disassembly write it.
     pub fn name(&self) -> &'static str {
         match self {

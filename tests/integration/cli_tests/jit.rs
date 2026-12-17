@@ -354,6 +354,14 @@ fn machine_code_reads_constants_from_their_caches_and_looks_up_the_rest() {
 }
 
 #[test]
+fn machine_code_hands_a_block_literal_unmade_to_the_method_its_site_cached() {
+    let (interpreted, compiled) = interpreted_and_compiled("literals_handed_unmade");
+    let pass = r#"[6, 300, 20, "at 1", [[0, 0], [0, 1], [1, 0], [1, 1]]]"#;
+    assert_eq!(interpreted, format!("{pass}\n{pass}\n{pass}\n"));
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn an_instance_variable_read_follows_a_change_of_shape() {
     let (interpreted, compiled) = interpreted_and_compiled("shape_changed");
     assert_eq!(compiled, interpreted);
