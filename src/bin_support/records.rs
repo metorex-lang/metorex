@@ -9,6 +9,7 @@ pub(crate) fn run_program(
     program: &[metorex::ast::Statement],
     reading: &LineLoop,
 ) -> Result<(), metorex::error::MetorexError> {
+    metorex::vm::counters::program_starting();
     if !reading.each_line {
         vm.execute_program(program)?;
         return Ok(());

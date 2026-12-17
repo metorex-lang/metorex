@@ -172,3 +172,10 @@ fn a_block_literal_on_the_first_call_of_its_site_is_handed_unmade() {
     assert_eq!(printed, "1000\n499500\n");
     assert_eq!(reported_count(&report, "block literals handed unmade: "), 1);
 }
+
+#[test]
+fn yielding_to_a_literal_handed_unmade_builds_no_block() {
+    let (printed, report) = run_counted("yields_build_no_block");
+    assert_eq!(printed, "1000 499500\n");
+    assert_eq!(reported_count(&report, "blocks built: "), 0);
+}

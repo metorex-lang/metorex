@@ -294,3 +294,35 @@ fn a_default_start_parses_no_library_from_source() {
 fn a_library_required_after_startup_is_parsed_from_source() {
     assert_eq!(libraries_parsed("requires_shellwords.rb"), ["shellwords"]);
 }
+
+/// The blocks the report says an empty program built, run with the
+/// command-line words given before the program's path.
+fn blocks_an_empty_program_built(flags: &[&str]) -> u64 {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .env("METOREX_COUNTERS", "1")
+        .args(flags)
+        .arg(format!(
+            "{manifest_dir}/tests/_examples/cli_flags/empty_program.rb"
+        ))
+        .output()
+        .expect("failed to execute");
+    assert!(output.status.success());
+    let report = String::from_utf8(output.stderr).unwrap();
+    report
+        .lines()
+        .find_map(|line| line.strip_prefix("blocks built: "))
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(|| panic!("no blocks built line in:\n{report}"))
+}
+
+#[test]
+fn an_empty_program_builds_no_block_with_gems_loaded() {
+    assert_eq!(blocks_an_empty_program_built(&[]), 0);
+}
+
+#[test]
+fn an_empty_program_builds_no_block_with_gems_disabled() {
+    assert_eq!(blocks_an_empty_program_built(&["--disable-gems"]), 0);
+}

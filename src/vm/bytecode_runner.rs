@@ -1325,8 +1325,14 @@ impl VirtualMachine {
             }
             // A missing block is reported once the arguments are evaluated,
             // by CallBlock.
+            // A literal the body was handed unmade stays unmade here, and
+            // CallBlock runs it from what the running method holds of it.
             Instruction::FindBlock { to } => {
-                registers[register(to)] = self.block_to_yield(position).unwrap_or(Object::Nil);
+                registers[register(to)] = if self.environment.bare_block_unmade() {
+                    Object::Nil
+                } else {
+                    self.block_to_yield(position).unwrap_or(Object::Nil)
+                };
             }
             Instruction::CallBlock { base, site } => {
                 let site = &unit.call_sites[index(site)];
@@ -1334,6 +1340,10 @@ impl VirtualMachine {
                 let (arguments, _) =
                     self.call_inputs(unit, site, base, registers, state, position)?;
                 let View::Block(block) = registers[base].view() else {
+                    if self.environment.bare_block_unmade() {
+                        registers[base] = self.yield_to_handed_literal(arguments, position)?;
+                        return Ok(Next::Step);
+                    }
                     return Err(self
                         .block_to_yield(position)
                         .expect_err("FindBlock found no block"));

@@ -1,7 +1,7 @@
 //! What a run with `METOREX_COUNTERS=1` counts, and the report it prints to
 //! standard error at exit: each kind of instruction executed, each call by the method it was made from and the method it reached with
 //! the heap allocations made while it ran, every heap allocation, each
-//! block a literal built, each literal handed to a method unmade, the units the JIT compiled and the runs of their
+//! block a literal built once the program started, each literal handed to a method unmade, the units the JIT compiled and the runs of their
 //! machine code that went back to the interpreter, and each library
 //! metorex carries that was parsed from its source.
 
@@ -134,6 +134,12 @@ pub fn count_block_built() {
     if enabled() {
         BLOCKS_BUILT.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// Start the count of blocks built over, so the blocks built while
+/// metorex started up and loaded its libraries are left out of it.
+pub fn program_starting() {
+    BLOCKS_BUILT.store(0, Ordering::Relaxed);
 }
 
 /// Count a block literal handed to the method a call enters without a

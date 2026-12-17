@@ -123,7 +123,10 @@ impl VirtualMachine {
                 .clone()
                 .or_else(|| method.owner_class.clone())
                 .or_else(|| Some(Rc::clone(&class))),
-            unmade: self.handed_literal.take(),
+            unmade: self
+                .handed_literal
+                .take()
+                .map(crate::vm::unmade_block::HandedBlock::Unmade),
         });
         self.method_nesting_stack
             .push(method.captured_nesting.clone());

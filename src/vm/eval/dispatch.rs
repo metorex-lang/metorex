@@ -28,8 +28,6 @@ impl VirtualMachine {
             parameters,
             parameter_defaults,
             captured_vars,
-            outer_locals: _,
-            is_lambda,
             position,
             ..
         } = expression
@@ -46,6 +44,34 @@ impl VirtualMachine {
         {
             return Ok(block);
         }
+        let block = Object::Block(Rc::new(
+            self.block_statement_of_literal(expression, shared, closure),
+        ));
+        crate::vm::counters::count_block_built();
+        self.keep_block(&shared.kept, &block);
+        Ok(block)
+    }
+
+    /// The block statement the literal `expression` makes here, closing
+    /// over the variables in scope where it was written.
+    pub(crate) fn block_statement_of_literal(
+        &mut self,
+        expression: &Expression,
+        shared: &crate::bytecode::unit::SharedBody,
+        closure: Option<&crate::vm::block_reuse::ClosureCache>,
+    ) -> BlockStatement {
+        let Expression::Lambda {
+            parameters,
+            parameter_defaults,
+            captured_vars,
+            is_lambda,
+            position,
+            ..
+        } = expression
+        else {
+            unreachable!("only a Lambda expression is handed here")
+        };
+        let captures_everything = captured_vars.as_ref().is_none_or(|names| names.is_empty());
         let closure = closure.filter(|closure| captures_everything && !closure.gave_up());
         let kept = closure
             .and_then(|closure| self.kept_closure(closure))
@@ -143,10 +169,7 @@ impl VirtualMachine {
             self.keep_closure(&self.closure_here, &block.captured(), &block.reserved());
         }
         block.home_frame = self.lexical_home_frame.unwrap_or(self.current_method_frame);
-        let block = Object::Block(Rc::new(block));
-        crate::vm::counters::count_block_built();
-        self.keep_block(&shared.kept, &block);
-        Ok(block)
+        block
     }
 
     /// The block the literal `shared` made last, closing over the cells

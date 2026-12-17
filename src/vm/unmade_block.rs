@@ -10,7 +10,7 @@ use crate::bytecode::instruction::Instruction;
 use crate::bytecode::unit::Unit;
 use crate::class::Class;
 use crate::error::MetorexError;
-use crate::object::{Method, Object, View};
+use crate::object::{BlockStatement, Method, Object};
 use crate::vm::core::VirtualMachine;
 use crate::vm::units::Compiled;
 
@@ -41,6 +41,16 @@ pub(crate) struct UnmadeBlock {
     unit: *const Unit,
     literal: usize,
     caller: CallerMark,
+}
+
+/// What a body handed a block literal unmade holds of it.
+#[derive(Clone)]
+pub(crate) enum HandedBlock {
+    /// The literal, before the body has yielded to it.
+    Unmade(UnmadeBlock),
+    /// The block statement the first `yield` made of the literal, which
+    /// each `yield` after it runs.
+    Statement(BlockStatement),
 }
 
 /// A block literal set aside for the call after it, with the method the
@@ -241,6 +251,29 @@ impl VirtualMachine {
         }
     }
 
+    /// Run the block literal the body execution stands in was handed
+    /// unmade with `arguments`, from the block statement the running
+    /// method holds of it, made the first time as it would have been where
+    /// the call was made.
+    pub(crate) fn yield_to_handed_literal(
+        &mut self,
+        arguments: Vec<Object>,
+        position: crate::lexer::Position,
+    ) -> Result<Object, MetorexError> {
+        let at = self.running_methods.len() - 1;
+        let statement = match self.take_handed_block() {
+            HandedBlock::Statement(statement) => statement,
+            HandedBlock::Unmade(unmade) => self.statement_of_unmade(&unmade),
+        };
+        let answer = crate::vm::program::enter_nesting(position).and_then(|()| {
+            let answer = self.execute_block_callable(&statement, arguments, position);
+            crate::vm::program::leave_nesting();
+            answer
+        });
+        self.running_methods[at].unmade = Some(HandedBlock::Statement(statement));
+        answer
+    }
+
     /// The `Block` the body execution stands in was handed unmade, made
     /// now as it would have been where the call was made, which the body
     /// holds from here on. None when the body holds none unmade.
@@ -248,26 +281,41 @@ impl VirtualMachine {
         if !self.environment.bare_block_unmade() {
             return Ok(None);
         }
-        let unmade = self
-            .running_methods
+        let statement = match self.take_handed_block() {
+            HandedBlock::Statement(statement) => statement,
+            HandedBlock::Unmade(unmade) => self.statement_of_unmade(&unmade),
+        };
+        let made = Object::Block(Rc::new(statement));
+        crate::vm::counters::count_block_built();
+        self.environment.hold_made_block(made.clone());
+        Ok(Some(made))
+    }
+
+    /// What the running method holds of the literal it was handed unmade,
+    /// taken out of it.
+    fn take_handed_block(&mut self) -> HandedBlock {
+        self.running_methods
             .last_mut()
             .and_then(|running| running.unmade.take())
-            .expect("a body handed a literal unmade holds it in its running method");
+            .expect("a body handed a literal unmade holds it in its running method")
+    }
+
+    /// The block statement `unmade` makes where the call it was written on
+    /// was made, attached to that call while it runs.
+    fn statement_of_unmade(&mut self, unmade: &UnmadeBlock) -> BlockStatement {
         // SAFETY: the unit the literal is written in is held by the run
         // making the call this body runs for, which has not returned.
         let unit = unsafe { &*unmade.unit };
-        let made = self.as_caller(&unmade.caller, |vm| {
-            vm.evaluate_block_literal(
+        let statement = self.as_caller(&unmade.caller, |vm| {
+            vm.block_statement_of_literal(
                 &unit.blocks[unmade.literal],
                 &unit.block_bodies[unmade.literal],
                 None,
             )
-        })?;
-        if let View::Block(held) = made.view() {
-            self.attached_block_flags.push(Rc::clone(&held.flags));
-        }
-        self.environment.hold_made_block(made.clone());
-        Ok(Some(made))
+        });
+        statement.flags.attached_call_running.set(true);
+        self.attached_block_flags.push(Rc::clone(&statement.flags));
+        statement
     }
 
     /// Run `make` with every stack cut back to where `caller` marks and

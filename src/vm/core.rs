@@ -103,8 +103,8 @@ pub(crate) struct RunningMethod {
     /// anonymous module.
     pub(crate) owner: Option<Rc<crate::class::Class>>,
     /// The block literal the call handed the body unmade, until the body
-    /// reads its block other than through `block_given?`.
-    pub(crate) unmade: Option<crate::vm::unmade_block::UnmadeBlock>,
+    /// reads its block other than through `yield` and `block_given?`.
+    pub(crate) unmade: Option<crate::vm::unmade_block::HandedBlock>,
 }
 
 impl VirtualMachine {
