@@ -165,3 +165,10 @@ fn a_block_literal_made_once_its_method_yields_reads_where_the_call_was_written(
     let handed = reported_count(&report, "block literals handed unmade: ");
     assert!(handed >= 300, "{handed} literals handed unmade");
 }
+
+#[test]
+fn a_block_literal_on_the_first_call_of_its_site_is_handed_unmade() {
+    let (printed, report) = run_counted("yield_to_unmade_literal");
+    assert_eq!(printed, "1000\n499500\n");
+    assert_eq!(reported_count(&report, "block literals handed unmade: "), 1);
+}

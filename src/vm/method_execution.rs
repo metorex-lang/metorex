@@ -1595,6 +1595,29 @@ pub(super) fn of_the_core_library(method: &Method) -> bool {
     })
 }
 
+impl VirtualMachine {
+    /// Record that the native methods answer nothing by `method`'s name for
+    /// `receiver`, an instance of `class`, when the names they list say so
+    /// without a call having asked them: what they answer follows from
+    /// `class`, whose ancestors below Object are the program's own, and
+    /// none of the names Object answers is `method`'s.
+    pub(crate) fn note_native_miss_by_name(
+        &self,
+        class: &Rc<Class>,
+        method: &Method,
+        receiver: &Object,
+    ) {
+        if native_answer_follows_class(class, receiver)
+            && ancestors_answer_nothing_natively(class)
+            && !self.answers_natively(receiver, &method.name)
+        {
+            method
+                .native_miss
+                .record(class, crate::class::method_state());
+        }
+    }
+}
+
 pub(super) fn known_native_miss(
     class: &Rc<Class>,
     method: &Method,

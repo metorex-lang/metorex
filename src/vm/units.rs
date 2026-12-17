@@ -60,14 +60,6 @@ impl UnitSlot {
     pub fn compiled(&self, compile: impl FnOnce() -> Compiled) -> Rc<Compiled> {
         self.0.get_or_init(|| Rc::new(compile())).clone()
     }
-
-    /// The unit the body compiled to, once it has been compiled.
-    pub fn compiled_already(&self) -> Option<&Unit> {
-        match &**self.0.get()? {
-            Compiled::Unit(unit) => Some(unit.as_ref()),
-            Compiled::Refused(_) => None,
-        }
-    }
 }
 
 /// Whether `METOREX_DISASM=1` asked for each unit to be written to standard
@@ -227,6 +219,11 @@ impl crate::vm::VirtualMachine {
                 self.compile_body_with_parameters(statements, UnitKind::Method, &parameters)
             })
         })
+    }
+
+    /// What `method`'s body compiles to, compiled the first time.
+    pub(crate) fn compiled_method(&self, method: &crate::object::Method) -> Rc<Compiled> {
+        self.method_unit(&method.unit, &method.body, method)
     }
 
     /// Have the method scope execution stands in hold the parameters and

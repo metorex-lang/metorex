@@ -12,6 +12,7 @@ use crate::class::Class;
 use crate::error::MetorexError;
 use crate::object::{Method, Object, View};
 use crate::vm::core::VirtualMachine;
+use crate::vm::units::Compiled;
 
 /// How deep each stack a call pushes on stood where the call was made, and
 /// what the call replaces rather than pushes.
@@ -159,12 +160,22 @@ impl VirtualMachine {
         }
         let receiver = &registers[base];
         let class = self.class_deciding_dispatch(receiver)?;
-        let method = site.cache.peek(&class)?;
+        let method = match site.cache.peek(&class) {
+            Some(method) => method,
+            None => {
+                let method = own_method_reached(site, &class)?;
+                self.note_native_miss_by_name(&class, &method, receiver);
+                method
+            }
+        };
         let arguments = &registers[base + 1..base + 1 + site.argument_count];
-        let enters = method
-            .body_facts
-            .yields_only(|| method.unit.compiled_already().map(yields_only))
-            && self.enters_plainly(&class, &method, receiver, arguments, None);
+        let enters = self.enters_plainly(&class, &method, receiver, arguments, None)
+            && method
+                .body_facts
+                .yields_only(|| match &*self.compiled_method(&method) {
+                    Compiled::Unit(unit) => yields_only(unit),
+                    Compiled::Refused(_) => false,
+                });
         enters.then_some((class, method))
     }
 
@@ -306,6 +317,31 @@ impl VirtualMachine {
         self.set_aside = aside;
         made
     }
+}
+
+/// The method a call at `site` on an instance of `class` reaches, when
+/// `class` defines it itself and the call may reach it as written, kept in
+/// the site's cache as the lookup a call makes would keep it.
+fn own_method_reached(
+    site: &crate::bytecode::unit::CallSite,
+    class: &Rc<Class>,
+) -> Option<Rc<Method>> {
+    let name = site.name.as_str();
+    let method = class.find_own_method(name)?;
+    let written_as_self = !matches!(site.receiver, crate::bytecode::unit::Receiver::Other);
+    let callable = written_as_self
+        || class.has_public_override(name)
+        || !(class.is_method_private(name) || class.is_method_protected(name));
+    let reached = !method.is_undefined
+        && callable
+        && class
+            .find_method(name)
+            .is_some_and(|found| Rc::ptr_eq(&found, &method));
+    if !reached {
+        return None;
+    }
+    site.cache.store(class, &method);
+    Some(method)
 }
 
 /// The part of `stack` above its first `count`, taken off it.

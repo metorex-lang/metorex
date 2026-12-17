@@ -285,6 +285,12 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
         - Acceptance: `evaluate_block_literal` is absent from send_rubyfunc_block's profile
     - [ ] `yield` to a literal a body holds unmade runs the literal's body in the cells of the frame it was written in, with no `Block` made
       - Acceptance: a `tests/_examples` file yielding 1,000 times to a literal written on a call reports `blocks built: 0` under `METOREX_COUNTERS`
+      - [x] A call whose site has cached nothing yet hands a body that reads its block only through `yield` and `block_given?` the literal unmade, looking the method up and compiling its body to decide
+        - Acceptance: a `tests/_examples` file making one call with a literal to such a method reports `block literals handed unmade: 1` under `METOREX_COUNTERS`
+      - [ ] `METOREX_COUNTERS` counts the blocks the program builds, not the ones built while metorex starts up before the program runs
+        - Acceptance: an empty `tests/_examples` file reports `blocks built: 0` under `METOREX_COUNTERS`, with gems loaded and with `--disable-gems`
+      - [ ] `yield` runs a literal handed unmade from a block statement the running method holds by value, made into a `Block` object only when `binding` asks for it
+        - Acceptance: a `tests/_examples` file yielding 1,000 times to a literal written on a call reports `blocks built: 0` under `METOREX_COUNTERS`
   - [ ] Machine code calls a method its call site has cached by entering the callee's run directly, and reads a constant from its site's cache without calling into the interpreter
     - Acceptance: `call_from_unit`, `call_with_block_through`, and `read_constant_through` are absent from send_rubyfunc_block's profile
   - [ ] The four rows take no more than CRuby's time
