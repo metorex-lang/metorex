@@ -1583,3 +1583,9 @@ fn a_method_body_reads_its_locals_receiver_and_block_through_what_asks_for_its_s
          104\n[true, 14]\nfalse\n[true, \"label\"]\n42\n[\"local-variable\", nil]\n"
     );
 }
+
+#[test]
+fn a_def_on_a_number_or_symbol_run_in_a_method_raises_type_error_its_caller_rescues() {
+    let output = run_example("methods/singleton_def_on_a_number_in_a_method.rb");
+    assert_eq!(output, "can't define singleton\n".repeat(5) + "1\n");
+}

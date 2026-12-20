@@ -46,36 +46,7 @@ impl VirtualMachine {
         // an expression in between, so calls count toward how deep the
         // program is nested as well.
         crate::vm::program::enter_nesting(position)?;
-        let counted = crate::vm::counters::enabled().then(|| {
-            // A method of a class or module itself is named the way Ruby
-            // writes a call of it, `Name.method`.
-            let owner = method.owner_class.as_ref().unwrap_or(&class);
-            let callee = match receiver.view() {
-                View::Class(held) | View::Module(held)
-                    if owner.is_singleton_class() || Rc::ptr_eq(held, owner) =>
-                {
-                    format!("{}.{}", held.name(), method.name)
-                }
-                // A method with no owner recorded, as `define_method` makes,
-                // is named for the class that holds it, which for one an
-                // instance's singleton class reaches can be its class.
-                _ => {
-                    let holder =
-                        std::iter::successors(Some(Rc::clone(owner)), |each| each.superclass())
-                            .find(|each| {
-                                each.find_own_method(&method.name)
-                                    .is_some_and(|own| Rc::ptr_eq(&own, &method))
-                            })
-                            .unwrap_or_else(|| Rc::clone(owner));
-                    format!("{}#{}", holder.name(), method.name)
-                }
-            };
-            (
-                self.enclosing_scope_label().to_string(),
-                callee,
-                crate::vm::counters::allocations_so_far(),
-            )
-        });
+        let counted = self.start_counting_call(&class, &method, &receiver);
         // A stub with no body and no source stands for a native method,
         // which a trace sees as a method written in C.
         let traced_as_c = !self.tracepoints.is_empty()
@@ -93,11 +64,69 @@ impl VirtualMachine {
             self.invoke_method_unguarded(class, method, receiver, arguments, passed, position)
         };
         crate::vm::program::leave_nesting();
-        if let Some((caller, callee, allocations_before)) = counted {
-            let made = crate::vm::counters::allocations_so_far() - allocations_before;
-            crate::vm::counters::count_call(&caller, &callee, made);
-        }
+        finish_counting_call(counted);
         answered
+    }
+
+    /// Run `method`'s body for `receiver` with `arguments`, as
+    /// `invoke_method` does once `enters_plainly` has said the call can
+    /// enter plainly, for a caller that has decided that already.
+    pub(crate) fn invoke_plain_method(
+        &mut self,
+        class: Rc<Class>,
+        method: Rc<Method>,
+        receiver: Object,
+        arguments: Vec<Object>,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        crate::vm::program::enter_nesting(position)?;
+        let counted = self.start_counting_call(&class, &method, &receiver);
+        self.program_call_pending = false;
+        let answered = self.enter_plain_method(class, method, receiver, arguments, None, position);
+        crate::vm::program::leave_nesting();
+        finish_counting_call(counted);
+        answered
+    }
+
+    /// The caller's and callee's names and the allocations made so far,
+    /// for `METOREX_COUNTERS` to count a call of `method` by, when it is
+    /// counting.
+    fn start_counting_call(
+        &self,
+        class: &Rc<Class>,
+        method: &Rc<Method>,
+        receiver: &Object,
+    ) -> Option<(String, String, u64)> {
+        crate::vm::counters::enabled().then(|| {
+            // A method of a class or module itself is named the way Ruby
+            // writes a call of it, `Name.method`.
+            let owner = method.owner_class.as_ref().unwrap_or(class);
+            let callee = match receiver.view() {
+                View::Class(held) | View::Module(held)
+                    if owner.is_singleton_class() || Rc::ptr_eq(held, owner) =>
+                {
+                    format!("{}.{}", held.name(), method.name)
+                }
+                // A method with no owner recorded, as `define_method` makes,
+                // is named for the class that holds it, which for one an
+                // instance's singleton class reaches can be its class.
+                _ => {
+                    let holder =
+                        std::iter::successors(Some(Rc::clone(owner)), |each| each.superclass())
+                            .find(|each| {
+                                each.find_own_method(&method.name)
+                                    .is_some_and(|own| Rc::ptr_eq(&own, method))
+                            })
+                            .unwrap_or_else(|| Rc::clone(owner));
+                    format!("{}#{}", holder.name(), method.name)
+                }
+            };
+            (
+                self.enclosing_scope_label().to_string(),
+                callee,
+                crate::vm::counters::allocations_so_far(),
+            )
+        })
     }
 
     /// Run a method that stands for a native one between its `c_call` and
@@ -1801,6 +1830,15 @@ impl VirtualMachine {
         self.lexical_home_frame = opened.saved_lexical_home;
         self.method_definees.remove(&opened.frame);
         self.leave_live_frame(opened.frame);
+    }
+}
+
+/// Count the call `start_counting_call` began counting, with the
+/// allocations made since.
+fn finish_counting_call(counted: Option<(String, String, u64)>) {
+    if let Some((caller, callee, allocations_before)) = counted {
+        let made = crate::vm::counters::allocations_so_far() - allocations_before;
+        crate::vm::counters::count_call(&caller, &callee, made);
     }
 }
 

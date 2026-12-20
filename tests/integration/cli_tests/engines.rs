@@ -164,6 +164,21 @@ fn code_handed_to_eval_instance_eval_class_eval_and_a_binding_is_compiled_as_a_u
 }
 
 #[test]
+fn calling_a_method_whose_body_is_nested_deeper_than_an_instruction_has_registers_for_raises_system_stack_error()
+ {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .arg("tests/_examples/cli_flags/engine_method_refused.rb")
+        .output()
+        .expect("failed to execute");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "stack level too deep\n"
+    );
+}
+
+#[test]
 fn a_body_nested_deeper_than_an_instruction_has_registers_for_raises_system_stack_error() {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let output = metorex_cmd()

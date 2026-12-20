@@ -351,11 +351,7 @@ impl crate::vm::VirtualMachine {
     ) -> Result<Object, MetorexError> {
         loop {
             let ran = self.run_compiled_method_unit(slot, body, method);
-            if let Ok(ControlFlow::Return { .. }) = &ran
-                && let Some(running) = self.running_code.last_mut()
-            {
-                running.returned_explicitly = true;
-            }
+            self.note_explicit_return(&ran);
             let answer = ran.and_then(|flow| method_body_answer(flow, lambda_semantics));
             if !lambda_semantics {
                 return answer;
@@ -366,6 +362,37 @@ impl crate::vm::VirtualMachine {
                 | Err(MetorexError::BlockBreak { value, .. }) => return Ok(value),
                 other => return other,
             }
+        }
+    }
+
+    /// Run the body of `method`, entered plainly in the frame its unit lays
+    /// out, in one run of that unit, or as `run_compiled_method_body` does
+    /// when the body was refused.
+    pub(crate) fn run_plain_method_body(
+        &mut self,
+        method: &crate::object::Method,
+    ) -> Result<Object, MetorexError> {
+        let compiled = self.compiled_method(method);
+        let Compiled::Unit(unit) = &*compiled else {
+            return self.run_compiled_method_body(&method.unit, &method.body, method, false);
+        };
+        debug_assert!(
+            unit.frame_layout
+                .as_ref()
+                .is_some_and(|layout| self.hold_frame(layout)),
+            "a method entered plainly stands in the frame its unit lays out"
+        );
+        let ran = self.run_method_unit(unit);
+        self.note_explicit_return(&ran);
+        ran.and_then(|flow| method_body_answer(flow, false))
+    }
+
+    /// Record that the running method ended by `return`, when `ran` did.
+    fn note_explicit_return(&mut self, ran: &Result<ControlFlow, MetorexError>) {
+        if let Ok(ControlFlow::Return { .. }) = ran
+            && let Some(running) = self.running_code.last_mut()
+        {
+            running.returned_explicitly = true;
         }
     }
 

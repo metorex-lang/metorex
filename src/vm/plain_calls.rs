@@ -239,7 +239,7 @@ impl VirtualMachine {
                 )
                 .map_err(|error| self.keyword_error_in_callee(error, method))?;
             }
-            self.run_compiled_method_body(&method.unit, &method.body, method, method.lambda_body)
+            self.run_plain_method_body(method)
         })();
         if let Err(error) = &result {
             self.trace_error_leaving_frame(error);

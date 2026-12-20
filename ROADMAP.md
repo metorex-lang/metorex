@@ -291,16 +291,36 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
         - Acceptance: an empty `tests/_examples` file reports `blocks built: 0` under `METOREX_COUNTERS`, with gems loaded and with `--disable-gems`
       - [x] `yield` runs a literal handed unmade from a block statement the running method holds by value, made into a `Block` object only when `binding` asks for it
         - Acceptance: a `tests/_examples` file yielding 1,000 times to a literal written on a call reports `blocks built: 0` under `METOREX_COUNTERS`
-  - [ ] Machine code calls a method its call site has cached by entering the callee's run directly, and reads a constant from its site's cache without calling into the interpreter
+  - [x] Machine code calls a method its call site has cached by entering the callee's run directly, and reads a constant from its site's cache without calling into the interpreter
     - Acceptance: `call_from_unit`, `call_with_block_through`, and `read_constant_through` are absent below the block handed to `times` in send_rubyfunc_block's profile
     - [x] Machine code reads a constant its `GetConstant` site has cached from that cache, without `step`
       - Acceptance: `read_constant_through` is absent below the block handed to `times` in send_rubyfunc_block's profile
     - [x] Machine code makes a call carrying a literal handed unmade by entering the callee its site has cached, without `step_instruction` or `call_from_unit`
       - Acceptance: `call_from_unit` is absent below the block handed to `times` in send_rubyfunc_block's profile
-    - [ ] Machine code makes a call with no literal by entering the plain method its site has cached, without `call_with_block_through`
-      - Acceptance: `call_with_block_through` is absent below the block handed to `times` in send_rubyfunc_block's profile
   - [ ] The four rows take no more than CRuby's time
     - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on keyword_args, send_bmethod, send_rubyfunc_block, and respond_to
+    - [ ] Machine code calling a method its site has cached, passing positional arguments, enters the callee's compiled unit in a frame of registers alone
+      - Acceptance: `invoke_method_passing` and `run_compiled_method_body` are absent below the block handed to `times` in send_rubyfunc_block's profile
+      - [x] Machine code enters a plain method its site has cached through an entry of its own
+        - Acceptance: `invoke_method_passing` is absent below the block handed to `times` in send_rubyfunc_block's profile
+      - [x] The callee's machine code runs from that entry directly
+        - Acceptance: `run_compiled_method_body` and `run_unit_flow` are absent below the block handed to `times` in send_rubyfunc_block's profile
+      - [ ] A callee whose unit holds every local in registers runs without an environment method frame
+        - Acceptance: `enter_method_frame` and `leave_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
+        - [ ] A method unit with no block literal and nothing reading a name through the environment (`binding`, `eval`, `local_variables`, `defined?`, a bare name the unit does not assign, a pattern or `rescue =>` binding) holds its parameters and locals in registers: the arguments are written into them on entry, and `GetLocal`/`SetLocal` compile to moves
+          - Acceptance: `bind_params` and `frame_cell` are absent below the block handed to `times` in the profile of `tests/_examples/jit/locals_in_registers.rb`, a two-parameter method assigning a local, called 500,000 times from a `times` block
+        - [ ] Such a callee's `self` and block are read from its `RunningMethod` while execution stands in its body, and the call pushes no environment frame for it
+          - Acceptance: `enter_method_frame` and `leave_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
+      - [ ] The callee's `CallFrame` is built only when a backtrace, `caller`, or `binding` reads the stack
+        - Acceptance: `frame_names_for` and `close_method_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
+    - [ ] Machine code calling a method its site has cached, passing keywords written as pairs, writes their values into the callee's parameter slots and enters it the same way
+      - Acceptance: `bind_passed_keywords` and `resolve_bare_call` are absent below the block handed to `times` in keyword_args's profile
+    - [ ] Machine code calling a method `define_method` made enters its body the same way
+      - Acceptance: `bind_params` and `closing_over` are absent below the block handed to `times` in send_bmethod's profile
+    - [ ] Machine code reads a local its block closes over from that local's cell
+      - Acceptance: `read_bare_name` and `read_closed_over` are absent from respond_to's profile
+    - [ ] The four rows are measured again, with a child added here for what each profile shows is left
+      - Acceptance: every function holding over 5% of a row's samples below its `times` block in a fresh profile is named by a child
 - [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's
 - [ ] Bytes and parsing: protoboeuf-encode, ruby-json, tinygql, graphql, and hexapdf take no more than CRuby's time, and hexapdf and graphql peak at no more than CRuby's
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's

@@ -164,14 +164,8 @@ impl VirtualMachine {
                 // A number, a symbol, and the like are the same object
                 // wherever they turn up, so none of them can carry a method
                 // of its own.
-                Some(
-                    receiver @ (View::Int(_) | View::BigInt(_) | View::Float(_) | View::Symbol(_)),
-                ) => {
-                    let message = format!(
-                        "can't define singleton method \"{}\" for {}",
-                        name,
-                        self.builtins().class_of(&receiver.to_object()).name()
-                    );
+                Some(View::Int(_) | View::BigInt(_) | View::Float(_) | View::Symbol(_)) => {
+                    let message = "can't define singleton".to_string();
                     return Err(MetorexError::UncaughtException {
                         exception: Object::exception("TypeError", message.clone()),
                         location: position_to_location(position),

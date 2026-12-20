@@ -15,7 +15,7 @@ mod bindings;
 mod blocks;
 mod console;
 mod continuations;
-pub(crate) use continuations::StatementMark;
+pub(crate) use continuations::{StatementMark, resumed_at};
 pub(crate) use support::throw_tags_match;
 mod control_flow;
 mod conversions;

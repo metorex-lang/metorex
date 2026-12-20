@@ -32,6 +32,20 @@ fn resume_tag(serial: u64) -> Object {
     Object::symbol(format!("__continuation_resume_{serial}__"))
 }
 
+/// The statement a continuation jumping back to the statement list `serial`
+/// runs it again from, when `ran` ended in that jump.
+pub(crate) fn resumed_at<T>(serial: u64, ran: &Result<T, MetorexError>) -> Option<usize> {
+    match ran {
+        Err(MetorexError::Throw { tag, value, .. })
+            if *tag == resume_tag(serial)
+                && let View::Int(index) = value.view() =>
+        {
+            Some(index as usize)
+        }
+        _ => None,
+    }
+}
+
 impl VirtualMachine {
     /// Run a statement list through `run`, which is handed the statement to
     /// start from and marks each statement as it reaches it. A continuation
@@ -41,6 +55,22 @@ impl VirtualMachine {
         &mut self,
         mut run: impl FnMut(&mut Self, usize) -> Result<T, MetorexError>,
     ) -> Result<T, MetorexError> {
+        let serial = self.push_statement_mark();
+        let mut start = 0;
+        let answer = loop {
+            let ran = run(self, start);
+            match resumed_at(serial, &ran) {
+                Some(index) => start = index,
+                None => break ran,
+            }
+        };
+        self.pop_statement_mark(serial);
+        answer
+    }
+
+    /// Mark a statement list beginning to run, answering the serial a
+    /// continuation jumps back to it by.
+    pub(crate) fn push_statement_mark(&mut self) -> u64 {
         self.next_statement_serial += 1;
         let serial = self.next_statement_serial;
         self.statement_marks.push(StatementMark {
@@ -49,18 +79,12 @@ impl VirtualMachine {
             index: 0,
             held: std::ptr::null_mut(),
         });
-        let mut start = 0;
-        let answer = loop {
-            match run(self, start) {
-                Err(MetorexError::Throw { tag, value, .. })
-                    if tag == resume_tag(serial)
-                        && let View::Int(index) = value.view() =>
-                {
-                    start = index as usize
-                }
-                other => break other,
-            }
-        };
+        serial
+    }
+
+    /// Take off the mark `push_statement_mark` made for `serial`, with any
+    /// made above it.
+    pub(crate) fn pop_statement_mark(&mut self, serial: u64) {
         if let Some(at) = self
             .statement_marks
             .iter()
@@ -68,7 +92,6 @@ impl VirtualMachine {
         {
             self.statement_marks.truncate(at);
         }
-        answer
     }
 
     /// Record that the innermost statement list is on statement `index`.

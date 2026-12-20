@@ -153,6 +153,50 @@ impl VirtualMachine {
         ran
     }
 
+    /// Run the body of a method entered plainly, compiled to `unit`, as
+    /// `run_unit_flow` does, with the run state, the registers, and the
+    /// statement mark a continuation jumps back to taken once for the call.
+    pub(crate) fn run_method_unit(&mut self, unit: &Unit) -> Result<ControlFlow, MetorexError> {
+        let mut state = self.spare_run_states.pop().unwrap_or_default();
+        state.cells.resize(unit.locals.len(), None);
+        state.unhoisted.resize(unit.locals.len(), 0);
+        state.errors.resize_with(unit.error_slots, || None);
+        let mut registers = self.spare_registers.pop().unwrap_or_default();
+        registers.resize(unit.register_count, Object::Nil);
+        let serial = self.push_statement_mark();
+        let scopes = self.environment().current_depth();
+        let loops = self.running_block_breaks.len();
+        let mut start = 0;
+        let ran = loop {
+            let ran = self.run_unit_in(unit, &mut state, start, &mut registers);
+            while self.environment().current_depth() > scopes {
+                self.environment_mut().pop_scope();
+            }
+            self.running_block_breaks.truncate(loops);
+            match crate::vm::native_functions::resumed_at(serial, &ran) {
+                Some(statement) => {
+                    start = unit.statement_at(statement).unwrap_or(0);
+                    registers.fill(Object::Nil);
+                }
+                None => break ran,
+            }
+        };
+        self.pop_statement_mark(serial);
+        registers.clear();
+        if self.spare_registers.len() < SPARE_REGISTER_LISTS {
+            self.spare_registers.push(registers);
+        }
+        state.cells.clear();
+        state.unhoisted.clear();
+        state.arguments.clear();
+        state.routes.clear();
+        state.errors.clear();
+        if self.spare_run_states.len() < SPARE_REGISTER_LISTS {
+            self.spare_run_states.push(state);
+        }
+        ran
+    }
+
     /// `run_unit_flow` with the state the run keeps.
     fn run_unit_flow_with(
         &mut self,
