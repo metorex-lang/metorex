@@ -1,6 +1,9 @@
 //! A call of a method written in Ruby with only required parameters, which
 //! no refinement, native method, stub, trace, or coverage count stands in
-//! front of, enters the body without the checks for them.
+//! front of, enters the body without the checks for them. A method
+//! `define_method` made from a block enters so when its body holds its
+//! parameters in registers and makes no call by name, which leaves nothing
+//! in it to read the locals the block closed over.
 
 use super::method_execution::{
     frame_names_for, known_native_miss, native_answer_follows_class, of_the_core_library,
@@ -9,6 +12,8 @@ use super::method_execution::{
 use super::param_binding::{PassedKeywords, bind_params};
 use super::utils::position_to_location;
 use super::{CallFrame, VirtualMachine};
+use crate::bytecode::instruction::Instruction;
+use crate::bytecode::unit::Unit;
 use crate::class::Class;
 use crate::error::{MetorexError, StackFrame};
 use crate::lexer::Position;
@@ -28,10 +33,11 @@ fn plain(method: &Method) -> bool {
         && provenance.c_function.is_none()
         && provenance.native_alias.is_none()
         && provenance.bound_self.is_none()
-        && provenance.captured_vars.is_none()
-        && provenance.block_label.is_none()
+        && (made_from_a_block(method)
+            || (provenance.captured_vars.is_none()
+                && provenance.block_label.is_none()
+                && provenance.captured_def_scope.is_empty()))
         && provenance.captured_refinements.is_empty()
-        && provenance.captured_def_scope.is_empty()
         && provenance.captured_constant_home.is_none()
         && method.receiver().is_none()
         && signature.default_parameters.is_empty()
@@ -45,6 +51,35 @@ fn plain(method: &Method) -> bool {
         && !crate::vm::tracepoint::reported_as_c(method)
         && !of_the_core_library(method)
         && crate::vm::jit::attributes::plain_reader(method).is_none()
+}
+
+/// Whether `method` is one `define_method` made from a block.
+fn made_from_a_block(method: &Method) -> bool {
+    method.provenance.captured_vars.is_some() && method.provenance.block_label.is_some()
+}
+
+/// Whether a body `define_method` was handed, compiled to `unit`, enters
+/// plainly: it holds its parameters in registers, takes no keywords, makes
+/// no call by name, and neither defines, assigns a constant, yields, calls
+/// `super`, nor redoes, each of which reads the frame the block was
+/// written in.
+fn block_body_enters_plainly(method: &Method, unit: &Unit) -> bool {
+    let form = unit.plain_form();
+    method.signature.keyword_parameters.is_empty()
+        && form
+            .local_registers
+            .as_ref()
+            .is_some_and(|locals| locals.frame_unpushed)
+        && !form.instructions.iter().any(|instruction| {
+            matches!(
+                instruction,
+                Instruction::Define { .. }
+                    | Instruction::SetConstant { .. }
+                    | Instruction::FindBlock { .. }
+                    | Instruction::CallSuper { .. }
+                    | Instruction::ExitRedo
+            )
+        })
 }
 
 /// Whether `receiver` is an object made by `Object.new`, `main` among them,
@@ -87,7 +122,12 @@ impl VirtualMachine {
         positional == method.parameters.len()
             && self.tracepoints.is_empty()
             && self.coverage.is_none()
-            && method.body_facts.enters_plainly(|| plain(method))
+            && method.body_facts.enters_plainly(|| {
+                plain(method)
+                    && (!made_from_a_block(method)
+                        || matches!(&*self.compiled_method(method),
+                            Compiled::Unit(unit) if block_body_enters_plainly(method, unit)))
+            })
             && !self.any_refinement_active()
             && (stands_on_a_plain_object(receiver)
                 || known_native_miss(
@@ -128,13 +168,21 @@ impl VirtualMachine {
                 .take()
                 .map(crate::vm::unmade_block::HandedBlock::Unmade),
         });
-        self.method_nesting_stack
-            .push(method.captured_nesting.clone());
+        let from_a_block = made_from_a_block(&method);
+        // A body from a block reads constants as the block does, from
+        // Object when it was written at the top level.
+        if from_a_block {
+            self.enter_block_nesting(method.captured_nesting.clone());
+        } else {
+            self.method_nesting_stack
+                .push(method.captured_nesting.clone());
+        }
         self.class_var_cref_stack.push(
             method
                 .captured_nesting
                 .first()
                 .cloned()
+                .or_else(|| method.provenance.captured_def_scope.last().cloned())
                 .or_else(|| Some(Rc::clone(&class))),
         );
         let allocation_owner = method
@@ -152,7 +200,8 @@ impl VirtualMachine {
         let mut frame = CallFrame::method_named_later(Rc::clone(&method), Rc::clone(&class))
             .entered_at(position.line as usize, position.column as usize)
             .owned_by(allocation_owner)
-            .with_source_file(frame_file);
+            .with_source_file(frame_file)
+            .labeled(method.provenance.block_label.clone());
         frame.entered_from(self.environment.standing());
         self.call_stack.push(frame);
         self.park_last_match_and_line();
@@ -180,7 +229,11 @@ impl VirtualMachine {
             self.trace_error_leaving_frame(error);
         }
         self.call_stack.pop();
-        self.method_nesting_stack.pop();
+        if from_a_block {
+            self.leave_block_nesting();
+        } else {
+            self.method_nesting_stack.pop();
+        }
         self.class_var_cref_stack.pop();
         self.running_methods.pop();
         self.refinement_scopes.truncate(caller_depth);
@@ -207,7 +260,10 @@ impl VirtualMachine {
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
     ) -> Result<Object, MetorexError> {
-        let block = self.pending_block.take();
+        // A body from a block keeps the `block_given?` of the frame the
+        // block was written in.
+        let from_a_block = made_from_a_block(method);
+        let block = self.pending_block.take().filter(|_| !from_a_block);
         let layout = self.method_frame_layout(method);
         let (in_registers, frame_unpushed) = match &*self.compiled_method(method) {
             Compiled::Unit(unit) => unit
@@ -232,13 +288,21 @@ impl VirtualMachine {
             self.environment_mut()
                 .enter_method_frame(self_value, block, layout.as_ref());
         }
-        if self
-            .running_methods
-            .last()
-            .is_some_and(|running| running.unmade.is_some())
+        if !from_a_block
+            && self
+                .running_methods
+                .last()
+                .is_some_and(|running| running.unmade.is_some())
         {
             self.environment_mut().mark_block_unmade();
         }
+        // Where the block was written is the lexical scope its body reads.
+        let saved_def_scope = (!method.provenance.captured_def_scope.is_empty()).then(|| {
+            std::mem::replace(
+                &mut self.def_scope_stack,
+                method.provenance.captured_def_scope.clone(),
+            )
+        });
         let saved_class_var_home = std::mem::take(&mut self.class_var_home);
         let saved_file = self.enter_method_file(method);
         let opened = if frame_unpushed {
@@ -289,6 +353,9 @@ impl VirtualMachine {
         }
         self.leave_method_file(saved_file);
         self.class_var_home = saved_class_var_home;
+        if let Some(previous) = saved_def_scope {
+            self.def_scope_stack = previous;
+        }
         if frame_unpushed {
             self.close_homeless_method_frame(opened);
         } else {

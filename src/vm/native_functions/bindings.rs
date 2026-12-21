@@ -156,7 +156,7 @@ impl VirtualMachine {
                 ));
             }
         };
-        let method_rc = Rc::new(self.method_from_block(&method_name, block));
+        let method_rc = Rc::new(self.method_written_in_block(&method_name, block, position));
         // Install on current self if it's a Class/Module (e.g. inside class_eval),
         // otherwise on global Object (top-level `define_method` semantics).
         let viewed = self.environment().get("self");

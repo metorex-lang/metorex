@@ -452,3 +452,24 @@ fn keywords_filling_each_keyword_parameter_are_written_into_the_callees_register
     );
     assert_eq!(compiled, interpreted);
 }
+
+#[test]
+fn a_method_define_method_made_from_a_block_runs_its_body_as_ruby_does() {
+    let (interpreted, compiled) = interpreted_and_compiled("define_method_bodies");
+    let pass = |count: u8| {
+        format!(
+            "{count}\n1\n6\n5\n3\n9\n{count}\n:given\n\"'block in <main>'\"\n{}",
+            "\"wrong number of arguments (given 2, expected 1)\"\n"
+        )
+    };
+    let holder = "3\n5\n:inside\n:inside\n2\n4\n8\n";
+    assert_eq!(
+        interpreted,
+        format!(
+            "878200\n:b\n1\n{}{}{holder}{holder}1\n1\n",
+            pass(1),
+            pass(2)
+        )
+    );
+    assert_eq!(compiled, interpreted);
+}

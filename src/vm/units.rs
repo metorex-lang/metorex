@@ -90,26 +90,45 @@ fn count_compiled(unit: &Unit) {
 
 /// Compile `body`, recording the result for the engine report.
 pub fn compile(body: &[Statement], kind: UnitKind) -> Compiled {
-    compile_with_parameters(body, kind, &[], false)
+    compile_with_parameters(body, kind, &[], LocalsInRegisters::None)
+}
+
+/// Which of a method body's locals may be held in registers when nothing
+/// reads one by name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LocalsInRegisters {
+    None,
+    All,
+    /// A body with no locals but its parameters, as a block handed to
+    /// `define_method`, where any other local may be one the block closed
+    /// over.
+    OnlyParameters,
 }
 
 /// Compile a method's `body`, where `parameters` are the names of its
-/// parameters, recording the result for the engine report. When
-/// `locals_in_registers`, a body that nothing reads a local of by name
-/// holds its locals in registers.
+/// parameters, recording the result for the engine report. A body that
+/// nothing reads a local of by name holds its locals in registers as
+/// `locals_in_registers` allows.
 fn compile_with_parameters(
     body: &[Statement],
     kind: UnitKind,
     parameters: &[String],
-    locals_in_registers: bool,
+    locals_in_registers: LocalsInRegisters,
 ) -> Compiled {
     let _counted =
         crate::vm::memory_report::attribute(crate::vm::memory_report::Category::CompiledUnits);
     let compiled = match crate::bytecode::compiler::compile_with_parameters(body, kind, parameters)
     {
         Ok(mut unit) => {
-            let in_registers = locals_in_registers
-                && crate::bytecode::register_locals::can_hold_locals_in_registers(&unit);
+            let in_registers =
+                match locals_in_registers {
+                    LocalsInRegisters::None => false,
+                    LocalsInRegisters::All => true,
+                    LocalsInRegisters::OnlyParameters => unit
+                        .locals
+                        .iter()
+                        .all(|local| parameters.contains(&local.text)),
+                } && crate::bytecode::register_locals::can_hold_locals_in_registers(&unit);
             // A body without locals is its own form holding them in
             // registers.
             if in_registers && unit.locals.is_empty() {
@@ -248,7 +267,11 @@ impl crate::vm::VirtualMachine {
                     statements,
                     UnitKind::Method,
                     &parameters,
-                    method.provenance.captured_vars.is_none(),
+                    if method.provenance.captured_vars.is_none() {
+                        LocalsInRegisters::All
+                    } else {
+                        LocalsInRegisters::OnlyParameters
+                    },
                 )
             })
         })
@@ -408,7 +431,12 @@ impl crate::vm::VirtualMachine {
     ) -> Result<Object, MetorexError> {
         let compiled = self.compiled_method(method);
         let Compiled::Unit(unit) = &*compiled else {
-            return self.run_compiled_method_body(&method.unit, &method.body, method, false);
+            return self.run_compiled_method_body(
+                &method.unit,
+                &method.body,
+                method,
+                method.lambda_body,
+            );
         };
         debug_assert!(
             unit.frame_layout
@@ -418,7 +446,7 @@ impl crate::vm::VirtualMachine {
         );
         let ran = self.run_method_unit(unit.plain_form(), arguments);
         self.note_explicit_return(&ran);
-        ran.and_then(|flow| method_body_answer(flow, false))
+        ran.and_then(|flow| method_body_answer(flow, method.lambda_body))
     }
 
     /// Record that the running method ended by `return`, when `ran` did.
@@ -460,18 +488,18 @@ impl crate::vm::VirtualMachine {
     /// out, and so is one Metorex made with no file, such as the body of a
     /// reader `attr_reader` defines.
     fn compile_body(&self, body: &[Statement], kind: UnitKind) -> Compiled {
-        self.compile_body_with_parameters(body, kind, &[], false)
+        self.compile_body_with_parameters(body, kind, &[], LocalsInRegisters::None)
     }
 
     /// `compile_body` for a method's body, where `parameters` are the names
-    /// of the method's parameters, holding its locals in registers when
-    /// `locals_in_registers` and nothing reads them by name.
+    /// of the method's parameters, holding its locals in registers as
+    /// `locals_in_registers` allows when nothing reads them by name.
     fn compile_body_with_parameters(
         &self,
         body: &[Statement],
         kind: UnitKind,
         parameters: &[String],
-        locals_in_registers: bool,
+        locals_in_registers: LocalsInRegisters,
     ) -> Compiled {
         let compiled = compile_with_parameters(body, kind, parameters, locals_in_registers);
         let file = self

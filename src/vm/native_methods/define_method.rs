@@ -58,19 +58,7 @@ impl VirtualMachine {
 
         let method = match body_source.view() {
             View::Block(block) => {
-                let mut made = self.method_from_block(&method_name, block);
-                // The method stands where the block was written, which is what
-                // `source_location` reports for one built this way.
-                let mut written = self.source_location_for(position);
-                if let Some(named) = &block.source_file {
-                    written.filename = Some(named.to_string());
-                }
-                // A block handed on with `&` opened somewhere other than the
-                // `define_method` call.
-                if let Some(line) = block.opened_at {
-                    written.line = line;
-                }
-                made.source_location = Some(written);
+                let mut made = self.method_written_in_block(&method_name, block, position);
                 // The method belongs to the class it was defined on, which is
                 // where `super` in its body starts from, whatever class the
                 // receiver is.
@@ -139,6 +127,29 @@ impl VirtualMachine {
         }
         let singleton = self.singleton_class_of(receiver);
         self.module_define_method(&singleton, arguments, position)
+    }
+
+    /// `method_from_block` for a call of `define_method` at `position`,
+    /// with the method standing where the block was written, which is what
+    /// `source_location` reports for one built this way.
+    pub(crate) fn method_written_in_block(
+        &mut self,
+        method_name: &str,
+        block: &Rc<BlockStatement>,
+        position: Position,
+    ) -> Method {
+        let mut made = self.method_from_block(method_name, block);
+        let mut written = self.source_location_for(position);
+        if let Some(named) = &block.source_file {
+            written.filename = Some(named.to_string());
+        }
+        // A block handed on with `&` opened somewhere other than the
+        // `define_method` call.
+        if let Some(line) = block.opened_at {
+            written.line = line;
+        }
+        made.source_location = Some(written);
+        made
     }
 
     /// Convert a block/Proc into a method body, carrying over its parameter
