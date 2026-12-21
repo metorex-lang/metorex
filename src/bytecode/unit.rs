@@ -88,6 +88,32 @@ pub struct Unit {
     pub error_slots: usize,
     /// How many registers the unit's instructions name.
     pub register_count: usize,
+    /// Where a method body that nothing reads a local of by name holds its
+    /// locals, in registers after its temporaries.
+    pub local_registers: Option<LocalRegisters>,
+    /// The same body compiled to hold its locals in registers, which a
+    /// call entering the method plainly runs.
+    pub registers_form: Option<Box<Unit>>,
+}
+
+/// The registers a method body holds its locals in: the local in slot `n`
+/// is in register `first + n`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalRegisters {
+    pub first: usize,
+    /// Each local that stands for a parameter, as its slot and the
+    /// parameter's place among the names the body was compiled with.
+    pub parameters: Vec<(usize, usize)>,
+}
+
+impl Unit {
+    /// How many registers hold values for one statement at a time, the
+    /// locals held in registers coming after them.
+    pub fn temporary_count(&self) -> usize {
+        self.local_registers
+            .as_ref()
+            .map_or(self.register_count, |locals| locals.first)
+    }
 }
 
 /// The statement an instruction starts.

@@ -12,6 +12,7 @@ use crate::class::Class;
 use crate::error::{MetorexError, StackFrame};
 use crate::lexer::Position;
 use crate::object::{Method, Object, OptionView, View};
+use crate::vm::units::Compiled;
 use std::rc::Rc;
 
 /// Whether what `method` is lets a call of it enter plainly, whatever it is
@@ -208,6 +209,8 @@ impl VirtualMachine {
     ) -> Result<Object, MetorexError> {
         let block = self.pending_block.take();
         let layout = self.method_frame_layout(method);
+        let in_registers = matches!(&*self.compiled_method(method),
+            Compiled::Unit(unit) if unit.registers_form.is_some());
         self.environment_mut()
             .enter_method_frame(self_value, block, layout.as_ref());
         if self
@@ -223,14 +226,10 @@ impl VirtualMachine {
         let frame = opened.frame;
         let result = (|| -> Result<Object, MetorexError> {
             let positional_end = arguments.len() - passed.as_ref().map_or(0, |held| held.count);
-            bind_params(
-                self,
-                &method.parameters,
-                &arguments[..positional_end],
-                &[],
-                &[],
-                &None,
-            )?;
+            let positional = &arguments[..positional_end];
+            if !in_registers {
+                bind_params(self, &method.parameters, positional, &[], &[], &None)?;
+            }
             if let Some(passed) = &passed {
                 self.bind_passed_keywords(
                     &method.signature.keyword_parameters,
@@ -239,7 +238,7 @@ impl VirtualMachine {
                 )
                 .map_err(|error| self.keyword_error_in_callee(error, method))?;
             }
-            self.run_plain_method_body(method)
+            self.run_plain_method_body(method, positional)
         })();
         if let Err(error) = &result {
             self.trace_error_leaving_frame(error);

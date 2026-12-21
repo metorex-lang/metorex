@@ -156,13 +156,33 @@ impl VirtualMachine {
     /// Run the body of a method entered plainly, compiled to `unit`, as
     /// `run_unit_flow` does, with the run state, the registers, and the
     /// statement mark a continuation jumps back to taken once for the call.
-    pub(crate) fn run_method_unit(&mut self, unit: &Unit) -> Result<ControlFlow, MetorexError> {
+    /// A parameter whose local the unit holds in a register is read from
+    /// `arguments` when it is positional there, and from the method's frame
+    /// otherwise.
+    pub(crate) fn run_method_unit(
+        &mut self,
+        unit: &Unit,
+        arguments: &[Object],
+    ) -> Result<ControlFlow, MetorexError> {
         let mut state = self.spare_run_states.pop().unwrap_or_default();
         state.cells.resize(unit.locals.len(), None);
         state.unhoisted.resize(unit.locals.len(), 0);
         state.errors.resize_with(unit.error_slots, || None);
         let mut registers = self.spare_registers.pop().unwrap_or_default();
         registers.resize(unit.register_count, Object::Nil);
+        if let Some(locals) = &unit.local_registers {
+            for &(slot, parameter) in &locals.parameters {
+                registers[locals.first + slot] = match arguments.get(parameter) {
+                    Some(argument) => argument.clone(),
+                    None => self.local_from_frame(unit, slot),
+                };
+            }
+            let held = crate::scope::HeldRegisters {
+                first: registers[locals.first..].as_ptr(),
+                count: unit.locals.len(),
+            };
+            self.environment_mut().hold_registers(Some(held));
+        }
         let serial = self.push_statement_mark();
         let scopes = self.environment().current_depth();
         let loops = self.running_block_breaks.len();
@@ -176,12 +196,22 @@ impl VirtualMachine {
             match crate::vm::native_functions::resumed_at(serial, &ran) {
                 Some(statement) => {
                     start = unit.statement_at(statement).unwrap_or(0);
-                    registers.fill(Object::Nil);
+                    registers[..unit.temporary_count()].fill(Object::Nil);
                 }
                 None => break ran,
             }
         };
         self.pop_statement_mark(serial);
+        if let Some(locals) = &unit.local_registers {
+            self.environment_mut().hold_registers(None);
+            // A trace switched on in the body reads the method's locals
+            // through `binding` as it returns.
+            if !self.tracepoints.is_empty() {
+                for (slot, value) in registers[locals.first..].iter().enumerate() {
+                    let _ = self.assign_by_place(unit, slot, value.clone());
+                }
+            }
+        }
         registers.clear();
         if self.spare_registers.len() < SPARE_REGISTER_LISTS {
             self.spare_registers.push(registers);
@@ -326,7 +356,7 @@ impl VirtualMachine {
         }
         let ran = match unit.statement_starts[at] {
             Some(statement) => self
-                .begin_unit_statement(run.registers, statement)
+                .begin_unit_statement(&mut run.registers[..unit.temporary_count()], statement)
                 .and_then(|()| {
                     self.execute_instruction(
                         unit,
@@ -354,12 +384,13 @@ impl VirtualMachine {
     #[inline(always)]
     fn begin_unit_statement(
         &mut self,
-        registers: &mut [Object],
+        temporaries: &mut [Object],
         statement: StatementStart,
     ) -> Result<(), MetorexError> {
         // No temporary lives from one statement to the next, and one left
-        // holding a value would keep it from being freed.
-        for register in registers.iter_mut().skip(statement.live as usize) {
+        // holding a value would keep it from being freed. `temporaries`
+        // ends ahead of the registers holding locals.
+        for register in temporaries.iter_mut().skip(statement.live as usize) {
             *register = Object::Nil;
         }
         if let Some(index) = statement.index {
@@ -403,7 +434,7 @@ impl VirtualMachine {
         let statement = run.unit.statement_starts[at]
             .expect("machine code starts a statement only where one starts");
         let ran = self
-            .begin_unit_statement(run.registers, statement)
+            .begin_unit_statement(&mut run.registers[..run.unit.temporary_count()], statement)
             .map(|()| Next::Step);
         self.settle_instruction(run, at, ran)
     }
@@ -496,6 +527,18 @@ impl VirtualMachine {
             View::NativeFunction(_) | View::Method(_)
         );
         plain.then_some(cell)
+    }
+
+    /// The value the method frame `unit` runs in holds for the local in
+    /// `slot`, or nil when it holds none.
+    fn local_from_frame(&self, unit: &Unit, slot: usize) -> Object {
+        let by_place = unit.frame_layout.as_ref().and_then(|layout| {
+            self.environment()
+                .frame_cell(layout, layout.place_for_slot(slot)?)
+        });
+        by_place
+            .or_else(|| self.environment().get_ref(&unit.locals[slot].text))
+            .map_or(Object::Nil, |cell| cell.borrow().clone())
     }
 
     /// Write `value` to the local in `slot` through the method scope that

@@ -411,3 +411,18 @@ fn machine_code_reads_and_writes_locals_as_the_interpreter_does() {
     assert_eq!(interpreted, "[1225, 50, [nil, 1, 1], 20, 6]\n");
     assert_eq!(compiled, interpreted);
 }
+
+#[test]
+fn a_method_body_holds_its_parameters_and_locals_in_registers() {
+    let (interpreted, compiled) = interpreted_and_compiled("locals_in_registers");
+    assert_eq!(
+        interpreted,
+        concat!(
+            "160400\n12\n10\n5\n",
+            "total 10\n10\ntotal 10\n10\n",
+            "step nil\nstep 5\nstep 10\n10\n",
+            "step nil\nstep 5\nstep 10\n10\n",
+        )
+    );
+    assert_eq!(compiled, interpreted);
+}

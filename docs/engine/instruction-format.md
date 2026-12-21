@@ -209,8 +209,24 @@ registers than on the stack, since its literals each take an instruction.
   `Binding#local_variable_get` and `local_variable_set` read and write. The
   first `SetLocal` of a run writes through the scope and keeps the cell in
   the local's slot, and later reads and writes of the run go to the cell.
-  Until then `GetLocal` reads the scope by name. The locals are not
-  registers for now.
+  Until then `GetLocal` reads the scope by name.
+- A method body written with `def` whose instructions read a local only
+  by its slot is compiled a second time to hold its locals in registers
+  after its temporaries, and a plain call runs that form.
+  It has no block literal, `rescue`, `ensure`, pattern, `defined?`, bare
+  name the body does not assign, or `super`, and calls none of `binding`,
+  `local_variables`, `eval`, `instance_eval`, `class_eval`, `module_eval`,
+  `send`, `__send__`, `public_send`, `method`, `public_method`, `callcc`,
+  `set_trace_func`, or `trace_var`. `GetLocal` and `SetLocal` compile to
+  `Move`, and `Unhoist` to a move of a register onto itself. The call
+  writes the positional arguments into their registers and reads keyword
+  arguments from the method's frame, where they are bound. A statement
+  start empties only the temporaries. While the body runs, its frame knows
+  where the registers are, and taking the frame's scope, as a binding of
+  it does, writes them to the frame's locals first. When a trace is on as
+  the body ends, the registers are written to the frame, where `binding`
+  on the `return` event reads them. `METOREX_DISASM=1` writes the second
+  form after the first.
 - An instruction that starts a statement runs `begin_statement`: the line
   event, signals, a due collection, the thread's turn, and coverage.
 - `begin` with its `rescue`, `else`, and `ensure` clauses compiles to

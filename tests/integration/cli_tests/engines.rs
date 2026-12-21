@@ -133,6 +133,17 @@ fn disassembly_writes_each_unit_under_its_source_lines_to_standard_error() {
             "        0005  GetLocal { to: 0, slot: 0 }  ; product\n",
             "        0006  Call { base: 0, site: 0 }  ; to_s/0\n",
             "        0007  Return { from: 0 }\n",
+            "== tests/_examples/disassembly/locals_and_calls.rb\n",
+            "    2 |   product = width * height\n",
+            "        0000  Move { to: 2, from: 2 }  ; product\n",
+            "        0001  Move { to: 0, from: 3 }  ; width\n",
+            "        0002  Move { to: 1, from: 4 }  ; height\n",
+            "        0003  Multiply { to: 0, left: 0, right: 1 }\n",
+            "        0004  Move { to: 2, from: 0 }  ; product\n",
+            "    3 |   product.to_s\n",
+            "        0005  Move { to: 0, from: 2 }  ; product\n",
+            "        0006  Call { base: 0, site: 0 }  ; to_s/0\n",
+            "        0007  Return { from: 0 }\n",
         )
     );
 }

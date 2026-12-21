@@ -208,7 +208,26 @@ impl Environment {
     fn scope_of<'a>(&'a self, entry: &'a Entry) -> &'a Rc<RefCell<Scope>> {
         match entry {
             Entry::Scope(scope) => scope,
-            Entry::Method(method) => method.scope.get_or_init(|| self.make_method_scope(method)),
+            Entry::Method(method) => {
+                // A body holding its locals in registers has them read here
+                // by name.
+                if let Some(registers) = method.frame.registers() {
+                    match method.scope.get() {
+                        Some(scope) => scope.borrow_mut().write_held_registers(registers),
+                        None => method.frame.write_registers_to_locals(),
+                    }
+                }
+                method.scope.get_or_init(|| self.make_method_scope(method))
+            }
+        }
+    }
+
+    /// Say that the body running in the method frame execution stands in
+    /// holds its locals in `registers`, or with None, that it no longer
+    /// does.
+    pub fn hold_registers(&mut self, registers: Option<crate::scope::HeldRegisters>) {
+        if let Some(Entry::Method(method)) = self.entries.last_mut() {
+            method.frame.hold_registers(registers);
         }
     }
 

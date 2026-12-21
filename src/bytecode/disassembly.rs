@@ -62,6 +62,11 @@ fn note(unit: &Unit, instruction: &Instruction) -> Option<String> {
             .locals
             .get(usize::from(slot))
             .map(|local| local.text.clone()),
+        Instruction::Move { to, from } => {
+            let first = unit.local_registers.as_ref()?.first;
+            let slot = usize::from(to.max(from)).checked_sub(first)?;
+            Some(unit.locals[slot].text.clone())
+        }
         Instruction::LoadRegex { pattern, .. } => unit
             .regexes
             .get(usize::from(pattern))

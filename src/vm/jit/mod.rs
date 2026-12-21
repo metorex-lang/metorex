@@ -317,6 +317,12 @@ fn runs_in_machine_code(unit: &Unit, instruction: Instruction) -> bool {
     if let Instruction::StoreTarget { target, .. } = instruction {
         return stores_through_writer(unit, target);
     }
+    // A move to or from a local held in a register stands for a `GetLocal`
+    // or `SetLocal`, which the interpreter runs about as fast.
+    if let Instruction::Move { to, from } = instruction {
+        let temporaries = unit.temporary_count();
+        return usize::from(to.max(from)) < temporaries;
+    }
     matches!(
         instruction,
         Instruction::Jump { .. }
@@ -329,7 +335,6 @@ fn runs_in_machine_code(unit: &Unit, instruction: Instruction) -> bool {
             | Instruction::LoadFalse { .. }
             | Instruction::LoadConstant { .. }
             | Instruction::LoadSymbol { .. }
-            | Instruction::Move { .. }
             | Instruction::CoverBranch { .. }
             | Instruction::GetInstanceVariable { .. }
             | Instruction::SetInstanceVariable { .. }
@@ -877,7 +882,7 @@ fn plan(vm: &VirtualMachine, unit: &Unit) -> (Vec<Planned>, Vec<Option<SlotRead>
                 {
                     Start::Inline {
                         live: statement.live,
-                        count: unit.register_count as u32,
+                        count: unit.temporary_count() as u32,
                         index: statement.index,
                         checks: match statement.kind {
                             StartKind::Statement { .. }

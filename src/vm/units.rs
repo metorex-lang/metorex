@@ -90,17 +90,38 @@ fn count_compiled(unit: &Unit) {
 
 /// Compile `body`, recording the result for the engine report.
 pub fn compile(body: &[Statement], kind: UnitKind) -> Compiled {
-    compile_with_parameters(body, kind, &[])
+    compile_with_parameters(body, kind, &[], false)
 }
 
 /// Compile a method's `body`, where `parameters` are the names of its
-/// parameters, recording the result for the engine report.
-fn compile_with_parameters(body: &[Statement], kind: UnitKind, parameters: &[String]) -> Compiled {
+/// parameters, recording the result for the engine report. When
+/// `locals_in_registers`, a body that nothing reads a local of by name
+/// holds its locals in registers.
+fn compile_with_parameters(
+    body: &[Statement],
+    kind: UnitKind,
+    parameters: &[String],
+    locals_in_registers: bool,
+) -> Compiled {
     let _counted =
         crate::vm::memory_report::attribute(crate::vm::memory_report::Category::CompiledUnits);
     let compiled = match crate::bytecode::compiler::compile_with_parameters(body, kind, parameters)
     {
-        Ok(unit) => {
+        Ok(mut unit) => {
+            if locals_in_registers
+                && crate::bytecode::register_locals::can_hold_locals_in_registers(&unit)
+                && let Ok(mut held) =
+                    crate::bytecode::compiler::compile_with_parameters(body, kind, parameters)
+            {
+                crate::bytecode::register_locals::hold_locals_in_registers(&mut held, parameters);
+                // The frame a plain call enters is laid out by the first
+                // form, and a method either form looks up serves both.
+                held.frame_layout = unit.frame_layout.clone();
+                for (site, first) in held.call_sites.iter_mut().zip(&unit.call_sites) {
+                    site.cache = Rc::clone(&first.cache);
+                }
+                unit.registers_form = Some(Box::new(held));
+            }
             count_compiled(&unit);
             Compiled::Unit(Box::new(unit))
         }
@@ -216,7 +237,14 @@ impl crate::vm::VirtualMachine {
         slot.compiled(|| {
             let parameters = parameter_names(method);
             body.read_once(|statements| {
-                self.compile_body_with_parameters(statements, UnitKind::Method, &parameters)
+                // A body `define_method` was handed reads the locals it
+                // closed over by name.
+                self.compile_body_with_parameters(
+                    statements,
+                    UnitKind::Method,
+                    &parameters,
+                    method.provenance.captured_vars.is_none(),
+                )
             })
         })
     }
@@ -367,10 +395,11 @@ impl crate::vm::VirtualMachine {
 
     /// Run the body of `method`, entered plainly in the frame its unit lays
     /// out, in one run of that unit, or as `run_compiled_method_body` does
-    /// when the body was refused.
+    /// when the body was refused. `arguments` are the positional ones.
     pub(crate) fn run_plain_method_body(
         &mut self,
         method: &crate::object::Method,
+        arguments: &[Object],
     ) -> Result<Object, MetorexError> {
         let compiled = self.compiled_method(method);
         let Compiled::Unit(unit) = &*compiled else {
@@ -382,7 +411,8 @@ impl crate::vm::VirtualMachine {
                 .is_some_and(|layout| self.hold_frame(layout)),
             "a method entered plainly stands in the frame its unit lays out"
         );
-        let ran = self.run_method_unit(unit);
+        let unit = unit.registers_form.as_deref().unwrap_or(unit);
+        let ran = self.run_method_unit(unit, arguments);
         self.note_explicit_return(&ran);
         ran.and_then(|flow| method_body_answer(flow, false))
     }
@@ -426,18 +456,20 @@ impl crate::vm::VirtualMachine {
     /// out, and so is one Metorex made with no file, such as the body of a
     /// reader `attr_reader` defines.
     fn compile_body(&self, body: &[Statement], kind: UnitKind) -> Compiled {
-        self.compile_body_with_parameters(body, kind, &[])
+        self.compile_body_with_parameters(body, kind, &[], false)
     }
 
     /// `compile_body` for a method's body, where `parameters` are the names
-    /// of the method's parameters.
+    /// of the method's parameters, holding its locals in registers when
+    /// `locals_in_registers` and nothing reads them by name.
     fn compile_body_with_parameters(
         &self,
         body: &[Statement],
         kind: UnitKind,
         parameters: &[String],
+        locals_in_registers: bool,
     ) -> Compiled {
-        let compiled = compile_with_parameters(body, kind, parameters);
+        let compiled = compile_with_parameters(body, kind, parameters, locals_in_registers);
         let file = self
             .current_source_file
             .as_deref()
@@ -453,10 +485,12 @@ impl crate::vm::VirtualMachine {
             && !file.starts_with('<')
         {
             let source = source_text(&file);
-            eprint!(
-                "{}",
-                crate::bytecode::disassembly::disassemble(unit, &file, source.as_deref())
-            );
+            for form in std::iter::once(&**unit).chain(unit.registers_form.as_deref()) {
+                eprint!(
+                    "{}",
+                    crate::bytecode::disassembly::disassemble(form, &file, source.as_deref())
+                );
+            }
         }
         compiled
     }

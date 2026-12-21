@@ -1,0 +1,173 @@
+//! A method body that nothing reads a local of by name, through `binding`,
+//! `eval`, a block, a pattern, or a bare name, holds its locals in
+//! registers after its temporaries, where `GetLocal` and `SetLocal` are
+//! moves.
+
+use crate::bytecode::instruction::Instruction;
+use crate::bytecode::unit::{LocalRegisters, Unit};
+
+/// Calls that read or write the locals of the method they are written in
+/// by name, or that run code which can.
+const CALLS_READING_LOCALS: &[&str] = &[
+    "binding",
+    "local_variables",
+    "eval",
+    "instance_eval",
+    "class_eval",
+    "module_eval",
+    "send",
+    "__send__",
+    "public_send",
+    "method",
+    "public_method",
+    "callcc",
+    "set_trace_func",
+    "trace_var",
+];
+
+/// One more than the highest register an instruction names.
+const REGISTERS: usize = 1 << u8::BITS;
+
+/// Whether `instruction` reads and writes nothing but registers, the
+/// receiver, the block, and state outside the method's locals, or is a
+/// read or write of a local by its slot.
+fn leaves_locals_to_slots(instruction: &Instruction) -> bool {
+    matches!(
+        instruction,
+        Instruction::Move { .. }
+            | Instruction::LoadConstant { .. }
+            | Instruction::LoadInteger { .. }
+            | Instruction::LoadNil { .. }
+            | Instruction::LoadTrue { .. }
+            | Instruction::LoadFalse { .. }
+            | Instruction::LoadSelf { .. }
+            | Instruction::LoadSymbol { .. }
+            | Instruction::NewString { .. }
+            | Instruction::LoadFrozenString { .. }
+            | Instruction::LoadRegex { .. }
+            | Instruction::LoadFile { .. }
+            | Instruction::LoadDirectory { .. }
+            | Instruction::Add { .. }
+            | Instruction::Subtract { .. }
+            | Instruction::Multiply { .. }
+            | Instruction::Divide { .. }
+            | Instruction::Modulo { .. }
+            | Instruction::Equal { .. }
+            | Instruction::NotEqual { .. }
+            | Instruction::Less { .. }
+            | Instruction::LessEqual { .. }
+            | Instruction::Greater { .. }
+            | Instruction::GreaterEqual { .. }
+            | Instruction::BinaryOperator { .. }
+            | Instruction::Negate { .. }
+            | Instruction::Not { .. }
+            | Instruction::Positive { .. }
+            | Instruction::Jump { .. }
+            | Instruction::JumpIfTrue { .. }
+            | Instruction::JumpIfFalse { .. }
+            | Instruction::JumpIfNil { .. }
+            | Instruction::Call { .. }
+            | Instruction::StartArguments
+            | Instruction::PushArgument { .. }
+            | Instruction::SplatArgument { .. }
+            | Instruction::KeywordSplatArgument { .. }
+            | Instruction::BlockArgument { .. }
+            | Instruction::ArgumentsToArray { .. }
+            | Instruction::ResolveCall { .. }
+            | Instruction::ResolveScopedCall { .. }
+            | Instruction::CallResolved { .. }
+            | Instruction::SafeNavigation { .. }
+            | Instruction::SplatInto { .. }
+            | Instruction::IndexSpread { .. }
+            | Instruction::Unhoist { .. }
+            | Instruction::GetLocal { .. }
+            | Instruction::SetLocal { .. }
+            | Instruction::GetInstanceVariable { .. }
+            | Instruction::SetInstanceVariable { .. }
+            | Instruction::GetConstant { .. }
+            | Instruction::GetTopLevelConstant { .. }
+            | Instruction::GetScopedConstant { .. }
+            | Instruction::GetClassVariable { .. }
+            | Instruction::SetClassVariable { .. }
+            | Instruction::GetGlobal { .. }
+            | Instruction::SetGlobal { .. }
+            | Instruction::NewArray { .. }
+            | Instruction::DuplicateArray { .. }
+            | Instruction::AppendArray { .. }
+            | Instruction::NewHash { .. }
+            | Instruction::AddToHash { .. }
+            | Instruction::NewRange { .. }
+            | Instruction::ToText { .. }
+            | Instruction::Interpolate { .. }
+            | Instruction::Index { .. }
+            | Instruction::FindBlock { .. }
+            | Instruction::CallBlock { .. }
+            | Instruction::ExitReturn { .. }
+            | Instruction::Checkpoint
+            | Instruction::CoverBranch { .. }
+            | Instruction::CoverLine
+            | Instruction::EnterLoop
+            | Instruction::LeaveLoop
+            | Instruction::BreakCheck { .. }
+            | Instruction::ExitBreak { .. }
+            | Instruction::ExitNext { .. }
+            | Instruction::ExitRedo
+            | Instruction::Raise { .. }
+            | Instruction::Return { .. }
+    )
+}
+
+/// Whether `unit` has locals that nothing reads except by their slots, in
+/// few enough registers for an instruction to name.
+pub fn can_hold_locals_in_registers(unit: &Unit) -> bool {
+    !unit.locals.is_empty()
+        && unit.register_count + unit.locals.len() <= REGISTERS
+        && reads_locals_only_by_slot(unit)
+}
+
+/// Whether nothing in `unit` reads one of its locals except by its slot.
+fn reads_locals_only_by_slot(unit: &Unit) -> bool {
+    unit.blocks.is_empty()
+        && unit.handlers.is_empty()
+        && unit.instructions.iter().all(leaves_locals_to_slots)
+        && unit.call_sites.iter().all(|site| {
+            !site.forwards_arguments && !CALLS_READING_LOCALS.contains(&site.name.as_str())
+        })
+}
+
+/// Hold `unit`'s locals in registers after its temporaries, once
+/// `can_hold_locals_in_registers` has said it can, where `parameters` are
+/// the names the body was compiled with.
+pub fn hold_locals_in_registers(unit: &mut Unit, parameters: &[String]) {
+    let first = unit.register_count;
+    let held = |slot: u16| (first + usize::from(slot)) as u8;
+    for instruction in &mut unit.instructions {
+        *instruction = match *instruction {
+            Instruction::GetLocal { to, slot } => Instruction::Move {
+                to,
+                from: held(slot),
+            },
+            Instruction::SetLocal { from, slot } => Instruction::Move {
+                to: held(slot),
+                from,
+            },
+            // Nothing closes over a local held in a register.
+            Instruction::Unhoist { slot } => Instruction::Move {
+                to: held(slot),
+                from: held(slot),
+            },
+            other => other,
+        };
+    }
+    let parameters = unit
+        .locals
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, local)| {
+            let parameter = parameters.iter().position(|name| *name == local.text)?;
+            Some((slot, parameter))
+        })
+        .collect();
+    unit.register_count = first + unit.locals.len();
+    unit.local_registers = Some(LocalRegisters { first, parameters });
+}

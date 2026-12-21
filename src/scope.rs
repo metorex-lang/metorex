@@ -372,6 +372,45 @@ pub struct BodyFrame {
     /// Whether the method was handed a block literal the machine has not
     /// made into a `Block` yet, which `block_given?` counts as a block.
     block_unmade: bool,
+    /// The registers the running body holds its locals in, by slot.
+    registers: Option<HeldRegisters>,
+}
+
+/// The registers a running method body holds its locals in: the local in
+/// slot `n` is at `first.add(n)`, for `count` locals.
+#[derive(Debug, Clone, Copy)]
+pub struct HeldRegisters {
+    pub first: *const Object,
+    pub count: usize,
+}
+
+impl HeldRegisters {
+    /// The value of the local in `slot`.
+    fn value(&self, slot: usize) -> Object {
+        assert!(slot < self.count, "a slot among the held locals");
+        // SAFETY: the run that set these registers on its frame takes them
+        // off again before it frees or resizes them, so while the frame
+        // holds them, they point at `count` live values.
+        unsafe { (*self.first.add(slot)).clone() }
+    }
+}
+
+/// Write each local `registers` holds to its place among `locals`, where
+/// `layout` places them.
+fn write_held(
+    layout: &FrameLayout,
+    registers: HeldRegisters,
+    locals: &mut [FrameLocal],
+    spare: &mut Vec<Rc<RefCell<Object>>>,
+) {
+    for slot in 0..registers.count {
+        if let Some(local) = layout
+            .place_for_slot(slot)
+            .and_then(|place| locals.get_mut(place))
+        {
+            let _ = write_local(local, registers.value(slot), spare);
+        }
+    }
 }
 
 impl BodyFrame {
@@ -423,6 +462,7 @@ impl BodyFrame {
             reserved: None,
             named: RefCell::new(Vec::new()),
             block_unmade: false,
+            registers: None,
         }
     }
 
@@ -445,12 +485,37 @@ impl BodyFrame {
             reserved: Some(reserved),
             named: RefCell::new(spares.named.pop().unwrap_or_default()),
             block_unmade: false,
+            registers: None,
         }
     }
 
     /// Say that the method was handed a block literal not made yet.
     pub fn mark_block_unmade(&mut self) {
         self.block_unmade = true;
+    }
+
+    /// Say where the running body holds its locals, or with None, that it
+    /// no longer does.
+    pub fn hold_registers(&mut self, registers: Option<HeldRegisters>) {
+        self.registers = registers;
+    }
+
+    /// The registers the running body holds its locals in.
+    pub fn registers(&self) -> Option<HeldRegisters> {
+        self.registers
+    }
+
+    /// Write the locals the running body holds in registers to the frame's
+    /// own, ahead of a scope taking them.
+    pub fn write_registers_to_locals(&self) {
+        if let (Some(registers), Some(layout)) = (self.registers, &self.layout) {
+            write_held(
+                layout,
+                registers,
+                &mut self.locals.borrow_mut(),
+                &mut Vec::new(),
+            );
+        }
     }
 
     /// Whether the method holds a block literal not made yet.
@@ -1034,6 +1099,20 @@ impl Scope {
             self.frame = Some(Rc::clone(layout));
         }
         self.version = next_version();
+    }
+
+    /// Write the locals a running body holds in `registers` to the frame
+    /// locals this scope took from its frame.
+    pub fn write_held_registers(&mut self, registers: HeldRegisters) {
+        if let Some(layout) = &self.frame {
+            write_held(
+                layout,
+                registers,
+                self.frame_locals.get_mut(),
+                &mut self.spare_cells,
+            );
+            self.version = next_version();
+        }
     }
 
     /// Whether this scope holds `layout`'s locals by place.
