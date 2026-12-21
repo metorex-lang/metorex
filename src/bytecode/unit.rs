@@ -104,9 +104,17 @@ pub struct LocalRegisters {
     /// Each local that stands for a parameter, as its slot and the
     /// parameter's place among the names the body was compiled with.
     pub parameters: Vec<(usize, usize)>,
+    /// Whether the body makes no call by name, which lets a plain call run
+    /// it with its method frame unpushed.
+    pub frame_unpushed: bool,
 }
 
 impl Unit {
+    /// The form of the body a call entering the method plainly runs.
+    pub fn plain_form(&self) -> &Unit {
+        self.registers_form.as_deref().unwrap_or(self)
+    }
+
     /// How many registers hold values for one statement at a time, the
     /// locals held in registers coming after them.
     pub fn temporary_count(&self) -> usize {

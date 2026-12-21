@@ -117,12 +117,10 @@ fn leaves_locals_to_slots(instruction: &Instruction) -> bool {
     )
 }
 
-/// Whether `unit` has locals that nothing reads except by their slots, in
-/// few enough registers for an instruction to name.
+/// Whether nothing reads `unit`'s locals except by their slots, which fit
+/// in few enough registers for an instruction to name.
 pub fn can_hold_locals_in_registers(unit: &Unit) -> bool {
-    !unit.locals.is_empty()
-        && unit.register_count + unit.locals.len() <= REGISTERS
-        && reads_locals_only_by_slot(unit)
+    unit.register_count + unit.locals.len() <= REGISTERS && reads_locals_only_by_slot(unit)
 }
 
 /// Whether nothing in `unit` reads one of its locals except by its slot.
@@ -169,5 +167,22 @@ pub fn hold_locals_in_registers(unit: &mut Unit, parameters: &[String]) {
         })
         .collect();
     unit.register_count = first + unit.locals.len();
-    unit.local_registers = Some(LocalRegisters { first, parameters });
+    let frame_unpushed = !unit.instructions.iter().any(calls_by_name);
+    unit.local_registers = Some(LocalRegisters {
+        first,
+        parameters,
+        frame_unpushed,
+    });
+}
+
+/// Whether `instruction` calls a method by name, which can reach code
+/// reading the frame it is called from.
+fn calls_by_name(instruction: &Instruction) -> bool {
+    matches!(
+        instruction,
+        Instruction::Call { .. }
+            | Instruction::ResolveCall { .. }
+            | Instruction::ResolveScopedCall { .. }
+            | Instruction::CallResolved { .. }
+    )
 }

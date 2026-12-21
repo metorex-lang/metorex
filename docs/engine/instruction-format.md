@@ -226,7 +226,16 @@ registers than on the stack, since its literals each take an instruction.
   it does, writes them to the frame's locals first. When a trace is on as
   the body ends, the registers are written to the frame, where `binding`
   on the `return` event reads them. `METOREX_DISASM=1` writes the second
-  form after the first.
+  form after the first. A body with no locals is compiled once and is its
+  own form holding them.
+- When such a body has no `Call`, `ResolveCall`, `ResolveScopedCall`, or
+  `CallResolved` and the call passes no keywords, the call does not push
+  the method's frame among the environment's entries. The environment
+  holds it unpushed and answers `self` and the block from it. Pushing a
+  scope or frame, writing a name, setting entries aside, or recording
+  where execution stands for a call frame pushes the unpushed frame first.
+  A yield, an operator answered by a method written in Ruby, and
+  `const_missing` reach it that way.
 - An instruction that starts a statement runs `begin_statement`: the line
   event, signals, a due collection, the thread's turn, and coverage.
 - `begin` with its `rescue`, `else`, and `ensure` clauses compiles to

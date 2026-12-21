@@ -305,11 +305,11 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
         - Acceptance: `invoke_method_passing` is absent below the block handed to `times` in send_rubyfunc_block's profile
       - [x] The callee's machine code runs from that entry directly
         - Acceptance: `run_compiled_method_body` and `run_unit_flow` are absent below the block handed to `times` in send_rubyfunc_block's profile
-      - [ ] A callee whose unit holds every local in registers runs without an environment method frame
+      - [x] A callee whose unit holds every local in registers runs without an environment method frame
         - Acceptance: `enter_method_frame` and `leave_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
         - [x] A method unit with no block literal and nothing reading a name through the environment (`binding`, `eval`, `local_variables`, `defined?`, a bare name the unit does not assign, a pattern or `rescue =>` binding) holds its parameters and locals in registers: the arguments are written into them on entry, and `GetLocal`/`SetLocal` compile to moves
           - Acceptance: `bind_params` and `frame_cell` are absent below the block handed to `times` in the profile of `tests/_examples/jit/locals_in_registers.rb`, a two-parameter method assigning a local, called from a `times` block as many times as the example's argument says, run with 10000000
-        - [ ] Such a callee's `self` and block are read from its `RunningMethod` while execution stands in its body, and the call pushes no environment frame for it
+        - [x] Such a callee making no call by name has its `self` and block read from a frame the environment holds unpushed while execution stands in its body, and the call pushes no environment frame for it
           - Acceptance: `enter_method_frame` and `leave_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
       - [ ] The callee's `CallFrame` is built only when a backtrace, `caller`, or `binding` reads the stack
         - Acceptance: `frame_names_for` and `close_method_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile

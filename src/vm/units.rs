@@ -108,8 +108,13 @@ fn compile_with_parameters(
     let compiled = match crate::bytecode::compiler::compile_with_parameters(body, kind, parameters)
     {
         Ok(mut unit) => {
-            if locals_in_registers
-                && crate::bytecode::register_locals::can_hold_locals_in_registers(&unit)
+            let in_registers = locals_in_registers
+                && crate::bytecode::register_locals::can_hold_locals_in_registers(&unit);
+            // A body without locals is its own form holding them in
+            // registers.
+            if in_registers && unit.locals.is_empty() {
+                crate::bytecode::register_locals::hold_locals_in_registers(&mut unit, parameters);
+            } else if in_registers
                 && let Ok(mut held) =
                     crate::bytecode::compiler::compile_with_parameters(body, kind, parameters)
             {
@@ -411,8 +416,7 @@ impl crate::vm::VirtualMachine {
                 .is_some_and(|layout| self.hold_frame(layout)),
             "a method entered plainly stands in the frame its unit lays out"
         );
-        let unit = unit.registers_form.as_deref().unwrap_or(unit);
-        let ran = self.run_method_unit(unit, arguments);
+        let ran = self.run_method_unit(unit.plain_form(), arguments);
         self.note_explicit_return(&ran);
         ran.and_then(|flow| method_body_answer(flow, false))
     }

@@ -209,10 +209,22 @@ impl VirtualMachine {
     ) -> Result<Object, MetorexError> {
         let block = self.pending_block.take();
         let layout = self.method_frame_layout(method);
-        let in_registers = matches!(&*self.compiled_method(method),
-            Compiled::Unit(unit) if unit.registers_form.is_some());
-        self.environment_mut()
-            .enter_method_frame(self_value, block, layout.as_ref());
+        let (in_registers, frame_unpushed) = match &*self.compiled_method(method) {
+            Compiled::Unit(unit) => unit
+                .plain_form()
+                .local_registers
+                .as_ref()
+                .map_or((false, false), |locals| (true, locals.frame_unpushed)),
+            Compiled::Refused(_) => (false, false),
+        };
+        let unpushed = frame_unpushed && passed.is_none();
+        if unpushed {
+            self.environment_mut()
+                .enter_unpushed_method_frame(self_value, block, layout.as_ref());
+        } else {
+            self.environment_mut()
+                .enter_method_frame(self_value, block, layout.as_ref());
+        }
         if self
             .running_methods
             .last()
@@ -253,7 +265,11 @@ impl VirtualMachine {
                 .call_native_function("binding_kernel", Vec::new(), Position::new(0, 0, 0))
                 .ok();
         }
-        self.environment_mut().leave_frame();
+        if unpushed {
+            self.environment_mut().leave_unpushed_method_frame();
+        } else {
+            self.environment_mut().leave_frame();
+        }
         returned_to(frame, result)
     }
 }

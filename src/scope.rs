@@ -494,6 +494,15 @@ impl BodyFrame {
         self.block_unmade = true;
     }
 
+    /// Give a method body's frame made without locals `layout`'s, each
+    /// reserved for its assignment.
+    pub fn lay_out(&mut self, layout: Rc<FrameLayout>) {
+        self.locals
+            .get_mut()
+            .resize_with(layout.names.len(), || FrameLocal::Reserved(None));
+        self.layout = Some(layout);
+    }
+
     /// Say where the running body holds its locals, or with None, that it
     /// no longer does.
     pub fn hold_registers(&mut self, registers: Option<HeldRegisters>) {

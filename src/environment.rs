@@ -25,6 +25,17 @@ pub struct Environment {
 
     /// What method frames let go of, for the next frames to take.
     frame_spares: FrameSpares,
+
+    /// A method body's frame not pushed among the entries, which execution
+    /// stands in above them until something needs it there.
+    unpushed: Option<Unpushed>,
+}
+
+#[derive(Debug)]
+struct Unpushed {
+    frame: BodyFrame,
+    /// The locals the frame is given once it is pushed.
+    layout: Option<Rc<FrameLayout>>,
 }
 
 /// One level of the stack: a scope, or a method's or block's body frame,
@@ -66,6 +77,7 @@ impl Environment {
             depth: 0,
             spare: RefCell::new(Vec::new()),
             frame_spares: FrameSpares::default(),
+            unpushed: None,
         }
     }
 
@@ -83,12 +95,14 @@ impl Environment {
             root: global,
             spare: RefCell::new(Vec::new()),
             frame_spares: FrameSpares::default(),
+            unpushed: None,
         }
     }
 
     /// Pushes a new scope onto the stack
     /// The new scope's parent will be the current top scope
     pub fn push_scope(&mut self) {
+        self.push_unpushed();
         let parent = self.current_scope();
         let new_scope = self.scope_under(parent);
         self.entries.push(Entry::Scope(new_scope));
@@ -110,6 +124,7 @@ impl Environment {
     /// scope, not the caller's scope, so local variable assignment inside a
     /// method body cannot accidentally modify the caller's variables.
     pub fn push_isolated_scope(&mut self) {
+        self.push_unpushed();
         let new_scope = self.scope_under(Rc::clone(&self.root));
         new_scope.borrow_mut().mark_method_boundary();
         self.entries.push(Entry::Scope(new_scope));
@@ -151,7 +166,52 @@ impl Environment {
         self.enter_frame(frame);
     }
 
+    /// Enter a method body run on `receiver` with `block`, as
+    /// `enter_method_frame` enters one, without pushing its frame among the
+    /// entries until something needs it there. Only the body's own reads of
+    /// `self` and its block are answered from it unpushed.
+    pub fn enter_unpushed_method_frame(
+        &mut self,
+        receiver: Object,
+        block: Option<Object>,
+        layout: Option<&Rc<FrameLayout>>,
+    ) {
+        self.push_unpushed();
+        let frame = BodyFrame::new(receiver, block, None, &mut self.frame_spares);
+        self.unpushed = Some(Unpushed {
+            frame,
+            layout: layout.cloned(),
+        });
+    }
+
+    /// Leave the frame `enter_unpushed_method_frame` entered, popping it
+    /// when something pushed it.
+    pub fn leave_unpushed_method_frame(&mut self) {
+        match self.unpushed.take() {
+            Some(unpushed) => unpushed.frame.release(&mut self.frame_spares),
+            None => {
+                self.pop_entry();
+            }
+        }
+    }
+
+    /// Push the unpushed method frame among the entries, given its locals,
+    /// when there is one.
+    fn push_unpushed(&mut self) {
+        if let Some(Unpushed { mut frame, layout }) = self.unpushed.take() {
+            if let Some(layout) = layout {
+                frame.lay_out(layout);
+            }
+            self.push_entry(frame);
+        }
+    }
+
     fn enter_frame(&mut self, frame: BodyFrame) {
+        self.push_unpushed();
+        self.push_entry(frame);
+    }
+
+    fn push_entry(&mut self, frame: BodyFrame) {
         self.entries.push(Entry::Method(MethodEntry {
             frame,
             scope: OnceCell::new(),
@@ -174,6 +234,7 @@ impl Environment {
 
     #[inline(always)]
     fn pop_entry(&mut self) -> bool {
+        debug_assert!(self.unpushed.is_none(), "an unpushed frame stands above");
         let above_root = self.entries.len() > 1;
         let Some(top) = self.entries.pop_if(|_| above_root) else {
             return false;
@@ -226,7 +287,9 @@ impl Environment {
     /// holds its locals in `registers`, or with None, that it no longer
     /// does.
     pub fn hold_registers(&mut self, registers: Option<crate::scope::HeldRegisters>) {
-        if let Some(Entry::Method(method)) = self.entries.last_mut() {
+        if let Some(unpushed) = &mut self.unpushed {
+            unpushed.frame.hold_registers(registers);
+        } else if let Some(Entry::Method(method)) = self.entries.last_mut() {
             method.frame.hold_registers(registers);
         }
     }
@@ -241,6 +304,9 @@ impl Environment {
     /// its own body's unit runs in it: a block, `eval`, or another
     /// method's body runs in a scope or frame of its own.
     fn bare_frame(&self) -> Option<&BodyFrame> {
+        if let Some(unpushed) = &self.unpushed {
+            return Some(&unpushed.frame);
+        }
         match self.entries.last() {
             Some(Entry::Method(method)) if method.scope.get().is_none() => Some(&method.frame),
             _ => None,
@@ -255,6 +321,7 @@ impl Environment {
     /// Move the entries above the first `count` to `aside`, leaving
     /// execution standing where the `count`th stands.
     pub fn set_aside_above(&mut self, count: usize, aside: &mut AsideEntries) {
+        self.push_unpushed();
         aside
             .0
             .extend(self.entries.drain(count.min(self.entries.len())..));
@@ -270,7 +337,9 @@ impl Environment {
     /// Say that the body frame execution stands in was handed a block
     /// literal not made yet.
     pub fn mark_block_unmade(&mut self) {
-        if let Some((frame, _)) = self.bare_frame_mut() {
+        if let Some(unpushed) = &mut self.unpushed {
+            unpushed.frame.mark_block_unmade();
+        } else if let Some((frame, _)) = self.bare_frame_mut() {
             frame.mark_block_unmade();
         }
     }
@@ -298,6 +367,7 @@ impl Environment {
 
     /// `bare_frame`, to write to, with what frames let go of.
     fn bare_frame_mut(&mut self) -> Option<(&mut BodyFrame, &mut FrameSpares)> {
+        self.push_unpushed();
         match self.entries.last_mut() {
             Some(Entry::Method(method)) if method.scope.get().is_none() => {
                 Some((&mut method.frame, &mut self.frame_spares))
@@ -321,7 +391,8 @@ impl Environment {
     }
 
     /// Where execution stands, for a call made from here to record.
-    pub fn standing(&self) -> Standing {
+    pub fn standing(&mut self) -> Standing {
+        self.push_unpushed();
         match self.entries.last() {
             Some(Entry::Method(method)) if method.scope.get().is_none() => {
                 Standing::Depth(self.entries.len() - 1)
@@ -342,6 +413,12 @@ impl Environment {
     /// `layout`'s locals by place. A scope that does not runs the body's
     /// locals by name.
     pub fn hold_frame(&self, layout: &Rc<FrameLayout>) -> bool {
+        if let Some(unpushed) = &self.unpushed {
+            return unpushed
+                .layout
+                .as_ref()
+                .is_some_and(|held| Rc::ptr_eq(held, layout));
+        }
         if let Some(frame) = self.bare_frame() {
             debug_assert!(frame.holds_frame(layout));
             return true;
@@ -453,6 +530,7 @@ impl Environment {
 
     /// The current scope, borrowed rather than shared.
     pub fn current_scope_ref(&self) -> &Rc<RefCell<Scope>> {
+        debug_assert!(self.unpushed.is_none(), "an unpushed frame has no scope");
         self.scope_of(self.entries.last().unwrap())
     }
 
@@ -464,7 +542,13 @@ impl Environment {
     /// Returns the current scope depth
     /// 0 = global scope, 1 = first nested scope, etc.
     pub fn current_depth(&self) -> usize {
-        self.depth
+        self.depth + usize::from(self.unpushed.is_some())
+    }
+
+    /// `current_scope_ref`, for a write, which pushes an unpushed frame.
+    fn current_scope_mut(&mut self) -> &Rc<RefCell<Scope>> {
+        self.push_unpushed();
+        self.current_scope_ref()
     }
 
     /// Returns a reference to the global scope
@@ -501,14 +585,14 @@ impl Environment {
     /// `define`, from a borrowed name, which the scope copies into a binding
     /// it let go of earlier when it has one.
     pub fn define_named(&mut self, name: &str, value: Object) {
-        self.current_scope_ref()
+        self.current_scope_mut()
             .borrow_mut()
             .define_named(name, value);
     }
 
     /// `Scope::assign_own` on the current scope.
     pub fn assign_own(&mut self, name: &str, value: Object) -> bool {
-        self.current_scope_ref()
+        self.current_scope_mut()
             .borrow_mut()
             .assign_own(name, value)
     }
@@ -516,7 +600,7 @@ impl Environment {
     /// Reserves a name for the rest of the current scope ahead of the
     /// assignment that introduces it, the way Ruby's parser does.
     pub fn hoist(&mut self, name: &str) {
-        self.current_scope_ref().borrow_mut().hoist(name);
+        self.current_scope_mut().borrow_mut().hoist(name);
     }
 
     /// Whether an assignment to `name` in the body being entered introduces a
@@ -547,7 +631,7 @@ impl Environment {
     /// Binds a name the program did not declare, which `local_variables`
     /// and a Binding leave out.
     pub fn define_hidden(&mut self, name: String, value: Object) {
-        self.current_scope_ref()
+        self.current_scope_mut()
             .borrow_mut()
             .define_hidden(name, value);
     }
@@ -570,7 +654,7 @@ impl Environment {
 
     /// Remove a variable from the current scope (does not touch parent scopes).
     pub fn undefine(&mut self, name: &str) {
-        self.current_scope_ref().borrow_mut().undefine(name);
+        self.current_scope_mut().borrow_mut().undefine(name);
     }
 
     /// Gets a variable value by traversing the scope chain from the current scope
@@ -618,7 +702,7 @@ impl Environment {
 
     /// Sets a variable at a specific depth relative to the current scope
     pub fn set_at(&mut self, depth: usize, name: &str, value: Object) -> bool {
-        self.current_scope_ref()
+        self.current_scope_mut()
             .borrow_mut()
             .set_at(depth, name, value)
     }
@@ -678,7 +762,7 @@ impl Environment {
     /// Defines a variable in the current scope with a shared reference
     /// Used when a closure defines a captured variable
     pub fn define_shared(&mut self, name: String, value: std::rc::Rc<std::cell::RefCell<Object>>) {
-        self.current_scope_ref()
+        self.current_scope_mut()
             .borrow_mut()
             .define_shared(name, value);
     }
@@ -691,7 +775,7 @@ impl Environment {
         name: String,
         value: std::rc::Rc<std::cell::RefCell<Object>>,
     ) {
-        self.current_scope()
+        self.current_scope_mut()
             .borrow_mut()
             .define_inherited(name, value);
     }
@@ -699,13 +783,13 @@ impl Environment {
     /// Read and write through the names a block closed over in the current
     /// scope, without copying them into it.
     pub fn attach_reserved(&mut self, reserved: std::rc::Rc<Vec<String>>) {
-        self.current_scope_ref()
+        self.current_scope_mut()
             .borrow_mut()
             .attach_reserved(reserved);
     }
 
     pub fn attach_captured(&mut self, captured: crate::scope::CapturedNames) {
-        self.current_scope_ref()
+        self.current_scope_mut()
             .borrow_mut()
             .attach_captured(captured);
     }
