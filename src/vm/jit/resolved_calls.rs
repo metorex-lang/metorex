@@ -4,12 +4,19 @@
 //! lookup, while none of the singleton methods has the call's name and the
 //! method state is as it was. The call site's own cache refuses such an
 //! instance and leaves every call to the lookup.
+//!
+//! A `ResolveCall` decides a call on `self` without `resolve_bare_call`
+//! when that would decide nothing else: the call splats no keywords, names
+//! no Kernel function auto-invoked when named bare, and no local of its
+//! name is in scope but the `Method` a `def` of it bound.
 
+use crate::bytecode::unit::CallSite;
 use crate::class::{Class, method_state};
 use crate::lexer::Position;
 use crate::object::{Method, View};
 use crate::vm::VirtualMachine;
 use crate::vm::bytecode_runner::KnownCall;
+use crate::vm::eval::{AUTO_INVOKED_NATIVES, binds_a_def_of};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -94,5 +101,17 @@ impl VirtualMachine {
             class,
             method,
         })
+    }
+
+    /// Whether the call `site` makes is a call on `self`, as
+    /// `resolve_bare_call` would decide, without asking it.
+    pub(super) fn bare_call_on_self(&self, site: &CallSite) -> bool {
+        let name = site.name.as_str();
+        if site.keyword_splat || AUTO_INVOKED_NATIVES.contains(&name) {
+            return false;
+        }
+        self.environment()
+            .get_through(name, &site.root_lacks_name)
+            .is_none_or(|held| binds_a_def_of(name, &held))
     }
 }

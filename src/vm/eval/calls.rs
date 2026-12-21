@@ -8,6 +8,44 @@ use crate::object::{OptionView, View};
 
 use crate::vm::core::VirtualMachine;
 
+/// Whether `held` is the Method a `def` of `name` binds the name to.
+pub(crate) fn binds_a_def_of(name: &str, held: &Object) -> bool {
+    matches!(held.view(), View::Method(method) if method.name == name && method.receiver.is_none())
+}
+
+/// The Kernel functions auto-invoked when named bare, which a call form
+/// naming one reaches rather than whatever the bare name evaluated to.
+pub(crate) const AUTO_INVOKED_NATIVES: &[&str] = &[
+    "__method__",
+    "__callee__",
+    "abort",
+    "at_exit",
+    "caller",
+    "caller_locations",
+    "chomp",
+    "chop",
+    "fork",
+    "loop",
+    "open",
+    "exit",
+    "exit!",
+    "fail",
+    "gets",
+    "global_variables",
+    "local_variables",
+    "p",
+    "pp",
+    "proc",
+    "print",
+    "puts",
+    "rand",
+    "readline",
+    "readlines",
+    "srand",
+    "throw",
+    "binding",
+];
+
 impl VirtualMachine {
     /// Whether `self` answers a method of this name that the program wrote,
     /// which stands in place of the Kernel function of the same name.
@@ -136,9 +174,10 @@ impl VirtualMachine {
                 }
                 // A `def` registers its name in the environment as a Method
                 // so the function is reachable. A call form written with
-                // arguments names that method, so it dispatches rather than
-                // calling whatever the bare name would answer.
-                Some(held) if self.name_is_a_definition(name, &held.to_object()) => true,
+                // arguments names a method of `self`, so it dispatches
+                // rather than calling that Method, which a later
+                // `remove_method` or `undef` leaves behind.
+                Some(held) if binds_a_def_of(name, &held.to_object()) => true,
                 _ => false,
             };
             if dispatch_to_self {
@@ -166,40 +205,8 @@ impl VirtualMachine {
             return Ok(CallRoute::OnSelf);
         }
 
-        // `__method__()`, `__callee__()`, `abort`, `exit` and `binding` are
-        // auto-invoked when named bare, so a call form has to reach the native
-        // function rather than calling whatever the bare name evaluated to.
-        if matches!(
-            name,
-            "__method__"
-                | "__callee__"
-                | "abort"
-                | "at_exit"
-                | "caller"
-                | "caller_locations"
-                | "chomp"
-                | "chop"
-                | "fork"
-                | "loop"
-                | "open"
-                | "exit"
-                | "exit!"
-                | "fail"
-                | "gets"
-                | "global_variables"
-                | "local_variables"
-                | "p"
-                | "pp"
-                | "proc"
-                | "print"
-                | "puts"
-                | "rand"
-                | "readline"
-                | "readlines"
-                | "srand"
-                | "throw"
-                | "binding"
-        ) && let Some(View::NativeFunction(native_name)) = self.native_named(name, &local).view()
+        if AUTO_INVOKED_NATIVES.contains(&name)
+            && let Some(View::NativeFunction(native_name)) = self.native_named(name, &local).view()
         {
             return Ok(CallRoute::Native {
                 native: native_name.to_string(),
@@ -264,7 +271,7 @@ impl VirtualMachine {
             && !has_keyword_splat
             && match &local {
                 None => true,
-                Some(held) => self.name_is_a_definition(name, held),
+                Some(held) => binds_a_def_of(name, held),
             }
         {
             return Ok(CallRoute::OnSelf);

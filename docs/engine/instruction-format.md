@@ -157,7 +157,13 @@ registers than on the stack, since its literals each take an instruction.
 - A call without a receiver, `name(arguments)`, decides how it is made
   before its arguments are evaluated, from what the scope binds `name` to
   and what `self` answers: `ResolveCall` calls `resolve_bare_call`, and
-  `CallResolved` calls `run_call_route`.
+  `CallResolved` calls `run_call_route`. In machine code, a `ResolveCall`
+  whose call splats no keywords, names no Kernel function auto-invoked
+  when named bare, and finds no local of its name in scope, or only the
+  `Method` a `def` of that name bound, decides a call on `self` without
+  `resolve_bare_call`. In either engine such a call reaches the method
+  `self` answers, and raises `NoMethodError` once `remove_method` or
+  `undef` has taken it away.
 - Arguments with `*`, `**`, or `&` among them are gathered in an argument
   list, `StartArguments` and one instruction per argument, which add to an
   `ArgumentList`.
@@ -219,8 +225,11 @@ registers than on the stack, since its literals each take an instruction.
   `send`, `__send__`, `public_send`, `method`, `public_method`, `callcc`,
   `set_trace_func`, or `trace_var`. `GetLocal` and `SetLocal` compile to
   `Move`, and `Unhoist` to a move of a register onto itself. The call
-  writes the positional arguments into their registers and reads keyword
-  arguments from the method's frame, where they are bound. A statement
+  writes the positional arguments into their registers. Keywords that
+  give every keyword parameter its value are written into the registers
+  after them, in the order the method declares its keyword parameters.
+  When a keyword parameter takes its default, the keywords are bound in
+  the method's frame and read from it. A statement
   start empties only the temporaries. While the body runs, its frame knows
   where the registers are, and taking the frame's scope, as a binding of
   it does, writes them to the frame's locals first. When a trace is on as
@@ -229,7 +238,8 @@ registers than on the stack, since its literals each take an instruction.
   form after the first. A body with no locals is compiled once and is its
   own form holding them.
 - When such a body has no `Call`, `ResolveCall`, `ResolveScopedCall`, or
-  `CallResolved` and the call passes no keywords, the call does not push
+  `CallResolved` and the call passes no keywords or passes them into
+  registers, the call does not push
   the method's frame among the environment's entries. The environment
   holds it unpushed and answers `self` and the block from it. Pushing a
   scope or frame, writing a name, setting entries aside, or recording

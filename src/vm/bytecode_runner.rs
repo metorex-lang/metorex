@@ -705,6 +705,24 @@ impl VirtualMachine {
         self.settle_instruction(run, at, ran)
     }
 
+    /// Run the `ResolveCall` at `at`, deciding a call on `self` without
+    /// `resolve_bare_call` when `on_self` says its site makes one.
+    #[inline(always)]
+    pub(crate) fn step_resolve_call_deciding(
+        &mut self,
+        run: &mut UnitRun,
+        at: usize,
+        on_self: impl FnOnce(&Self, &CallSite) -> bool,
+    ) -> Result<Next, MetorexError> {
+        if let Instruction::ResolveCall { site } = run.unit.instructions[at]
+            && on_self(self, &run.unit.call_sites[usize::from(site)])
+        {
+            run.state.routes.push((CallRoute::OnSelf, true));
+            return Ok(Next::Step);
+        }
+        self.step_instruction(run, at)
+    }
+
     /// Make the call the route last decided stands for, with the arguments
     /// from register `base` on, and write its answer to `base`. A `known`
     /// call is made in place of the route, which decided a call on `self`.

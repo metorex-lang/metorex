@@ -217,7 +217,14 @@ impl VirtualMachine {
                 .map_or((false, false), |locals| (true, locals.frame_unpushed)),
             Compiled::Refused(_) => (false, false),
         };
-        let unpushed = frame_unpushed && passed.is_none();
+        // Keywords filling every keyword parameter are written into the
+        // registers after the positional arguments, in the order the
+        // method declares them.
+        let keywords_in_registers = in_registers
+            && passed
+                .as_ref()
+                .is_some_and(|held| held.sources.iter().all(Option::is_some));
+        let unpushed = frame_unpushed && (passed.is_none() || keywords_in_registers);
         if unpushed {
             self.environment_mut()
                 .enter_unpushed_method_frame(self_value, block, layout.as_ref());
@@ -245,6 +252,27 @@ impl VirtualMachine {
             let positional = &arguments[..positional_end];
             if !in_registers {
                 bind_params(self, &method.parameters, positional, &[], &[], &None)?;
+            }
+            if keywords_in_registers && let Some(passed) = &passed {
+                let keywords = &arguments[positional_end..];
+                let in_declared_order = passed
+                    .sources
+                    .iter()
+                    .enumerate()
+                    .all(|(at, source)| *source == Some(at));
+                if in_declared_order {
+                    return self.run_plain_method_body(method, &arguments);
+                }
+                let mut declared = Vec::with_capacity(arguments.len());
+                declared.extend_from_slice(positional);
+                declared.extend(
+                    passed
+                        .sources
+                        .iter()
+                        .flatten()
+                        .map(|at| keywords[*at].clone()),
+                );
+                return self.run_plain_method_body(method, &declared);
             }
             if let Some(passed) = &passed {
                 self.bind_passed_keywords(

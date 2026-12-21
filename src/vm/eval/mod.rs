@@ -13,7 +13,7 @@
 //   - vars:       SelfExpr / InstanceVariable / ClassVariable / GlobalVariable
 
 mod calls;
-pub(crate) use calls::CallRoute;
+pub(crate) use calls::{AUTO_INVOKED_NATIVES, CallRoute, binds_a_def_of};
 mod defined;
 mod dispatch;
 pub(crate) use dispatch::{binary_op_method_name, literal_range_end};

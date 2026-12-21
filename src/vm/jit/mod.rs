@@ -426,6 +426,9 @@ enum Helper {
     BareName,
     /// A `Call` that may reach a native method without the lookup.
     Call,
+    /// A `ResolveCall`, decided as a call on `self` without the lookup
+    /// when nothing else could be decided.
+    ResolveCall,
     CallResolved,
     /// A `MakeBlock`, taking what the code keeps of what blocks close over.
     MakeBlock,
@@ -441,7 +444,7 @@ enum Helper {
 }
 
 impl Helper {
-    const ALL: [Helper; 15] = [
+    const ALL: [Helper; 16] = [
         Helper::StartStatement,
         Helper::GetLocal,
         Helper::SetLocal,
@@ -450,6 +453,7 @@ impl Helper {
         Helper::ReadConstant,
         Helper::BareName,
         Helper::Call,
+        Helper::ResolveCall,
         Helper::CallResolved,
         Helper::MakeBlock,
         Helper::Checkpoint,
@@ -469,6 +473,7 @@ impl Helper {
             Helper::ReadConstant => read_constant,
             Helper::BareName => bare_name,
             Helper::Call => call,
+            Helper::ResolveCall => resolve_call,
             Helper::CallResolved => call_resolved,
             Helper::MakeBlock => make_block,
             Helper::Checkpoint => checkpoint,
@@ -980,6 +985,9 @@ fn plan(vm: &VirtualMachine, unit: &Unit) -> (Vec<Planned>, Vec<Option<SlotRead>
                 Instruction::Call { site, .. } if !seen_others && may_call_natively(unit, site) => {
                     Action::Call(Callee::Helper(Helper::Call))
                 }
+                Instruction::ResolveCall { .. } => {
+                    Action::Call(Callee::Helper(Helper::ResolveCall))
+                }
                 Instruction::CallResolved { .. } => {
                     Action::Call(Callee::Helper(Helper::CallResolved))
                 }
@@ -1439,6 +1447,21 @@ fn read_bare_name(
     }
 }
 
+extern "C" fn resolve_call(context: *mut Context, at: u32) -> u64 {
+    hand_back(context, at, decide_route)
+}
+
+/// Run the `ResolveCall` at `at`, as a call on `self` when its site
+/// decides one without the lookup.
+fn decide_route(
+    vm: &mut VirtualMachine,
+    run: &mut UnitRun,
+    _: &MachineCode,
+    at: usize,
+) -> Result<Next, MetorexError> {
+    vm.step_resolve_call_deciding(run, at, |vm, site| vm.bare_call_on_self(site))
+}
+
 extern "C" fn call_resolved(context: *mut Context, at: u32) -> u64 {
     hand_back(context, at, make_resolved_call)
 }
@@ -1481,6 +1504,7 @@ extern "C" fn run_through(context: *mut Context, at: u32) -> u64 {
                 Callee::Helper(Helper::ReadConstant) => vm.step_read_constant(run, at),
                 Callee::Helper(Helper::BareName) => read_bare_name(vm, run, code, at),
                 Callee::Helper(Helper::Call) => make_call(vm, run, code, at),
+                Callee::Helper(Helper::ResolveCall) => decide_route(vm, run, code, at),
                 Callee::Helper(Helper::CallResolved) => make_resolved_call(vm, run, code, at),
                 Callee::Helper(Helper::MakeBlock) => vm.step_make_block(run, at, &code.closure),
                 Callee::Helper(Helper::Checkpoint) => vm.step_checkpoint(run, at),

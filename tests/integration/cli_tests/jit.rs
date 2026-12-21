@@ -438,3 +438,17 @@ fn a_method_body_making_no_call_by_name_runs_with_its_frame_unpushed() {
     assert_eq!(interpreted, format!("401\n{pass}{pass}"));
     assert_eq!(compiled, interpreted);
 }
+
+#[test]
+fn keywords_filling_each_keyword_parameter_are_written_into_the_callees_registers() {
+    let (interpreted, compiled) = interpreted_and_compiled("keywords_in_registers");
+    let pass = "5\n11\n\"'Object#checked'\"\n\"negative\"\n\"'Object#checked'\"\n";
+    assert_eq!(
+        interpreted,
+        format!(
+            "81400\n12\n13\n10\n{pass}{pass}{}",
+            "\"missing keyword: :right\"\n\"unknown keyword: :up\"\n1\n:removed\n"
+        )
+    );
+    assert_eq!(compiled, interpreted);
+}

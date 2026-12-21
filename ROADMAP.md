@@ -313,7 +313,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
           - Acceptance: `enter_method_frame` and `leave_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
       - [x] The callee's `CallFrame` is built only when a backtrace, `caller`, or `binding` reads the stack
         - Acceptance: `frame_names_for` and `close_method_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
-    - [ ] Machine code calling a method its site has cached, passing keywords written as pairs, writes their values into the callee's parameter slots and enters it the same way
+    - [x] Machine code calling a method its site has cached, passing keywords written as pairs, writes their values into the callee's parameter slots and enters it the same way
       - Acceptance: `bind_passed_keywords` and `resolve_bare_call` are absent below the block handed to `times` in keyword_args's profile
     - [ ] Machine code calling a method `define_method` made enters its body the same way
       - Acceptance: `bind_params` and `closing_over` are absent below the block handed to `times` in send_bmethod's profile
