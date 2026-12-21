@@ -535,7 +535,7 @@ impl VirtualMachine {
         // writes `Foo.bar` in a backtrace, and an instance method with a hash.
         let on_a_module = matches!(receiver.view(), View::Class(_) | View::Module(_));
         let (callee_name, frame_name, defined_name) =
-            self.frame_names_for(&method, &class, method_name, on_a_module);
+            frame_names_for(&method, &class, method_name, on_a_module);
 
         let method_for_body = Rc::clone(&method);
         let self_for_body = method
@@ -1824,6 +1824,28 @@ impl VirtualMachine {
         }
     }
 
+    /// `open_method_frame` for a body no block can take as its home and no
+    /// `def` runs in, whose frame needs no entry among the live frames or
+    /// the definees.
+    pub(super) fn open_homeless_method_frame(&mut self, method: &Method) -> OpenedFrame {
+        let frame = self.next_method_frame;
+        self.next_method_frame += 1;
+        let saved_frame = self.current_method_frame.replace(frame);
+        self.record_running_frame(method, frame);
+        let saved_lexical_home = self.lexical_home_frame.take();
+        OpenedFrame {
+            frame,
+            saved_frame,
+            saved_lexical_home,
+        }
+    }
+
+    /// Put back what `open_homeless_method_frame` replaced.
+    pub(super) fn close_homeless_method_frame(&mut self, opened: OpenedFrame) {
+        self.current_method_frame = opened.saved_frame;
+        self.lexical_home_frame = opened.saved_lexical_home;
+    }
+
     /// Put back what `open_method_frame` replaced.
     pub(super) fn close_method_frame(&mut self, opened: OpenedFrame) {
         self.current_method_frame = opened.saved_frame;
@@ -1879,67 +1901,64 @@ impl VirtualMachine {
     }
 }
 
-impl VirtualMachine {
-    /// The name a call of `method` runs under, `Ledger#total` or
-    /// `Ledger.open`, and the name it was defined as. A method whose owner
-    /// is recorded keeps both once made; an alias, whose owner's name can
-    /// still change, makes them each time.
-    pub(super) fn frame_names_for(
-        &self,
-        method: &Rc<crate::object::Method>,
-        class: &Rc<crate::class::Class>,
-        method_name: &str,
-        on_a_module: bool,
-    ) -> (Rc<str>, Rc<str>, Rc<str>) {
-        let slot = usize::from(on_a_module);
-        // An alias is named for the module the method it copies was written
-        // in, which keeps its name once that name is permanent.
-        let cacheable = method
-            .provenance
-            .alias_origin
-            .as_ref()
-            .is_none_or(|origin| origin.has_permanent_name());
-        if cacheable
-            && let Some((callee, frame_name, defined, called_through)) =
-                &method.frame_names.slots().borrow()[slot]
-            && **callee == *method_name
-            && called_through
-                .as_deref()
-                .is_none_or(|called_through| called_through == class.name())
-        {
-            return (Rc::clone(callee), Rc::clone(frame_name), Rc::clone(defined));
-        }
-        // Prefer the method's original owner class (if recorded) over the
-        // class we dispatched through. For aliased/mixed-in methods this
-        // lets `super` walk from the method's true defining class. An alias
-        // is named for the module the method it copies was written in.
-        let owning_class_name = method
-            .provenance
-            .alias_origin
-            .as_ref()
-            .map(|origin| origin.ruby_name())
-            .or_else(|| method.owner.clone())
-            .unwrap_or_else(|| class.name().to_string());
-        // `super` follows the definition, so the frame is named for the
-        // method as defined even when it was reached through an alias.
-        let defined: Rc<str> = method
-            .provenance
-            .original_name
+/// The name a call of `method` runs under, `Ledger#total` or
+/// `Ledger.open`, and the name it was defined as. A method whose owner
+/// is recorded keeps both once made; an alias, whose owner's name can
+/// still change, makes them each time.
+pub(crate) fn frame_names_for(
+    method: &Rc<crate::object::Method>,
+    class: &Rc<crate::class::Class>,
+    method_name: &str,
+    on_a_module: bool,
+) -> (Rc<str>, Rc<str>, Rc<str>) {
+    let slot = usize::from(on_a_module);
+    // An alias is named for the module the method it copies was written
+    // in, which keeps its name once that name is permanent.
+    let cacheable = method
+        .provenance
+        .alias_origin
+        .as_ref()
+        .is_none_or(|origin| origin.has_permanent_name());
+    if cacheable
+        && let Some((callee, frame_name, defined, called_through)) =
+            &method.frame_names.slots().borrow()[slot]
+        && **callee == *method_name
+        && called_through
             .as_deref()
-            .unwrap_or(method_name)
-            .into();
-        let separator = if on_a_module { "." } else { "#" };
-        let frame_name: Rc<str> = format!("{owning_class_name}{separator}{defined}").into();
-        let callee: Rc<str> = method_name.into();
-        if cacheable {
-            method.frame_names.slots().borrow_mut()[slot] = Some((
-                Rc::clone(&callee),
-                Rc::clone(&frame_name),
-                Rc::clone(&defined),
-                (method.owner.is_none() && method.provenance.alias_origin.is_none())
-                    .then(|| Rc::from(class.name())),
-            ));
-        }
-        (callee, frame_name, defined)
+            .is_none_or(|called_through| called_through == class.name())
+    {
+        return (Rc::clone(callee), Rc::clone(frame_name), Rc::clone(defined));
     }
+    // Prefer the method's original owner class (if recorded) over the
+    // class we dispatched through. For aliased/mixed-in methods this
+    // lets `super` walk from the method's true defining class. An alias
+    // is named for the module the method it copies was written in.
+    let owning_class_name = method
+        .provenance
+        .alias_origin
+        .as_ref()
+        .map(|origin| origin.ruby_name())
+        .or_else(|| method.owner.clone())
+        .unwrap_or_else(|| class.name().to_string());
+    // `super` follows the definition, so the frame is named for the
+    // method as defined even when it was reached through an alias.
+    let defined: Rc<str> = method
+        .provenance
+        .original_name
+        .as_deref()
+        .unwrap_or(method_name)
+        .into();
+    let separator = if on_a_module { "." } else { "#" };
+    let frame_name: Rc<str> = format!("{owning_class_name}{separator}{defined}").into();
+    let callee: Rc<str> = method_name.into();
+    if cacheable {
+        method.frame_names.slots().borrow_mut()[slot] = Some((
+            Rc::clone(&callee),
+            Rc::clone(&frame_name),
+            Rc::clone(&defined),
+            (method.owner.is_none() && method.provenance.alias_origin.is_none())
+                .then(|| Rc::from(class.name())),
+        ));
+    }
+    (callee, frame_name, defined)
 }

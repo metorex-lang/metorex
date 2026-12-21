@@ -2,6 +2,7 @@
 //!
 //! This module provides call frame information used for debugging and stack traces.
 
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 /// What kind of code a frame is running, which is what `__callee__` and
@@ -24,19 +25,30 @@ enum FrameLocation {
     At { line: usize, column: usize },
 }
 
+/// A frame's name and kind, or the method and class they are made from
+/// when first read.
+#[derive(Debug, Clone)]
+enum Naming {
+    Made(Rc<str>, FrameKind),
+    Later {
+        method: Rc<crate::object::Method>,
+        class: Rc<crate::class::Class>,
+        made: OnceCell<(Rc<str>, FrameKind)>,
+    },
+}
+
 /// Call frame information stored on the VM call stack for debugging.
 #[derive(Debug, Clone)]
 pub struct CallFrame {
-    /// Human-readable frame identifier (method/function name). Shared, so
-    /// a method's frames reuse the one name the method caches.
-    name: Rc<str>,
+    /// Human-readable frame identifier (method/function name), with what
+    /// the frame is running. Shared, so a method's frames reuse the one
+    /// name the method caches.
+    naming: Naming,
     /// Optional source location ("file:line") to aid debugging.
     location: Option<FrameLocation>,
     /// The file the call site sits in, when known. `location` carries only a
     /// line and column, so this is what names the file for a backtrace.
     source_file: Option<Rc<str>>,
-    /// What the frame is running.
-    kind: FrameKind,
     /// How many blocks deep the frame sits inside the scope it names. Zero
     /// where the frame runs the scope itself rather than a block written in
     /// it, which is what tells `foo` from `block in foo`.
@@ -61,10 +73,9 @@ impl CallFrame {
     /// Create a new call frame description for a block body.
     pub fn new(name: impl Into<Rc<str>>, location: Option<String>) -> Self {
         Self {
-            name: name.into(),
+            naming: Naming::Made(name.into(), FrameKind::Block),
             location: location.map(FrameLocation::Written),
             source_file: None,
-            kind: FrameKind::Block,
             block_depth: 1,
             written_in: None,
             owner_path: None,
@@ -82,13 +93,15 @@ impl CallFrame {
         defined: impl Into<Rc<str>>,
     ) -> Self {
         Self {
-            name: name.into(),
+            naming: Naming::Made(
+                name.into(),
+                FrameKind::Method {
+                    callee: callee.into(),
+                    defined: defined.into(),
+                },
+            ),
             location: location.map(FrameLocation::Written),
             source_file: None,
-            kind: FrameKind::Method {
-                callee: callee.into(),
-                defined: defined.into(),
-            },
             block_depth: 0,
             written_in: None,
             owner_path: None,
@@ -98,13 +111,58 @@ impl CallFrame {
         }
     }
 
+    /// Create a frame for a call of `method` found on `class`, named the
+    /// first time a backtrace or anything else reads its name.
+    pub fn method_named_later(
+        method: Rc<crate::object::Method>,
+        class: Rc<crate::class::Class>,
+    ) -> Self {
+        Self {
+            naming: Naming::Later {
+                method,
+                class,
+                made: OnceCell::new(),
+            },
+            location: None,
+            source_file: None,
+            block_depth: 0,
+            written_in: None,
+            owner_path: None,
+            owner_class: None,
+            entering_scope: None,
+            label: None,
+        }
+    }
+
+    /// The frame's name and what it is running.
+    fn naming(&self) -> (&Rc<str>, &FrameKind) {
+        match &self.naming {
+            Naming::Made(name, kind) => (name, kind),
+            Naming::Later {
+                method,
+                class,
+                made,
+            } => {
+                let (name, kind) = made.get_or_init(|| {
+                    let (callee, name, defined) = crate::vm::method_execution::frame_names_for(
+                        method,
+                        class,
+                        &method.name,
+                        false,
+                    );
+                    (name, FrameKind::Method { callee, defined })
+                });
+                (name, kind)
+            }
+        }
+    }
+
     /// Create a frame for a class body or a loaded file.
     pub fn boundary(name: impl Into<Rc<str>>) -> Self {
         Self {
-            name: name.into(),
+            naming: Naming::Made(name.into(), FrameKind::Boundary),
             location: None,
             source_file: None,
-            kind: FrameKind::Boundary,
             block_depth: 0,
             written_in: None,
             owner_path: None,
@@ -127,12 +185,12 @@ impl CallFrame {
 
     /// What this frame is running.
     pub fn kind(&self) -> &FrameKind {
-        &self.kind
+        self.naming().1
     }
 
     /// Return the frame name.
     pub fn name(&self) -> &str {
-        &self.name
+        self.naming().0
     }
 
     /// Return the optional source location.
@@ -212,7 +270,7 @@ impl CallFrame {
 
     /// `name`, shared rather than borrowed.
     pub fn shared_name(&self) -> Rc<str> {
-        Rc::clone(&self.name)
+        Rc::clone(self.naming().0)
     }
 
     /// Say which module the running method was defined in, by class path.

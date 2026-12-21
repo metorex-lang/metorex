@@ -432,7 +432,8 @@ fn a_method_body_making_no_call_by_name_runs_with_its_frame_unpushed() {
     let (interpreted, compiled) = interpreted_and_compiled("unpushed_frames");
     let pass = concat!(
         "true\n3\n[0, 1, 2]\n:yielded\n\"no block given (yield)\"\n",
-        "7\n4\n:Absent\n\"negative\"\n2\n",
+        "7\n4\n[\"'Amount#-'\", \"'Counter#minus'\"]\n:Absent\n",
+        "\"negative\"\n\"'Counter#check'\"\n2\n",
     );
     assert_eq!(interpreted, format!("401\n{pass}{pass}"));
     assert_eq!(compiled, interpreted);

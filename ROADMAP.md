@@ -299,7 +299,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: `call_from_unit` is absent below the block handed to `times` in send_rubyfunc_block's profile
   - [ ] The four rows take no more than CRuby's time
     - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on keyword_args, send_bmethod, send_rubyfunc_block, and respond_to
-    - [ ] Machine code calling a method its site has cached, passing positional arguments, enters the callee's compiled unit in a frame of registers alone
+    - [x] Machine code calling a method its site has cached, passing positional arguments, enters the callee's compiled unit in a frame of registers alone
       - Acceptance: `invoke_method_passing` and `run_compiled_method_body` are absent below the block handed to `times` in send_rubyfunc_block's profile
       - [x] Machine code enters a plain method its site has cached through an entry of its own
         - Acceptance: `invoke_method_passing` is absent below the block handed to `times` in send_rubyfunc_block's profile
@@ -311,7 +311,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
           - Acceptance: `bind_params` and `frame_cell` are absent below the block handed to `times` in the profile of `tests/_examples/jit/locals_in_registers.rb`, a two-parameter method assigning a local, called from a `times` block as many times as the example's argument says, run with 10000000
         - [x] Such a callee making no call by name has its `self` and block read from a frame the environment holds unpushed while execution stands in its body, and the call pushes no environment frame for it
           - Acceptance: `enter_method_frame` and `leave_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
-      - [ ] The callee's `CallFrame` is built only when a backtrace, `caller`, or `binding` reads the stack
+      - [x] The callee's `CallFrame` is built only when a backtrace, `caller`, or `binding` reads the stack
         - Acceptance: `frame_names_for` and `close_method_frame` are absent below the block handed to `times` in send_rubyfunc_block's profile
     - [ ] Machine code calling a method its site has cached, passing keywords written as pairs, writes their values into the callee's parameter slots and enters it the same way
       - Acceptance: `bind_passed_keywords` and `resolve_bare_call` are absent below the block handed to `times` in keyword_args's profile

@@ -3,7 +3,8 @@
 //! front of, enters the body without the checks for them.
 
 use super::method_execution::{
-    known_native_miss, native_answer_follows_class, of_the_core_library, returned_to,
+    frame_names_for, known_native_miss, native_answer_follows_class, of_the_core_library,
+    returned_to,
 };
 use super::param_binding::{PassedKeywords, bind_params};
 use super::utils::position_to_location;
@@ -109,8 +110,6 @@ impl VirtualMachine {
         passed: Option<PassedKeywords>,
         position: Position,
     ) -> Result<Object, MetorexError> {
-        let (callee_name, frame_name, defined_name) =
-            self.frame_names_for(&method, &class, &method.name, false);
         self.warn_block_the_method_ignores(&method, &class, position)?;
         self.user_def_nesting += 1;
         let caller_depth = self.refinement_scopes.len();
@@ -149,9 +148,8 @@ impl VirtualMachine {
             .filter(|written| written.filename.is_some())
             .map_or(position.line as usize, |written| written.line);
         self.enter_running_code(method.body_facts.places(&method), opened_on);
-        let returned_name = Rc::clone(&callee_name);
         let frame_file = self.frames_file();
-        let mut frame = CallFrame::method(Rc::clone(&frame_name), None, callee_name, defined_name)
+        let mut frame = CallFrame::method_named_later(Rc::clone(&method), Rc::clone(&class))
             .entered_at(position.line as usize, position.column as usize)
             .owned_by(allocation_owner)
             .with_source_file(frame_file);
@@ -166,7 +164,7 @@ impl VirtualMachine {
             && let Err(error) = self.fire_method_event(
                 "return",
                 crate::vm::tracepoint::TracedMethod {
-                    name: &returned_name,
+                    name: &frame_names_for(&method, &class, &method.name, false).0,
                     method: &method,
                     found_on: &class,
                     receiver: &traced_receiver,
@@ -192,7 +190,9 @@ impl VirtualMachine {
         self.user_def_nesting = self.user_def_nesting.saturating_sub(1);
         let finished = result.map_err(|error| {
             error.with_stack_frame(StackFrame::new(
-                frame_name.to_string(),
+                frame_names_for(&method, &class, &method.name, false)
+                    .1
+                    .to_string(),
                 position_to_location(position),
             ))
         });
@@ -234,7 +234,11 @@ impl VirtualMachine {
         }
         let saved_class_var_home = std::mem::take(&mut self.class_var_home);
         let saved_file = self.enter_method_file(method);
-        let opened = self.open_method_frame(method, method.definee.clone());
+        let opened = if frame_unpushed {
+            self.open_homeless_method_frame(method)
+        } else {
+            self.open_method_frame(method, method.definee.clone())
+        };
         let frame = opened.frame;
         let result = (|| -> Result<Object, MetorexError> {
             let positional_end = arguments.len() - passed.as_ref().map_or(0, |held| held.count);
@@ -257,7 +261,11 @@ impl VirtualMachine {
         }
         self.leave_method_file(saved_file);
         self.class_var_home = saved_class_var_home;
-        self.close_method_frame(opened);
+        if frame_unpushed {
+            self.close_homeless_method_frame(opened);
+        } else {
+            self.close_method_frame(opened);
+        }
         // A trace the body switched on reads `binding` off the `return`
         // event, which sees the method's own locals.
         if !self.tracepoints.is_empty() {

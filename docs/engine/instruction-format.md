@@ -235,7 +235,13 @@ registers than on the stack, since its literals each take an instruction.
   scope or frame, writing a name, setting entries aside, or recording
   where execution stands for a call frame pushes the unpushed frame first.
   A yield, an operator answered by a method written in Ruby, and
-  `const_missing` reach it that way.
+  `const_missing` reach it that way. No block takes such a body as its
+  home and no `def` runs in it, so its method frame id is not added to
+  the live frames or given a definee.
+- A plain call's entry on the call stack holds the method and the class
+  it was found on. Its name, `Counter#bump`, and the names `__method__`
+  and `__callee__` read are made the first time a backtrace, `caller`, or
+  anything else reads them.
 - An instruction that starts a statement runs `begin_statement`: the line
   event, signals, a due collection, the thread's turn, and coverage.
 - `begin` with its `rescue`, `else`, and `ensure` clauses compiles to

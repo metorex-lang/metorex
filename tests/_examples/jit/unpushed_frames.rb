@@ -10,6 +10,10 @@ class Amount
   def value
     @value
   end
+
+  def -(other)
+    caller(0, 2).map { |line| line[/'.*'/] }
+  end
 end
 
 class Counter
@@ -49,6 +53,10 @@ class Counter
     total
   end
 
+  def minus(other)
+    other - 1
+  end
+
   def missing
     Absent
   end
@@ -77,10 +85,12 @@ p counter.bump
   end
   p counter.plus(Amount.new(4)).value
   p counter.plus(1)
+  p counter.minus(Amount.new(4))
   p counter.missing
   [-1, 2].each do |number|
     p counter.check(number)
   rescue ArgumentError => error
     p error.message
+    p error.backtrace.first[/'.*'/]
   end
 end
