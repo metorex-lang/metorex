@@ -58,6 +58,35 @@ impl VirtualMachine {
         if switched_on {
             crate::vm::jit::assumptions_changed();
             self.tracepoints.push(tracepoint.clone());
+            self.record_unrecorded_bodies();
+        }
+    }
+
+    /// Give each plain method running without a running-code record the
+    /// one it set aside, where it would stand among the others, for the
+    /// trace switched on to read its lines and its return from.
+    fn record_unrecorded_bodies(&mut self) {
+        let mut inserted = 0;
+        for frame in &mut self.call_stack {
+            let Some(body) = frame.take_unrecorded() else {
+                continue;
+            };
+            let method = frame
+                .plain_method()
+                .expect("a frame entered without a running-code record runs a plain method");
+            // A fiber takes its frames along but leaves the records, so
+            // the place is bounded by those standing.
+            let at = (body.records_below + inserted).min(self.running_code.len());
+            self.running_code.insert(
+                at,
+                RunningCode {
+                    within: method.body_facts.places(method),
+                    line: body.line,
+                    returned_explicitly: false,
+                    native_calls_before: body.native_calls_before,
+                },
+            );
+            inserted += 1;
         }
     }
 

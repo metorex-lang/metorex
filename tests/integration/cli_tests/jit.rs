@@ -216,6 +216,19 @@ fn a_body_reading_constants_and_its_block_runs_without_its_running_method_as_rub
 }
 
 #[test]
+fn a_body_that_cannot_set_the_last_match_keeps_its_callers_and_gives_a_trace_its_return() {
+    let (interpreted, compiled) = interpreted_and_compiled("bodies_without_running_code");
+    let pass = "\"all\"\n\
+                \"nn\"\n\
+                [[:through, 4], [:sum, 14], [:through, 4]]\n\
+                9\n\
+                [[:checked, 8]]\n\
+                [[:traced_after, 20]]\n";
+    assert_eq!(interpreted, pass.repeat(2));
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn machine_code_calls_what_a_bare_name_names_on_self_in_nested_blocks() {
     let (interpreted, compiled) = interpreted_and_compiled("nested_bare_calls");
     assert_eq!(

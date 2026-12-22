@@ -67,6 +67,21 @@ pub struct CallFrame {
     /// What a backtrace names the frame, where that is not its name: a
     /// method `define_method` made from a block is named as the block.
     label: Option<Rc<str>>,
+    /// What the running-code record of a plain method entered without one
+    /// would hold, until a trace switched on while it runs gives it one.
+    unrecorded: Option<UnrecordedBody>,
+}
+
+/// What a plain method's body entered without a running-code record sets
+/// aside for one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct UnrecordedBody {
+    /// How many running-code records stood when the body was entered.
+    pub(crate) records_below: usize,
+    /// The line the body was opened on.
+    pub(crate) line: usize,
+    /// How many native calls were running when the body was entered.
+    pub(crate) native_calls_before: usize,
 }
 
 impl CallFrame {
@@ -82,6 +97,7 @@ impl CallFrame {
             owner_class: None,
             entering_scope: None,
             label: None,
+            unrecorded: None,
         }
     }
 
@@ -108,6 +124,7 @@ impl CallFrame {
             owner_class: None,
             entering_scope: None,
             label: None,
+            unrecorded: None,
         }
     }
 
@@ -131,6 +148,7 @@ impl CallFrame {
             owner_class: None,
             entering_scope: None,
             label: None,
+            unrecorded: None,
         }
     }
 
@@ -169,6 +187,7 @@ impl CallFrame {
             owner_class: None,
             entering_scope: None,
             label: None,
+            unrecorded: None,
         }
     }
 
@@ -176,6 +195,24 @@ impl CallFrame {
     pub fn labeled(mut self, label: Option<Rc<str>>) -> Self {
         self.label = label;
         self
+    }
+
+    /// Note that the frame's body runs without a running-code record, and
+    /// what one would hold.
+    pub(crate) fn unrecorded(mut self, unrecorded: Option<UnrecordedBody>) -> Self {
+        self.unrecorded = unrecorded;
+        self
+    }
+
+    /// Whether the frame's body runs without a running-code record.
+    pub(crate) fn runs_unrecorded(&self) -> bool {
+        self.unrecorded.is_some()
+    }
+
+    /// What the frame's body set aside for a running-code record, leaving
+    /// it marked as holding one.
+    pub(crate) fn take_unrecorded(&mut self) -> Option<UnrecordedBody> {
+        self.unrecorded.take()
     }
 
     /// What a backtrace names the frame, where that is not its name.

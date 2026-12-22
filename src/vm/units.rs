@@ -452,6 +452,10 @@ impl crate::vm::VirtualMachine {
     /// Record that the running method ended by `return`, when `ran` did.
     fn note_explicit_return(&mut self, ran: &Result<ControlFlow, MetorexError>) {
         if let Ok(ControlFlow::Return { .. }) = ran
+            && !self
+                .call_stack
+                .last()
+                .is_some_and(|frame| frame.runs_unrecorded())
             && let Some(running) = self.running_code.last_mut()
         {
             running.returned_explicitly = true;

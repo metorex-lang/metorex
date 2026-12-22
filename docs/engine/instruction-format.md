@@ -258,6 +258,14 @@ registers than on the stack, since its literals each take an instruction.
   or `CallBlock` gets the method's constant nesting but no running-method
   or class-variable entry. A block
   it yields to reads its own entries.
+- A body of either of those two kinds sets neither `$~` nor `$_` and
+  makes no block, so a plain call leaves the caller's `$~` and `$_` in
+  force and pushes no running-code record for it. Its call-stack entry
+  keeps the record's line, the number of records below it, and the count
+  of native calls running. A trace switched on while the body runs, from
+  a block it yields to, inserts the record there, so the `return` event
+  names the line it returned from. Until then, a `return` in the body
+  marks no record.
 - A block literal handed to a method unmade marks the method's body
   frame, and the environment holds it on a stack of its own, which a
   fiber switch takes along. `yield` and `block_given?` read it there,

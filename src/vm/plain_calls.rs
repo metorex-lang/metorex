@@ -5,6 +5,7 @@
 //! parameters in registers and makes no call by name, which leaves nothing
 //! in it to read the locals the block closed over.
 
+use super::call_frame::UnrecordedBody;
 use super::method_execution::{
     frame_names_for, known_native_miss, native_answer_follows_class, of_the_core_library,
     returned_to,
@@ -172,16 +173,30 @@ impl VirtualMachine {
             .as_ref()
             .filter(|written| written.filename.is_some())
             .map_or(position.line as usize, |written| written.line);
-        self.enter_running_code(method.body_facts.places(&method), opened_on);
+        // A body that only reads constants and its block, moves values and
+        // works operators sets neither `$~` nor `$_` and makes no block, so
+        // it runs on its caller's and keeps its running-code record for a
+        // trace switched on while it runs to ask for.
+        let unrecorded = entry.running_unpushed.then(|| UnrecordedBody {
+            records_below: self.running_code.len(),
+            line: opened_on,
+            native_calls_before: std::mem::take(&mut self.native_calls_running),
+        });
+        if unrecorded.is_none() {
+            self.enter_running_code(method.body_facts.places(&method), opened_on);
+        }
         let frame_file = self.frames_file();
         let mut frame = CallFrame::method_named_later(Rc::clone(&method), Rc::clone(&class))
             .entered_at(position.line as usize, position.column as usize)
             .owned_by(allocation_owner)
             .with_source_file(frame_file)
-            .labeled(method.provenance.block_label.clone());
+            .labeled(method.provenance.block_label.clone())
+            .unrecorded(unrecorded);
         frame.entered_from(self.environment.standing());
         self.call_stack.push(frame);
-        self.park_last_match_and_line();
+        if unrecorded.is_none() {
+            self.park_last_match_and_line();
+        }
         let traced_receiver = receiver.clone();
         let mut result = self.run_plain_body(&method, receiver, arguments, passed, entry, handed);
         // A trace the body switched on hears the method return.
@@ -201,11 +216,16 @@ impl VirtualMachine {
         {
             result = Err(error);
         }
-        self.unpark_last_match_and_line();
+        if unrecorded.is_none() {
+            self.unpark_last_match_and_line();
+        }
         if let Err(error) = &result {
             self.trace_error_leaving_frame(error);
         }
-        self.call_stack.pop();
+        let left_unrecorded = self
+            .call_stack
+            .pop()
+            .is_some_and(|frame| frame.runs_unrecorded());
         if !entry.records_unpushed {
             self.pop_nesting(from_a_block);
         }
@@ -226,7 +246,10 @@ impl VirtualMachine {
                 position_to_location(position),
             ))
         });
-        self.leave_running_code();
+        match unrecorded {
+            Some(body) if left_unrecorded => self.native_calls_running = body.native_calls_before,
+            _ => self.leave_running_code(),
+        }
         finished
     }
 
