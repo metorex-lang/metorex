@@ -693,6 +693,15 @@ impl Instruction {
         }
     }
 
+    /// The register a `CallResolved` gathers its arguments after and the
+    /// site it calls through, or None for any other instruction.
+    pub fn resolved_call(self) -> Option<(u8, u16)> {
+        match self {
+            Instruction::CallResolved { base, site } => Some((base, site)),
+            _ => None,
+        }
+    }
+
     /// The instruction's name, as the counters and the disassembly write it.
     pub fn name(&self) -> &'static str {
         match self {

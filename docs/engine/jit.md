@@ -77,6 +77,18 @@
   the singleton methods has the call's name, no refinement is active, and
   the method state is as it was, the call goes to that method without the
   lookup. Every other call is the interpreter's.
+- A call written without a receiver whose arguments are literals and locals
+  loaded into registers, with no statement starting and no rescue
+  landing between its `ResolveCall` and its `CallResolved`, decides its
+  route at the `CallResolved`. The `ResolveCall` compiles to nothing. When
+  no local of the call's name is in scope but the `Method` a `def` bound,
+  the `CallResolved` calls the method it keeps as above. That call enters
+  the method plainly when the method's body allows it, as a `GetIdentifier`
+  calling a method on `self` does too. Otherwise the `CallResolved` decides
+  the route as the `ResolveCall` would have and makes the call as the
+  interpreter does. Nothing between the two can branch or return to the
+  interpreter, so the interpreter never meets a `CallResolved` whose route
+  was left undecided.
 - A `MakeBlock` of a block that closes over every variable in scope keeps
   the cells and the local names it closed over, with the scopes open and
   their versions. While those scopes are as they were and no local

@@ -141,7 +141,7 @@ impl VirtualMachine {
             }
         };
         let ran = self
-            .invoke_method(called_on, method, receiver, Vec::new(), position)
+            .invoke_kept_method(called_on, method, receiver, Vec::new(), None, position)
             .map(|value| {
                 run.set_register(usize::from(to), value);
                 Next::Step

@@ -319,8 +319,22 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: `bind_params` and `closing_over` are absent below the block handed to `times` in send_bmethod's profile
     - [x] Machine code reads a local its block closes over from that local's cell
       - Acceptance: `read_bare_name` and `read_closed_over` are absent from respond_to's profile
-    - [ ] The four rows are measured again, with a child added here for what each profile shows is left
+    - [x] The four rows are measured again, with a child added here for what each profile shows is left
       - Acceptance: every function holding over 5% of a row's samples below its `times` block in a fresh profile is named by a child
+    - [x] Machine code making a bare call on `self` that its site has cached enters the callee through the site's own entry, as a call written with a receiver does, without deciding the route again
+      - Acceptance: `call_resolved`, `decide_route`, `step_call_resolved_reaching`, and `invoke_method_passing` are absent below the block handed to `times` in keyword_args's and send_bmethod's profiles
+    - [ ] Entering and leaving a plain method no longer pushes and pops a running-method, constant-nesting, class-variable, and call-stack entry each on every call
+      - Acceptance: `enter_plain_method` and `around_unit_call` each hold under 5% of the samples below the block handed to `times` in keyword_args's, send_bmethod's, and send_rubyfunc_block's profiles
+    - [ ] Machine code runs a plain callee's compiled code without `run_plain_method_body` and `run_unit_in` finding the code and starting a unit run on each call
+      - Acceptance: `run_plain_method_body` and `run_unit_in` each hold under 5% of the samples below the block handed to `times` in keyword_args's, send_bmethod's, and send_rubyfunc_block's profiles
+    - [ ] A plain method whose locals live in registers is left without `BodyFrame::release` taking apart a table of locals
+      - Acceptance: `BodyFrame::release` is absent below the block handed to `times` in keyword_args's, send_bmethod's, and send_rubyfunc_block's profiles
+    - [ ] A cached constant read and a call's nesting check read the virtual machine's own fields, not thread-locals
+      - Acceptance: `_tlv_get_addr` and `ConstantCache::find` each hold under 5% of the samples below the block handed to `times` in send_rubyfunc_block's profile
+    - [ ] Machine code answers a `respond_to?` site from the answer it kept for the receiver's class without leaving machine code
+      - Acceptance: `make_call`, `call`, `kept_respond_to_at`, and `respond_to_answer` are absent, and `run_unit_in` holds under 5% of the samples, below the block handed to `times` in respond_to's profile
+    - [ ] Machine code reads a closed-over local from the cell it found when the block was entered, without asking the environment for the block's captures on each read
+      - Acceptance: `read_closed_over_local` and `Environment::read_captured` are absent below the block handed to `times` in respond_to's profile
 - [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's
 - [ ] Bytes and parsing: protoboeuf-encode, ruby-json, tinygql, graphql, and hexapdf take no more than CRuby's time, and hexapdf and graphql peak at no more than CRuby's
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's

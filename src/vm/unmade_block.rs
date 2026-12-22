@@ -237,8 +237,14 @@ impl VirtualMachine {
         let calling_frame = self.calling_frame();
         crate::vm::counters::count_literal_handed_unmade();
         self.handed_literal = Some(literal.block);
-        let result =
-            self.invoke_plain_method(literal.class, literal.method, receiver, arguments, position);
+        let result = self.invoke_plain_method(
+            literal.class,
+            literal.method,
+            receiver,
+            arguments,
+            None,
+            position,
+        );
         debug_assert!(
             self.handed_literal.is_none(),
             "a method a literal was set aside for enters plainly"

@@ -168,6 +168,16 @@ fn machine_code_calls_what_a_top_level_definition_names_after_it_is_redefined() 
 }
 
 #[test]
+fn machine_code_decides_a_bare_call_at_the_call_as_the_interpreter_decides_it_first() {
+    let (interpreted, compiled) = interpreted_and_compiled("routes_decided_at_call");
+    assert_eq!(
+        interpreted,
+        "820\n[6]\n117\n[:local, 1]\n[\"refused 38\", \"refused 39\"]\n40\n80\n"
+    );
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn machine_code_calls_what_a_bare_name_names_on_self_in_nested_blocks() {
     let (interpreted, compiled) = interpreted_and_compiled("nested_bare_calls");
     assert_eq!(

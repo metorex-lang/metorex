@@ -346,6 +346,59 @@ fn runs_in_machine_code(unit: &Unit, instruction: Instruction) -> bool {
     ) || integer_operation(instruction).is_some()
 }
 
+/// For each instruction of `unit`, whether it is the `ResolveCall` or the
+/// `CallResolved` of a call written without a receiver whose route the
+/// `CallResolved` decides: one whose arguments are values and locals
+/// loaded into registers, with no statement starting and no handler going
+/// between the two. Nothing between them can branch or go back to the
+/// interpreter, so the interpreter never runs an instruction with the
+/// route left undecided.
+fn routes_decided_at_call(unit: &Unit) -> Vec<bool> {
+    let instructions = &unit.instructions;
+    let mut decided = vec![false; instructions.len()];
+    for (resolve_at, instruction) in instructions.iter().enumerate() {
+        let Instruction::ResolveCall { site } = *instruction else {
+            continue;
+        };
+        let call_at = resolve_at
+            + 1
+            + instructions[resolve_at + 1..]
+                .iter()
+                .take_while(|between| loads_a_value(**between))
+                .count();
+        let paired = instructions[call_at]
+            .resolved_call()
+            .is_some_and(|(_, called)| called == site)
+            && (resolve_at == 0
+                || !matches!(instructions[resolve_at - 1], Instruction::Extend { .. }))
+            && (resolve_at + 1..=call_at).all(|between| unit.statement_starts[between].is_none())
+            && unit
+                .handlers
+                .iter()
+                .all(|handler| handler.target <= resolve_at || handler.target > call_at);
+        decided[resolve_at] = paired;
+        decided[call_at] = paired;
+    }
+    decided
+}
+
+/// Whether `instruction` only loads a value into a register.
+fn loads_a_value(instruction: Instruction) -> bool {
+    matches!(
+        instruction,
+        Instruction::Move { .. }
+            | Instruction::GetLocal { .. }
+            | Instruction::LoadConstant { .. }
+            | Instruction::LoadInteger { .. }
+            | Instruction::LoadNil { .. }
+            | Instruction::LoadTrue { .. }
+            | Instruction::LoadFalse { .. }
+            | Instruction::LoadSelf { .. }
+            | Instruction::LoadSymbol { .. }
+            | Instruction::LoadFrozenString { .. }
+    )
+}
+
 /// Whether the call site `site` of `unit` may reach a native method
 /// without the interpreter's lookup: one written with a receiver, rather
 /// than sent with `send`.
@@ -445,6 +498,9 @@ enum Helper {
     /// when nothing else could be decided.
     ResolveCall,
     CallResolved,
+    /// A `CallResolved` of a call written without a receiver whose
+    /// `ResolveCall` the plan left out, deciding its route itself.
+    CallOnSelf,
     /// A `MakeBlock`, taking what the code keeps of what blocks close over.
     MakeBlock,
     Checkpoint,
@@ -459,7 +515,7 @@ enum Helper {
 }
 
 impl Helper {
-    const ALL: [Helper; 17] = [
+    const ALL: [Helper; 18] = [
         Helper::StartStatement,
         Helper::GetLocal,
         Helper::SetLocal,
@@ -471,6 +527,7 @@ impl Helper {
         Helper::Call,
         Helper::ResolveCall,
         Helper::CallResolved,
+        Helper::CallOnSelf,
         Helper::MakeBlock,
         Helper::Checkpoint,
         Helper::ReadSlot,
@@ -492,6 +549,7 @@ impl Helper {
             Helper::Call => call,
             Helper::ResolveCall => resolve_call,
             Helper::CallResolved => call_resolved,
+            Helper::CallOnSelf => call_on_self,
             Helper::MakeBlock => make_block,
             Helper::Checkpoint => checkpoint,
             Helper::ReadSlot => read_slot,
@@ -586,6 +644,7 @@ impl Planned {
                             | Helper::ClosedOver
                             | Helper::Call
                             | Helper::CallResolved
+                            | Helper::CallOnSelf
                             | Helper::MakeBlock
                     )
                 )
@@ -864,7 +923,7 @@ impl Sites {
                 Helper::Call => &mut sites.native_calls,
                 Helper::WriteSlot => &mut sites.slot_writes,
                 Helper::WriteAttribute => &mut sites.attribute_writes,
-                Helper::CallResolved => &mut sites.resolved_calls,
+                Helper::CallResolved | Helper::CallOnSelf => &mut sites.resolved_calls,
                 _ => continue,
             };
             sites.site_of[at] = *count as u32;
@@ -892,6 +951,7 @@ fn plan(vm: &VirtualMachine, unit: &Unit) -> (Vec<Planned>, Vec<Option<SlotRead>
         !counting_branches && vm.tracepoints.is_empty() && vm.timeout_limits.is_empty();
     let seen = unit.jit.seen.borrow();
     let binds_only_its_locals = crate::bytecode::register_locals::binds_only_its_locals(unit);
+    let decided_at_call = routes_decided_at_call(unit);
     let mut extended = false;
     let mut slot_reads = vec![None; unit.instructions.len()];
     let mut loads_symbols = false;
@@ -1011,8 +1071,12 @@ fn plan(vm: &VirtualMachine, unit: &Unit) -> (Vec<Planned>, Vec<Option<SlotRead>
                 Instruction::Call { site, .. } if !seen_others && may_call_natively(unit, site) => {
                     Action::Call(Callee::Helper(Helper::Call))
                 }
+                Instruction::ResolveCall { .. } if decided_at_call[at] => Action::Nothing,
                 Instruction::ResolveCall { .. } => {
                     Action::Call(Callee::Helper(Helper::ResolveCall))
+                }
+                Instruction::CallResolved { .. } if decided_at_call[at] => {
+                    Action::Call(Callee::Helper(Helper::CallOnSelf))
                 }
                 Instruction::CallResolved { .. } => {
                     Action::Call(Callee::Helper(Helper::CallResolved))
@@ -1525,6 +1589,28 @@ fn make_resolved_call(
     })
 }
 
+extern "C" fn call_on_self(context: *mut Context, at: u32) -> u64 {
+    hand_back(context, at, make_call_on_self)
+}
+
+/// Run the `CallResolved` at `at`, whose `ResolveCall` the plan left out,
+/// as a call of the method its site reached last on `self`, or as the
+/// interpreter does once the route is decided.
+fn make_call_on_self(
+    vm: &mut VirtualMachine,
+    run: &mut UnitRun,
+    code: &MachineCode,
+    at: usize,
+) -> Result<Next, MetorexError> {
+    let site = &code.resolved_calls[code.site(at)];
+    vm.step_call_deciding_route(
+        run,
+        at,
+        |vm, site| vm.bare_call_on_self(site),
+        |vm, name, position| vm.self_call_reaching(site, name, position),
+    )
+}
+
 extern "C" fn make_block(context: *mut Context, at: u32) -> u64 {
     hand_back(context, at, |vm, run, code, at| {
         vm.step_make_block(run, at, &code.closure)
@@ -1552,6 +1638,7 @@ extern "C" fn run_through(context: *mut Context, at: u32) -> u64 {
                 Callee::Helper(Helper::Call) => make_call(vm, run, code, at),
                 Callee::Helper(Helper::ResolveCall) => decide_route(vm, run, code, at),
                 Callee::Helper(Helper::CallResolved) => make_resolved_call(vm, run, code, at),
+                Callee::Helper(Helper::CallOnSelf) => make_call_on_self(vm, run, code, at),
                 Callee::Helper(Helper::MakeBlock) => vm.step_make_block(run, at, &code.closure),
                 Callee::Helper(Helper::Checkpoint) => vm.step_checkpoint(run, at),
                 Callee::Helper(Helper::WriteSlot) => write_slot_or_step(vm, run, code, at),

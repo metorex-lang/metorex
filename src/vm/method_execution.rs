@@ -68,6 +68,24 @@ impl VirtualMachine {
         answered
     }
 
+    /// `invoke_method_passing` for a call on `self` machine code made of a
+    /// method its site kept, entering it plainly when the call can.
+    pub(crate) fn invoke_kept_method(
+        &mut self,
+        class: Rc<Class>,
+        method: Rc<Method>,
+        receiver: Object,
+        arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        if self.enters_plainly(&class, &method, &receiver, &arguments, passed.as_ref()) {
+            self.invoke_plain_method(class, method, receiver, arguments, passed, position)
+        } else {
+            self.invoke_method_passing(class, method, receiver, arguments, passed, position)
+        }
+    }
+
     /// Run `method`'s body for `receiver` with `arguments`, as
     /// `invoke_method` does once `enters_plainly` has said the call can
     /// enter plainly, for a caller that has decided that already.
@@ -77,12 +95,14 @@ impl VirtualMachine {
         method: Rc<Method>,
         receiver: Object,
         arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
         position: Position,
     ) -> Result<Object, MetorexError> {
         crate::vm::program::enter_nesting(position)?;
         let counted = self.start_counting_call(&class, &method, &receiver);
         self.program_call_pending = false;
-        let answered = self.enter_plain_method(class, method, receiver, arguments, None, position);
+        let answered =
+            self.enter_plain_method(class, method, receiver, arguments, passed, position);
         crate::vm::program::leave_nesting();
         finish_counting_call(counted);
         answered

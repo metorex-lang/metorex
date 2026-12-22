@@ -723,6 +723,132 @@ impl VirtualMachine {
         self.step_instruction(run, at)
     }
 
+    /// Run the `CallResolved` at `at`, whose `ResolveCall` machine code
+    /// left out, deciding its route here: a call of the method `reached`
+    /// answers when `on_self` says the site makes a call on `self`, or
+    /// otherwise the call the route decided now stands for.
+    pub(crate) fn step_call_deciding_route(
+        &mut self,
+        run: &mut UnitRun,
+        at: usize,
+        on_self: impl FnOnce(&Self, &CallSite) -> bool,
+        reached: impl FnOnce(&Self, &str, Position) -> Option<KnownCall>,
+    ) -> Result<Next, MetorexError> {
+        let unit = run.unit;
+        let (base, site) = unit.instructions[at]
+            .resolved_call()
+            .expect("a call deciding its own route is a CallResolved");
+        let site = &unit.call_sites[usize::from(site)];
+        let position = unit.positions.at(at);
+        if !on_self(self, site) {
+            let resolve_at = (0..at)
+                .rev()
+                .find(|&before| {
+                    matches!(unit.instructions[before], Instruction::ResolveCall { .. })
+                })
+                .expect("a CallResolved follows its ResolveCall");
+            let decided = self.step_instruction(run, resolve_at)?;
+            debug_assert!(
+                matches!(decided, Next::Step),
+                "deciding a bare call's route raises nothing"
+            );
+            return self.step_call_resolved(run, at);
+        }
+        let Some(known) = reached(self, &site.name, position) else {
+            run.state.routes.push((CallRoute::OnSelf, true));
+            return self.step_call_resolved(run, at);
+        };
+        let base = usize::from(base);
+        let ran = self
+            .call_known_on_self(run, site, base, position, known)
+            .map(|value| {
+                run.registers[base] = value;
+                Next::Step
+            });
+        self.settle_instruction(run, at, ran)
+    }
+
+    /// Make the call `site` writes with its arguments after register
+    /// `base`, of `known` on `self`, entering the method plainly when the
+    /// call can.
+    fn call_known_on_self(
+        &mut self,
+        run: &mut UnitRun,
+        site: &CallSite,
+        base: usize,
+        position: Position,
+        known: KnownCall,
+    ) -> Result<Object, MetorexError> {
+        let KnownCall {
+            receiver,
+            class,
+            method,
+        } = known;
+        let pending =
+            std::mem::replace(&mut self.program_call_pending, !self.tracepoints.is_empty());
+        let result = self
+            .resolved_call_inputs(
+                run.unit,
+                site,
+                base,
+                run.registers,
+                run.state,
+                position,
+                Some(&method),
+            )
+            .and_then(|(passed, arguments, block)| {
+                debug_assert!(
+                    block.is_none(),
+                    "a call deciding its own route passes no block"
+                );
+                self.refuse_moved_receiver(&receiver, position)
+                    .and_then(|()| {
+                        self.invoke_kept_method(
+                            class, method, receiver, arguments, passed, position,
+                        )
+                    })
+            });
+        self.program_call_pending = pending;
+        self.note_failed_call(&result, &site.name, true, position);
+        result
+    }
+
+    /// What a `CallResolved` of `site` passes, with its arguments after
+    /// register `base`: how it hands its keywords to `method`, the method
+    /// a call on `self` reaches when one was found, its arguments, and its
+    /// block.
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::type_complexity)]
+    fn resolved_call_inputs(
+        &mut self,
+        unit: &Unit,
+        site: &CallSite,
+        base: usize,
+        registers: &[Object],
+        state: &mut RunState,
+        position: Position,
+        method: Option<&Rc<crate::object::Method>>,
+    ) -> Result<
+        (
+            Option<crate::vm::param_binding::PassedKeywords>,
+            Vec<Object>,
+            Option<Object>,
+        ),
+        MetorexError,
+    > {
+        let passed = match (method, &site.keywords) {
+            (Some(method), Some(keywords)) => keywords_passed_to(keywords, method),
+            _ => None,
+        };
+        let (arguments, block) = match (&passed, &site.keywords) {
+            (Some(_), Some(keywords)) => {
+                keyword_value_inputs(unit, site, keywords, base, registers)
+            }
+            _ => self.call_inputs(unit, site, base, registers, state, position)?,
+        };
+        Ok((passed, arguments, block))
+    }
+
     /// Make the call the route last decided stands for, with the arguments
     /// from register `base` on, and write its answer to `base`. A `known`
     /// call is made in place of the route, which decided a call on `self`.
@@ -740,16 +866,15 @@ impl VirtualMachine {
     ) -> Result<(), MetorexError> {
         let site = &unit.call_sites[site];
         let (route, bare) = state.routes.pop().expect("a call route was decided");
-        let passed = match (&known, &site.keywords) {
-            (Some(call), Some(keywords)) => keywords_passed_to(keywords, &call.method),
-            _ => None,
-        };
-        let (arguments, block) = match (&passed, &site.keywords) {
-            (Some(_), Some(keywords)) => {
-                keyword_value_inputs(unit, site, keywords, base, registers)
-            }
-            _ => self.call_inputs(unit, site, base, registers, state, position)?,
-        };
+        let (passed, arguments, block) = self.resolved_call_inputs(
+            unit,
+            site,
+            base,
+            registers,
+            state,
+            position,
+            known.as_ref().map(|call| &call.method),
+        )?;
         crate::vm::program::enter_nesting(position)?;
         let attached = self.attached_block_flags.len();
         let pending =
