@@ -112,6 +112,11 @@ pub struct LocalRegisters {
     /// it without a running-method, constant-nesting or class-variable
     /// entry.
     pub records_unpushed: bool,
+    /// Whether the body reads no more than `records_unpushed` allows, the
+    /// constants its nesting holds and its block through `yield`, which lets
+    /// a plain call enter it without a running-method or class-variable
+    /// entry.
+    pub running_unpushed: bool,
 }
 
 impl Unit {

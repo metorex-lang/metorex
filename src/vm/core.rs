@@ -102,9 +102,6 @@ pub(crate) struct RunningMethod {
     /// from here, which is the only way to place a method defined in an
     /// anonymous module.
     pub(crate) owner: Option<Rc<crate::class::Class>>,
-    /// The block literal the call handed the body unmade, until the body
-    /// reads its block other than through `yield` and `block_given?`.
-    pub(crate) unmade: Option<crate::vm::unmade_block::HandedBlock>,
 }
 
 impl VirtualMachine {

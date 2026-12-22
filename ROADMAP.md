@@ -327,7 +327,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: `enter_plain_method` and `around_unit_call` each hold under 5% of the samples below the block handed to `times` in keyword_args's, send_bmethod's, and send_rubyfunc_block's profiles
       - [x] A plain method whose body only moves values, loads literals, does arithmetic and comparisons, branches and returns enters without its running-method, constant-nesting and class-variable entries
         - Acceptance: `tests/_examples/jit/bodies_without_method_records.rb` prints what CRuby prints, interpreted and compiled, and the drop of a `RunningMethod` is absent below the block handed to `times` in keyword_args's and send_bmethod's profiles
-      - [ ] A plain method whose body reads constants and yields enters without its running-method and class-variable entries, reading constants from its own nesting and the block from its frame
+      - [x] A plain method whose body reads constants and yields enters without its running-method and class-variable entries, reading constants from its own nesting and the block from its frame
         - Acceptance: an example reading constants, yielding, and calling `block_given?` from such a body prints what CRuby prints, interpreted and compiled, and the drop of a `RunningMethod` is absent below the block handed to `times` in send_rubyfunc_block's profile
       - [ ] A plain method whose body cannot set `$~` or `$_` enters without parking them, and with no trace or coverage running it enters without a running-code record
         - Acceptance: `park_last_match_and_line` and `enter_running_code` are absent below the block handed to `times` in the three profiles

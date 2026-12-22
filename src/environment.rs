@@ -29,6 +29,10 @@ pub struct Environment {
     /// A method body's frame not pushed among the entries, which execution
     /// stands in above them until something needs it there.
     unpushed: Option<Unpushed>,
+
+    /// What each body frame marked as holding a block literal not made yet
+    /// holds of it, innermost last.
+    handed: Vec<crate::vm::unmade_block::HandedBlock>,
 }
 
 #[derive(Debug)]
@@ -77,6 +81,7 @@ impl Environment {
             depth: 0,
             spare: RefCell::new(Vec::new()),
             frame_spares: FrameSpares::default(),
+            handed: Vec::new(),
             unpushed: None,
         }
     }
@@ -95,6 +100,7 @@ impl Environment {
             root: global,
             spare: RefCell::new(Vec::new()),
             frame_spares: FrameSpares::default(),
+            handed: Vec::new(),
             unpushed: None,
         }
     }
@@ -188,7 +194,12 @@ impl Environment {
     /// when something pushed it.
     pub fn leave_unpushed_method_frame(&mut self) {
         match self.unpushed.take() {
-            Some(unpushed) => unpushed.frame.release(&mut self.frame_spares),
+            Some(unpushed) => {
+                if unpushed.frame.block_unmade() {
+                    self.handed.pop();
+                }
+                unpushed.frame.release(&mut self.frame_spares);
+            }
             None => {
                 self.pop_entry();
             }
@@ -244,6 +255,9 @@ impl Environment {
             Entry::Scope(scope) => scope,
             Entry::Method(entry) => {
                 let made = entry.scope.into_inner();
+                if entry.frame.block_unmade() {
+                    self.handed.pop();
+                }
                 entry.frame.release(&mut self.frame_spares);
                 match made {
                     Some(scope) => scope,
@@ -334,14 +348,29 @@ impl Environment {
         self.depth = self.entries.len() - 1;
     }
 
-    /// Say that the body frame execution stands in was handed a block
-    /// literal not made yet.
-    pub fn mark_block_unmade(&mut self) {
+    /// Give the body frame execution stands in `handed`, of a block
+    /// literal it was handed not made yet.
+    /// The frame is left unpushed when it is.
+    pub(crate) fn hold_handed_block(&mut self, handed: crate::vm::unmade_block::HandedBlock) {
         if let Some(unpushed) = &mut self.unpushed {
-            unpushed.frame.mark_block_unmade();
-        } else if let Some((frame, _)) = self.bare_frame_mut() {
-            frame.mark_block_unmade();
+            unpushed.frame.mark_block_unmade(true);
+        } else {
+            let (frame, _) = self
+                .bare_frame_mut()
+                .expect("a body handed a literal unmade has no scope");
+            frame.mark_block_unmade(true);
         }
+        self.handed.push(handed);
+    }
+
+    /// What the body frame execution stands in holds of the block literal
+    /// it was handed not made yet, taken out of it.
+    pub(crate) fn take_handed_block(&mut self) -> Option<crate::vm::unmade_block::HandedBlock> {
+        let (frame, _) = self
+            .bare_frame_mut()
+            .expect("a body handed a literal unmade has no scope");
+        frame.mark_block_unmade(false);
+        self.handed.pop()
     }
 
     /// Whether the body frame execution stands in holds a block literal

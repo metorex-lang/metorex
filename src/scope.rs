@@ -489,9 +489,9 @@ impl BodyFrame {
         }
     }
 
-    /// Say that the method was handed a block literal not made yet.
-    pub fn mark_block_unmade(&mut self) {
-        self.block_unmade = true;
+    /// Say whether the method holds a block literal not made yet.
+    pub fn mark_block_unmade(&mut self, unmade: bool) {
+        self.block_unmade = unmade;
     }
 
     /// Give a method body's frame made without locals `layout`'s, each

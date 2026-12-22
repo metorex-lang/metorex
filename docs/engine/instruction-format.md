@@ -251,9 +251,18 @@ registers than on the stack, since its literals each take an instruction.
 - When every instruction of such a body is a `Move`, a literal load, an
   arithmetic or comparison operator, a jump, a `CoverBranch`, or a
   `Return`, a plain call pushes no running-method, constant-nesting, or
-  class-variable entry for it, and drops a block literal handed to it. A
-  method an operator calls reads its own entries. `rb_profile_frames`
-  takes the line of such a method's `def` from its call-stack entry.
+  class-variable entry for it. A method an operator calls reads its own
+  entries. `rb_profile_frames` takes the line of such a method's `def`
+  from its call-stack entry.
+- A body whose other instructions are only `GetConstant`, `FindBlock`,
+  or `CallBlock` gets the method's constant nesting but no running-method
+  or class-variable entry. A block
+  it yields to reads its own entries.
+- A block literal handed to a method unmade marks the method's body
+  frame, and the environment holds it on a stack of its own, which a
+  fiber switch takes along. `yield` and `block_given?` read it there,
+  the first `yield` leaves the block statement it made in its place, and
+  releasing a marked frame pops it.
 - A body `define_method` was handed as a block is compiled to hold its
   locals in registers only when its parameters are all its locals, since
   any other local may be one the block closed over. A plain call enters

@@ -196,6 +196,26 @@ fn a_body_of_moves_and_operators_runs_without_its_method_records_as_ruby_runs_it
 }
 
 #[test]
+fn a_body_reading_constants_and_its_block_runs_without_its_running_method_as_ruby_runs_it() {
+    let (interpreted, compiled) = interpreted_and_compiled("bodies_without_running_methods");
+    let pass = |first: u32| {
+        format!(
+            "[:probe, :probe]\n\
+             [false, true]\n\
+             [[:probe, :label, :base, {first}], [:probe, :label, :base, {}]]\n\
+             [:stopped, :probe]\n\
+             [nil, 2]\n\
+             [:skipped, :skipped]\n\
+             [\"uninitialized constant Probe::UNDEFINED_HERE\", \
+             [\"Probe#missing\", \"Object#missing_labels\"]]\n",
+            first + 1
+        )
+    };
+    assert_eq!(interpreted, format!("{}{}", pass(1), pass(3)));
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn machine_code_calls_what_a_bare_name_names_on_self_in_nested_blocks() {
     let (interpreted, compiled) = interpreted_and_compiled("nested_bare_calls");
     assert_eq!(

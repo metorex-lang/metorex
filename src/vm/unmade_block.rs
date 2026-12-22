@@ -16,7 +16,7 @@ use crate::vm::units::Compiled;
 
 /// How deep each stack a call pushes on stood where the call was made, and
 /// what the call replaces rather than pushes.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct CallerMark {
     entries: usize,
     calls: usize,
@@ -33,7 +33,7 @@ pub(crate) struct CallerMark {
 
 /// A block literal not made into a `Block` yet, and where the call it is
 /// written on was made.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct UnmadeBlock {
     /// The unit the literal is written in. The run of that unit holds what
     /// it compiled to for as long as the call the literal is written on
@@ -44,7 +44,7 @@ pub(crate) struct UnmadeBlock {
 }
 
 /// What a body handed a block literal unmade holds of it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) enum HandedBlock {
     /// The literal, before the body has yielded to it.
     Unmade(UnmadeBlock),
@@ -266,7 +266,6 @@ impl VirtualMachine {
         arguments: Vec<Object>,
         position: crate::lexer::Position,
     ) -> Result<Object, MetorexError> {
-        let at = self.running_methods.len() - 1;
         let statement = match self.take_handed_block() {
             HandedBlock::Statement(statement) => statement,
             HandedBlock::Unmade(unmade) => self.statement_of_unmade(&unmade),
@@ -276,7 +275,8 @@ impl VirtualMachine {
             crate::vm::program::leave_nesting();
             answer
         });
-        self.running_methods[at].unmade = Some(HandedBlock::Statement(statement));
+        self.environment
+            .hold_handed_block(HandedBlock::Statement(statement));
         answer
     }
 
@@ -297,13 +297,12 @@ impl VirtualMachine {
         Ok(Some(made))
     }
 
-    /// What the running method holds of the literal it was handed unmade,
-    /// taken out of it.
+    /// What the body execution stands in holds of the literal it was
+    /// handed unmade, taken out of its frame.
     fn take_handed_block(&mut self) -> HandedBlock {
-        self.running_methods
-            .last_mut()
-            .and_then(|running| running.unmade.take())
-            .expect("a body handed a literal unmade holds it in its running method")
+        self.environment
+            .take_handed_block()
+            .expect("a body handed a literal unmade holds it in its frame")
     }
 
     /// The block statement `unmade` makes where the call it was written on

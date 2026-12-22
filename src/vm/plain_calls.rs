@@ -154,13 +154,13 @@ impl VirtualMachine {
         self.user_def_nesting += 1;
         let caller_depth = self.refinement_scopes.len();
         let entry = self.plain_entry(&method);
-        let records = !entry.records_unpushed;
-        if !records {
-            self.handed_literal = None;
-        }
+        let handed = self.handed_literal.take();
         let from_a_block = made_from_a_block(&method);
-        if records {
-            self.push_method_records(&method, &class, from_a_block);
+        if !entry.running_unpushed {
+            self.push_running_method(&method, &class);
+        }
+        if !entry.records_unpushed {
+            self.push_nesting(&method, from_a_block);
         }
         let allocation_owner = method
             .owner_class
@@ -183,7 +183,7 @@ impl VirtualMachine {
         self.call_stack.push(frame);
         self.park_last_match_and_line();
         let traced_receiver = receiver.clone();
-        let mut result = self.run_plain_body(&method, receiver, arguments, passed, entry);
+        let mut result = self.run_plain_body(&method, receiver, arguments, passed, entry, handed);
         // A trace the body switched on hears the method return.
         if let Ok(value) = &result
             && !self.tracepoints.is_empty()
@@ -206,8 +206,12 @@ impl VirtualMachine {
             self.trace_error_leaving_frame(error);
         }
         self.call_stack.pop();
-        if records {
-            self.pop_method_records(from_a_block);
+        if !entry.records_unpushed {
+            self.pop_nesting(from_a_block);
+        }
+        if !entry.running_unpushed {
+            self.class_var_cref_stack.pop();
+            self.running_methods.pop();
         }
         self.refinement_scopes.truncate(caller_depth);
         if let Some(innermost) = self.refinement_scopes.last_mut() {
@@ -226,9 +230,9 @@ impl VirtualMachine {
         finished
     }
 
-    /// Push the running-method, constant-nesting and class-variable entries
-    /// of a plain call of `method` found on `class`.
-    fn push_method_records(&mut self, method: &Rc<Method>, class: &Rc<Class>, from_a_block: bool) {
+    /// Push the running-method and class-variable entries of a plain call
+    /// of `method` found on `class`.
+    fn push_running_method(&mut self, method: &Rc<Method>, class: &Rc<Class>) {
         self.running_methods.push(crate::vm::core::RunningMethod {
             method: Rc::clone(method),
             arguments: Vec::new(),
@@ -239,19 +243,7 @@ impl VirtualMachine {
                 .clone()
                 .or_else(|| method.owner_class.clone())
                 .or_else(|| Some(Rc::clone(class))),
-            unmade: self
-                .handed_literal
-                .take()
-                .map(crate::vm::unmade_block::HandedBlock::Unmade),
         });
-        // A body from a block reads constants as the block does, from
-        // Object when it was written at the top level.
-        if from_a_block {
-            self.enter_block_nesting(method.captured_nesting.clone());
-        } else {
-            self.method_nesting_stack
-                .push(method.captured_nesting.clone());
-        }
         self.class_var_cref_stack.push(
             method
                 .captured_nesting
@@ -262,15 +254,25 @@ impl VirtualMachine {
         );
     }
 
-    /// Pop the entries `push_method_records` pushed.
-    fn pop_method_records(&mut self, from_a_block: bool) {
+    /// Push the constant nesting a plain call of `method` reads.
+    fn push_nesting(&mut self, method: &Method, from_a_block: bool) {
+        // A body from a block reads constants as the block does, from
+        // Object when it was written at the top level.
+        if from_a_block {
+            self.enter_block_nesting(method.captured_nesting.clone());
+        } else {
+            self.method_nesting_stack
+                .push(method.captured_nesting.clone());
+        }
+    }
+
+    /// Pop the nesting `push_nesting` pushed.
+    fn pop_nesting(&mut self, from_a_block: bool) {
         if from_a_block {
             self.leave_block_nesting();
         } else {
             self.method_nesting_stack.pop();
         }
-        self.class_var_cref_stack.pop();
-        self.running_methods.pop();
     }
 
     /// What the compiled body of `method` lets a plain call of it leave
@@ -285,6 +287,7 @@ impl VirtualMachine {
                         in_registers: true,
                         frame_unpushed: locals.frame_unpushed,
                         records_unpushed: locals.records_unpushed,
+                        running_unpushed: locals.running_unpushed,
                     })
             }
             Compiled::Refused(_) => PlainEntry::default(),
@@ -298,6 +301,7 @@ impl VirtualMachine {
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
         entry: PlainEntry,
+        handed: Option<crate::vm::unmade_block::UnmadeBlock>,
     ) -> Result<Object, MetorexError> {
         // A body from a block keeps the `block_given?` of the frame the
         // block was written in.
@@ -307,7 +311,7 @@ impl VirtualMachine {
         let PlainEntry {
             in_registers,
             frame_unpushed,
-            records_unpushed,
+            ..
         } = entry;
         // Keywords filling every keyword parameter are written into the
         // registers after the positional arguments, in the order the
@@ -324,14 +328,9 @@ impl VirtualMachine {
             self.environment_mut()
                 .enter_method_frame(self_value, block, layout.as_ref());
         }
-        if !from_a_block
-            && !records_unpushed
-            && self
-                .running_methods
-                .last()
-                .is_some_and(|running| running.unmade.is_some())
-        {
-            self.environment_mut().mark_block_unmade();
+        if !from_a_block && let Some(handed) = handed {
+            self.environment_mut()
+                .hold_handed_block(crate::vm::unmade_block::HandedBlock::Unmade(handed));
         }
         // Where the block was written is the lexical scope its body reads.
         let saved_def_scope = (!method.provenance.captured_def_scope.is_empty()).then(|| {
@@ -426,4 +425,7 @@ struct PlainEntry {
     /// The body reads none of the running-method, constant-nesting and
     /// class-variable entries.
     records_unpushed: bool,
+    /// The body reads neither the running-method nor the class-variable
+    /// entry.
+    running_unpushed: bool,
 }

@@ -188,11 +188,15 @@ pub fn hold_locals_in_registers(unit: &mut Unit, parameters: &[String]) {
     unit.register_count = first + unit.locals.len();
     let frame_unpushed = !unit.instructions.iter().any(calls_by_name);
     let records_unpushed = unit.instructions.iter().all(reads_no_method_record);
+    let running_unpushed = unit.instructions.iter().all(|instruction| {
+        reads_no_method_record(instruction) || reads_only_nesting_or_block(instruction)
+    });
     unit.local_registers = Some(LocalRegisters {
         first,
         parameters,
         frame_unpushed,
         records_unpushed,
+        running_unpushed,
     });
 }
 
@@ -228,6 +232,18 @@ fn reads_no_method_record(instruction: &Instruction) -> bool {
             | Instruction::JumpIfNil { .. }
             | Instruction::CoverBranch { .. }
             | Instruction::Return { .. }
+    )
+}
+
+/// Whether `instruction` reads a constant through the nesting of the method
+/// it runs in, or yields to the block the method was given, and nothing
+/// else of the method's entries. A block it yields to reads its own.
+fn reads_only_nesting_or_block(instruction: &Instruction) -> bool {
+    matches!(
+        instruction,
+        Instruction::GetConstant { .. }
+            | Instruction::FindBlock { .. }
+            | Instruction::CallBlock { .. }
     )
 }
 
