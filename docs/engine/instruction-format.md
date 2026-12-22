@@ -248,6 +248,12 @@ registers than on the stack, since its literals each take an instruction.
   `const_missing` reach it that way. No block takes such a body as its
   home and no `def` runs in it, so its method frame id is not added to
   the live frames or given a definee.
+- When every instruction of such a body is a `Move`, a literal load, an
+  arithmetic or comparison operator, a jump, a `CoverBranch`, or a
+  `Return`, a plain call pushes no running-method, constant-nesting, or
+  class-variable entry for it, and drops a block literal handed to it. A
+  method an operator calls reads its own entries. `rb_profile_frames`
+  takes the line of such a method's `def` from its call-stack entry.
 - A body `define_method` was handed as a block is compiled to hold its
   locals in registers only when its parameters are all its locals, since
   any other local may be one the block closed over. A plain call enters

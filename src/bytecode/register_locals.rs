@@ -187,11 +187,48 @@ pub fn hold_locals_in_registers(unit: &mut Unit, parameters: &[String]) {
         .collect();
     unit.register_count = first + unit.locals.len();
     let frame_unpushed = !unit.instructions.iter().any(calls_by_name);
+    let records_unpushed = unit.instructions.iter().all(reads_no_method_record);
     unit.local_registers = Some(LocalRegisters {
         first,
         parameters,
         frame_unpushed,
+        records_unpushed,
     });
+}
+
+/// Whether `instruction` reads none of the running method, the constant
+/// nesting and the class-variable scope of the method it runs in. A
+/// method an operator calls reads its own.
+fn reads_no_method_record(instruction: &Instruction) -> bool {
+    matches!(
+        instruction,
+        Instruction::Move { .. }
+            | Instruction::LoadConstant { .. }
+            | Instruction::LoadInteger { .. }
+            | Instruction::LoadNil { .. }
+            | Instruction::LoadTrue { .. }
+            | Instruction::LoadFalse { .. }
+            | Instruction::LoadSelf { .. }
+            | Instruction::LoadSymbol { .. }
+            | Instruction::LoadFrozenString { .. }
+            | Instruction::Add { .. }
+            | Instruction::Subtract { .. }
+            | Instruction::Multiply { .. }
+            | Instruction::Divide { .. }
+            | Instruction::Modulo { .. }
+            | Instruction::Equal { .. }
+            | Instruction::NotEqual { .. }
+            | Instruction::Less { .. }
+            | Instruction::LessEqual { .. }
+            | Instruction::Greater { .. }
+            | Instruction::GreaterEqual { .. }
+            | Instruction::Jump { .. }
+            | Instruction::JumpIfTrue { .. }
+            | Instruction::JumpIfFalse { .. }
+            | Instruction::JumpIfNil { .. }
+            | Instruction::CoverBranch { .. }
+            | Instruction::Return { .. }
+    )
 }
 
 /// Whether `instruction` calls a method by name, which can reach code

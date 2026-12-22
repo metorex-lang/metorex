@@ -42,4 +42,22 @@ p CProfiling.count_allocations { 2 + 2 }
 p CProfiling.during_gc?
 p CProfiling.updated
 
+class Reading
+  def +(other)
+    CProfiling.frames(0).first(3).map { |label, first_line, _, _| [label, first_line] }
+  end
+end
+
+class Sampler
+  def through_an_operator(reading, other)
+    reading + other
+  end
+
+  def spread(*readings)
+    through_an_operator(readings.first, 1)
+  end
+end
+
+p Sampler.new.spread(Reading.new)
+
 FileUtils.rm_rf(directory)

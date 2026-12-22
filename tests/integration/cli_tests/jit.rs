@@ -178,6 +178,24 @@ fn machine_code_decides_a_bare_call_at_the_call_as_the_interpreter_decides_it_fi
 }
 
 #[test]
+fn a_body_of_moves_and_operators_runs_without_its_method_records_as_ruby_runs_it() {
+    let (interpreted, compiled) = interpreted_and_compiled("bodies_without_method_records");
+    let pass = |made: u32| {
+        format!(
+            "[:+, [Units::Meter, Units], {made}, [:base, 2]]\n\
+             [[10, 11, 12], :kept, {}, 3, [Caller]]\n\
+             false\n\
+             :from_the_caller\n\
+             [\"undefined method '+' for nil\", true]\n\
+             [\"Integer#/\", \"Object#halve\"]\n",
+            made * 3
+        )
+    };
+    assert_eq!(interpreted, format!("{}{}", pass(1), pass(2)));
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn machine_code_calls_what_a_bare_name_names_on_self_in_nested_blocks() {
     let (interpreted, compiled) = interpreted_and_compiled("nested_bare_calls");
     assert_eq!(

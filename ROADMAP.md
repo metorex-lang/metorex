@@ -323,8 +323,17 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: every function holding over 5% of a row's samples below its `times` block in a fresh profile is named by a child
     - [x] Machine code making a bare call on `self` that its site has cached enters the callee through the site's own entry, as a call written with a receiver does, without deciding the route again
       - Acceptance: `call_resolved`, `decide_route`, `step_call_resolved_reaching`, and `invoke_method_passing` are absent below the block handed to `times` in keyword_args's and send_bmethod's profiles
-    - [ ] Entering and leaving a plain method no longer pushes and pops a running-method, constant-nesting, class-variable, and call-stack entry each on every call
+    - [ ] Entering and leaving a plain method pushes and pops only the call-stack entry a backtrace reads, not also a running-method, constant-nesting, class-variable, running-code and parked `$~` entry on every call
       - Acceptance: `enter_plain_method` and `around_unit_call` each hold under 5% of the samples below the block handed to `times` in keyword_args's, send_bmethod's, and send_rubyfunc_block's profiles
+      - [x] A plain method whose body only moves values, loads literals, does arithmetic and comparisons, branches and returns enters without its running-method, constant-nesting and class-variable entries
+        - Acceptance: `tests/_examples/jit/bodies_without_method_records.rb` prints what CRuby prints, interpreted and compiled, and the drop of a `RunningMethod` is absent below the block handed to `times` in keyword_args's and send_bmethod's profiles
+      - [ ] A plain method whose body reads constants and yields enters without its running-method and class-variable entries, reading constants from its own nesting and the block from its frame
+        - Acceptance: an example reading constants, yielding, and calling `block_given?` from such a body prints what CRuby prints, interpreted and compiled, and the drop of a `RunningMethod` is absent below the block handed to `times` in send_rubyfunc_block's profile
+      - [ ] A plain method whose body cannot set `$~` or `$_` enters without parking them, and with no trace or coverage running it enters without a running-code record
+        - Acceptance: `park_last_match_and_line` and `enter_running_code` are absent below the block handed to `times` in the three profiles
+      - [ ] A plain call's call-stack entry takes the file, owner path and caller's scope the method and caller already hold, without working them out on each call
+        - Acceptance: `frames_file`, `BodyFacts::owner_path` and `CallFrame::entered_from` are absent below the block handed to `times` in the three profiles
+      - [ ] Re-measure the three rows against the parent's acceptance
     - [ ] Machine code runs a plain callee's compiled code without `run_plain_method_body` and `run_unit_in` finding the code and starting a unit run on each call
       - Acceptance: `run_plain_method_body` and `run_unit_in` each hold under 5% of the samples below the block handed to `times` in keyword_args's, send_bmethod's, and send_rubyfunc_block's profiles
     - [ ] A plain method whose locals live in registers is left without `BodyFrame::release` taking apart a table of locals

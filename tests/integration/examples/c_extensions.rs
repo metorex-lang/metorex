@@ -2106,6 +2106,7 @@ fn test_c_extensions_c_profiling_execution() {
             "0\n",
             "false\n",
             "[0, 1, 5, 1, 0]\n",
+            "[[\"Reading#+\", 46], [\"Sampler#through_an_operator\", 52], [\"Sampler#spread\", 56]]\n",
         )
     );
 }

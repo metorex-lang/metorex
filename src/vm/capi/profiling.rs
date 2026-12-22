@@ -335,6 +335,27 @@ impl VirtualMachine {
         Ok(())
     }
 
+    /// The line each method frame's `def` is on, innermost last. A plain
+    /// call's frame holds its method. Every other method frame has the
+    /// running method at its place among those still running, and when
+    /// the two do not line up there are no lines.
+    fn definition_lines(&self) -> Option<Vec<Option<u32>>> {
+        let mut running = self.running_methods.iter().peekable();
+        let lines = self
+            .call_stack
+            .iter()
+            .filter(|frame| runs_a_method_body(frame))
+            .map(|frame| match frame.plain_method() {
+                Some(method) => {
+                    running.next_if(|record| std::rc::Rc::ptr_eq(&record.method, method));
+                    Some(definition_line(method))
+                }
+                None => running.next().map(|record| definition_line(&record.method)),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        running.next().is_none().then_some(lines)
+    }
+
     /// Write each frame running at its depth, with the line it is at, and
     /// the depth itself. Depth zero is the code the program started in, and
     /// a frame's line and file are those of the call the frame above it
@@ -346,26 +367,7 @@ impl VirtualMachine {
             return;
         }
         let current_file = self.current_source_file.as_deref().map(str::to_string);
-        // A method's frame starts at the line its `def` is on, which the
-        // methods running say where the call stack holds one frame for each.
-        let method_frames = self
-            .call_stack
-            .iter()
-            .filter(|frame| runs_a_method_body(frame))
-            .count();
-        let definition_lines: Option<Vec<Option<u32>>> =
-            (method_frames == self.running_methods.len()).then(|| {
-                self.running_methods
-                    .iter()
-                    .map(|running| {
-                        running
-                            .method
-                            .source_location
-                            .as_ref()
-                            .and_then(|location| u32::try_from(location.line).ok())
-                    })
-                    .collect()
-            });
+        let definition_lines = self.definition_lines();
         let mut methods_below = 0;
         let mut identities = Vec::with_capacity(depth + 1);
         identities.push((0, 0));
@@ -459,6 +461,14 @@ impl VirtualMachine {
 
 /// Whether `frame` runs a method's own body. A block's frame carries the kind
 /// of the method it was written in, one block deeper.
+/// The line a method's `def` is on, when it has one.
+fn definition_line(method: &crate::object::Method) -> Option<u32> {
+    method
+        .source_location
+        .as_ref()
+        .and_then(|location| u32::try_from(location.line).ok())
+}
+
 fn runs_a_method_body(frame: &crate::vm::CallFrame) -> bool {
     matches!(frame.kind(), crate::vm::FrameKind::Method { .. }) && frame.block_depth() == 0
 }

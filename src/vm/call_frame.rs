@@ -188,6 +188,14 @@ impl CallFrame {
         self.naming().1
     }
 
+    /// The method a plain call's frame runs, which it names once read.
+    pub(crate) fn plain_method(&self) -> Option<&Rc<crate::object::Method>> {
+        match &self.naming {
+            Naming::Later { method, .. } => Some(method),
+            Naming::Made(..) => None,
+        }
+    }
+
     /// Return the frame name.
     pub fn name(&self) -> &str {
         self.naming().0

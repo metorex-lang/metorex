@@ -153,38 +153,15 @@ impl VirtualMachine {
         self.warn_block_the_method_ignores(&method, &class, position)?;
         self.user_def_nesting += 1;
         let caller_depth = self.refinement_scopes.len();
-        self.running_methods.push(crate::vm::core::RunningMethod {
-            method: Rc::clone(&method),
-            arguments: Vec::new(),
-            frame: None,
-            owner: method
-                .provenance
-                .alias_origin
-                .clone()
-                .or_else(|| method.owner_class.clone())
-                .or_else(|| Some(Rc::clone(&class))),
-            unmade: self
-                .handed_literal
-                .take()
-                .map(crate::vm::unmade_block::HandedBlock::Unmade),
-        });
-        let from_a_block = made_from_a_block(&method);
-        // A body from a block reads constants as the block does, from
-        // Object when it was written at the top level.
-        if from_a_block {
-            self.enter_block_nesting(method.captured_nesting.clone());
-        } else {
-            self.method_nesting_stack
-                .push(method.captured_nesting.clone());
+        let entry = self.plain_entry(&method);
+        let records = !entry.records_unpushed;
+        if !records {
+            self.handed_literal = None;
         }
-        self.class_var_cref_stack.push(
-            method
-                .captured_nesting
-                .first()
-                .cloned()
-                .or_else(|| method.provenance.captured_def_scope.last().cloned())
-                .or_else(|| Some(Rc::clone(&class))),
-        );
+        let from_a_block = made_from_a_block(&method);
+        if records {
+            self.push_method_records(&method, &class, from_a_block);
+        }
         let allocation_owner = method
             .owner_class
             .as_ref()
@@ -206,7 +183,7 @@ impl VirtualMachine {
         self.call_stack.push(frame);
         self.park_last_match_and_line();
         let traced_receiver = receiver.clone();
-        let mut result = self.run_plain_body(&method, receiver, arguments, passed);
+        let mut result = self.run_plain_body(&method, receiver, arguments, passed, entry);
         // A trace the body switched on hears the method return.
         if let Ok(value) = &result
             && !self.tracepoints.is_empty()
@@ -229,13 +206,9 @@ impl VirtualMachine {
             self.trace_error_leaving_frame(error);
         }
         self.call_stack.pop();
-        if from_a_block {
-            self.leave_block_nesting();
-        } else {
-            self.method_nesting_stack.pop();
+        if records {
+            self.pop_method_records(from_a_block);
         }
-        self.class_var_cref_stack.pop();
-        self.running_methods.pop();
         self.refinement_scopes.truncate(caller_depth);
         if let Some(innermost) = self.refinement_scopes.last_mut() {
             innermost.clear();
@@ -253,26 +226,89 @@ impl VirtualMachine {
         finished
     }
 
+    /// Push the running-method, constant-nesting and class-variable entries
+    /// of a plain call of `method` found on `class`.
+    fn push_method_records(&mut self, method: &Rc<Method>, class: &Rc<Class>, from_a_block: bool) {
+        self.running_methods.push(crate::vm::core::RunningMethod {
+            method: Rc::clone(method),
+            arguments: Vec::new(),
+            frame: None,
+            owner: method
+                .provenance
+                .alias_origin
+                .clone()
+                .or_else(|| method.owner_class.clone())
+                .or_else(|| Some(Rc::clone(class))),
+            unmade: self
+                .handed_literal
+                .take()
+                .map(crate::vm::unmade_block::HandedBlock::Unmade),
+        });
+        // A body from a block reads constants as the block does, from
+        // Object when it was written at the top level.
+        if from_a_block {
+            self.enter_block_nesting(method.captured_nesting.clone());
+        } else {
+            self.method_nesting_stack
+                .push(method.captured_nesting.clone());
+        }
+        self.class_var_cref_stack.push(
+            method
+                .captured_nesting
+                .first()
+                .cloned()
+                .or_else(|| method.provenance.captured_def_scope.last().cloned())
+                .or_else(|| Some(Rc::clone(class))),
+        );
+    }
+
+    /// Pop the entries `push_method_records` pushed.
+    fn pop_method_records(&mut self, from_a_block: bool) {
+        if from_a_block {
+            self.leave_block_nesting();
+        } else {
+            self.method_nesting_stack.pop();
+        }
+        self.class_var_cref_stack.pop();
+        self.running_methods.pop();
+    }
+
+    /// What the compiled body of `method` lets a plain call of it leave
+    /// out.
+    fn plain_entry(&self, method: &Method) -> PlainEntry {
+        match &*self.compiled_method(method) {
+            Compiled::Unit(unit) => {
+                unit.plain_form()
+                    .local_registers
+                    .as_ref()
+                    .map_or(PlainEntry::default(), |locals| PlainEntry {
+                        in_registers: true,
+                        frame_unpushed: locals.frame_unpushed,
+                        records_unpushed: locals.records_unpushed,
+                    })
+            }
+            Compiled::Refused(_) => PlainEntry::default(),
+        }
+    }
+
     fn run_plain_body(
         &mut self,
         method: &Method,
         self_value: Object,
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
+        entry: PlainEntry,
     ) -> Result<Object, MetorexError> {
         // A body from a block keeps the `block_given?` of the frame the
         // block was written in.
         let from_a_block = made_from_a_block(method);
         let block = self.pending_block.take().filter(|_| !from_a_block);
         let layout = self.method_frame_layout(method);
-        let (in_registers, frame_unpushed) = match &*self.compiled_method(method) {
-            Compiled::Unit(unit) => unit
-                .plain_form()
-                .local_registers
-                .as_ref()
-                .map_or((false, false), |locals| (true, locals.frame_unpushed)),
-            Compiled::Refused(_) => (false, false),
-        };
+        let PlainEntry {
+            in_registers,
+            frame_unpushed,
+            records_unpushed,
+        } = entry;
         // Keywords filling every keyword parameter are written into the
         // registers after the positional arguments, in the order the
         // method declares them.
@@ -289,6 +325,7 @@ impl VirtualMachine {
                 .enter_method_frame(self_value, block, layout.as_ref());
         }
         if !from_a_block
+            && !records_unpushed
             && self
                 .running_methods
                 .last()
@@ -375,4 +412,18 @@ impl VirtualMachine {
         }
         returned_to(frame, result)
     }
+}
+
+/// What a plain call of a method can leave out, from the method's compiled
+/// body.
+#[derive(Clone, Copy, Default)]
+struct PlainEntry {
+    /// The body holds its locals in registers.
+    in_registers: bool,
+    /// The body makes no call by name, so its method frame can stay
+    /// unpushed.
+    frame_unpushed: bool,
+    /// The body reads none of the running-method, constant-nesting and
+    /// class-variable entries.
+    records_unpushed: bool,
 }

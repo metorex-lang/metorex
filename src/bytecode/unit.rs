@@ -107,6 +107,11 @@ pub struct LocalRegisters {
     /// Whether the body makes no call by name, which lets a plain call run
     /// it with its method frame unpushed.
     pub frame_unpushed: bool,
+    /// Whether the body only moves values, loads literals, does arithmetic
+    /// and comparisons, branches and returns, which lets a plain call enter
+    /// it without a running-method, constant-nesting or class-variable
+    /// entry.
+    pub records_unpushed: bool,
 }
 
 impl Unit {

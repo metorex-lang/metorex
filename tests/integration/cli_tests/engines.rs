@@ -204,3 +204,20 @@ fn a_body_nested_deeper_than_an_instruction_has_registers_for_raises_system_stac
             .contains("stack level too deep (SystemStackError)")
     );
 }
+
+#[test]
+fn a_plain_call_of_a_method_whose_body_is_refused_raises_system_stack_error() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .arg(format!(
+            "{manifest_dir}/tests/_examples/cli_flags/refused_method_body.rb"
+        ))
+        .output()
+        .expect("failed to execute");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "SystemStackError\n"
+    );
+}
