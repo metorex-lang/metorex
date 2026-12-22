@@ -675,6 +675,15 @@ impl Instruction {
         }
     }
 
+    /// The register a `GetIdentifier` reads into and the name it reads, or
+    /// None for any other instruction.
+    pub fn identifier_read(self) -> Option<(u8, u16)> {
+        match self {
+            Instruction::GetIdentifier { to, name } => Some((to, name)),
+            _ => None,
+        }
+    }
+
     /// The register a `Call` gathers its receiver and arguments from and
     /// the site it calls through, or None for any other instruction.
     pub fn call(self) -> Option<(u8, u16)> {

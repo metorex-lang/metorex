@@ -117,6 +117,27 @@ fn leaves_locals_to_slots(instruction: &Instruction) -> bool {
     )
 }
 
+/// Whether nothing in `unit` binds a name in the scope it runs in, apart
+/// from its locals by their slots, so a bare name it reads that is none of
+/// its locals is bound there only if it was bound on entry.
+pub fn binds_only_its_locals(unit: &Unit) -> bool {
+    unit.blocks.is_empty()
+        && unit.handlers.is_empty()
+        && unit.instructions.iter().all(|instruction| {
+            matches!(instruction, Instruction::GetIdentifier { .. })
+                || leaves_locals_to_slots(instruction)
+        })
+        && calls_leave_locals_alone(unit)
+}
+
+/// Whether no call `unit` makes reads or writes the locals of the scope it
+/// runs in by name.
+fn calls_leave_locals_alone(unit: &Unit) -> bool {
+    unit.call_sites
+        .iter()
+        .all(|site| !site.forwards_arguments && !CALLS_READING_LOCALS.contains(&site.name.as_str()))
+}
+
 /// Whether nothing reads `unit`'s locals except by their slots, which fit
 /// in few enough registers for an instruction to name.
 pub fn can_hold_locals_in_registers(unit: &Unit) -> bool {
@@ -128,9 +149,7 @@ fn reads_locals_only_by_slot(unit: &Unit) -> bool {
     unit.blocks.is_empty()
         && unit.handlers.is_empty()
         && unit.instructions.iter().all(leaves_locals_to_slots)
-        && unit.call_sites.iter().all(|site| {
-            !site.forwards_arguments && !CALLS_READING_LOCALS.contains(&site.name.as_str())
-        })
+        && calls_leave_locals_alone(unit)
 }
 
 /// Hold `unit`'s locals in registers after its temporaries, once

@@ -317,7 +317,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: `bind_passed_keywords` and `resolve_bare_call` are absent below the block handed to `times` in keyword_args's profile
     - [x] Machine code calling a method `define_method` made enters its body the same way
       - Acceptance: `bind_params` and `closing_over` are absent below the block handed to `times` in send_bmethod's profile
-    - [ ] Machine code reads a local its block closes over from that local's cell
+    - [x] Machine code reads a local its block closes over from that local's cell
       - Acceptance: `read_bare_name` and `read_closed_over` are absent from respond_to's profile
     - [ ] The four rows are measured again, with a child added here for what each profile shows is left
       - Acceptance: every function holding over 5% of a row's samples below its `times` block in a fresh profile is named by a child

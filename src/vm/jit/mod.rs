@@ -20,6 +20,7 @@
 
 pub(crate) mod attributes;
 mod bare_calls;
+mod closed_over;
 mod memory;
 mod native_calls;
 mod resolved_calls;
@@ -194,6 +195,8 @@ pub(crate) struct MachineCode {
     /// What each `GetIdentifier` that may call a method on `self` called
     /// last.
     bare_calls: Box<[bare_calls::BareCallSite]>,
+    /// Where each `GetIdentifier` of a closed-over local found it last.
+    closed_over: Box<[closed_over::ClosedOverSite]>,
     /// The class each `Call` that may reach a native method calls natively
     /// for.
     native_calls: Box<[native_calls::NativeCallSite]>,
@@ -362,6 +365,16 @@ fn stores_through_writer(unit: &Unit, target: u16) -> bool {
 
 /// Whether the name `name` of `unit` reads, written bare, may call a
 /// method on `self`.
+/// Whether the `GetIdentifier` of name `name` in `unit` reads a local the
+/// block running closed over: the name is none the unit assigns, and the
+/// block holds it as `closed_over_now` says.
+fn reads_closed_over(vm: &VirtualMachine, unit: &Unit, name: u16) -> bool {
+    let held = &unit.names[usize::from(name)];
+    !held.read_before_assignment
+        && !unit.locals.iter().any(|local| local.text == held.text)
+        && closed_over::closed_over_now(vm, &held.text)
+}
+
 fn may_call_bare(unit: &Unit, name: u16) -> bool {
     let text = &unit.names[usize::from(name)].text;
     text != "self" && text.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
@@ -424,6 +437,8 @@ enum Helper {
     ReadConstant,
     /// A `GetIdentifier` of a name that may call a method on `self`.
     BareName,
+    /// A `GetIdentifier` of a local the block running closed over.
+    ClosedOver,
     /// A `Call` that may reach a native method without the lookup.
     Call,
     /// A `ResolveCall`, decided as a call on `self` without the lookup
@@ -444,7 +459,7 @@ enum Helper {
 }
 
 impl Helper {
-    const ALL: [Helper; 16] = [
+    const ALL: [Helper; 17] = [
         Helper::StartStatement,
         Helper::GetLocal,
         Helper::SetLocal,
@@ -452,6 +467,7 @@ impl Helper {
         Helper::GetIdentifier,
         Helper::ReadConstant,
         Helper::BareName,
+        Helper::ClosedOver,
         Helper::Call,
         Helper::ResolveCall,
         Helper::CallResolved,
@@ -472,6 +488,7 @@ impl Helper {
             Helper::GetIdentifier => get_identifier,
             Helper::ReadConstant => read_constant,
             Helper::BareName => bare_name,
+            Helper::ClosedOver => closed_over,
             Helper::Call => call,
             Helper::ResolveCall => resolve_call,
             Helper::CallResolved => call_resolved,
@@ -566,6 +583,7 @@ impl Planned {
                             | Helper::WriteSlot
                             | Helper::WriteAttribute
                             | Helper::BareName
+                            | Helper::ClosedOver
                             | Helper::Call
                             | Helper::CallResolved
                             | Helper::MakeBlock
@@ -789,6 +807,7 @@ fn compile(vm: &VirtualMachine, unit: &Unit) -> Option<Rc<MachineCode>> {
         site_of: sites.site_of,
         slot_reads: sites.slot_reads,
         bare_calls: (0..sites.bare_calls).map(|_| Default::default()).collect(),
+        closed_over: (0..sites.closed_over).map(|_| Default::default()).collect(),
         native_calls: (0..sites.native_calls)
             .map(|_| Default::default())
             .collect(),
@@ -814,6 +833,7 @@ struct Sites {
     site_of: Box<[u32]>,
     slot_reads: Box<[SlotRead]>,
     bare_calls: usize,
+    closed_over: usize,
     native_calls: usize,
     slot_writes: usize,
     attribute_writes: usize,
@@ -826,6 +846,7 @@ impl Sites {
             site_of: vec![u32::MAX; steps.len()].into_boxed_slice(),
             slot_reads: reads.iter().flatten().copied().collect(),
             bare_calls: 0,
+            closed_over: 0,
             native_calls: 0,
             slot_writes: 0,
             attribute_writes: 0,
@@ -839,6 +860,7 @@ impl Sites {
             let count = match helper {
                 Helper::ReadSlot => &mut slot_reads,
                 Helper::BareName => &mut sites.bare_calls,
+                Helper::ClosedOver => &mut sites.closed_over,
                 Helper::Call => &mut sites.native_calls,
                 Helper::WriteSlot => &mut sites.slot_writes,
                 Helper::WriteAttribute => &mut sites.attribute_writes,
@@ -869,6 +891,7 @@ fn plan(vm: &VirtualMachine, unit: &Unit) -> (Vec<Planned>, Vec<Option<SlotRead>
     let inline_starts =
         !counting_branches && vm.tracepoints.is_empty() && vm.timeout_limits.is_empty();
     let seen = unit.jit.seen.borrow();
+    let binds_only_its_locals = crate::bytecode::register_locals::binds_only_its_locals(unit);
     let mut extended = false;
     let mut slot_reads = vec![None; unit.instructions.len()];
     let mut loads_symbols = false;
@@ -973,11 +996,14 @@ fn plan(vm: &VirtualMachine, unit: &Unit) -> (Vec<Planned>, Vec<Option<SlotRead>
                 Instruction::GetLocal { .. } => Action::Call(Callee::Helper(Helper::GetLocal)),
                 Instruction::SetLocal { .. } => Action::Call(Callee::Helper(Helper::SetLocal)),
                 Instruction::Unhoist { .. } => Action::Call(Callee::Helper(Helper::Unhoist)),
-                Instruction::GetIdentifier { name, .. } if may_call_bare(unit, name) => {
-                    Action::Call(Callee::Helper(Helper::BareName))
-                }
-                Instruction::GetIdentifier { .. } => {
-                    Action::Call(Callee::Helper(Helper::GetIdentifier))
+                _ if let Some((_, name)) = instruction.identifier_read() => {
+                    Action::Call(Callee::Helper(if !may_call_bare(unit, name) {
+                        Helper::GetIdentifier
+                    } else if binds_only_its_locals && reads_closed_over(vm, unit, name) {
+                        Helper::ClosedOver
+                    } else {
+                        Helper::BareName
+                    }))
                 }
                 _ if instruction.constant_read().is_some() => {
                     Action::Call(Callee::Helper(Helper::ReadConstant))
@@ -1447,6 +1473,25 @@ fn read_bare_name(
     }
 }
 
+extern "C" fn closed_over(context: *mut Context, at: u32) -> u64 {
+    hand_back(context, at, read_closed_over_local)
+}
+
+/// Run the `GetIdentifier` at `at` as a read of the cell the block running
+/// shares with the local of its name, or as the interpreter does when the
+/// block holds no such cell.
+fn read_closed_over_local(
+    vm: &mut VirtualMachine,
+    run: &mut UnitRun,
+    code: &MachineCode,
+    at: usize,
+) -> Result<Next, MetorexError> {
+    if vm.read_shared_cell(&code.closed_over[code.site(at)], run, at) {
+        return Ok(Next::Step);
+    }
+    vm.step_get_identifier(run, at)
+}
+
 extern "C" fn resolve_call(context: *mut Context, at: u32) -> u64 {
     hand_back(context, at, decide_route)
 }
@@ -1503,6 +1548,7 @@ extern "C" fn run_through(context: *mut Context, at: u32) -> u64 {
                 Callee::Helper(Helper::GetIdentifier) => vm.step_get_identifier(run, at),
                 Callee::Helper(Helper::ReadConstant) => vm.step_read_constant(run, at),
                 Callee::Helper(Helper::BareName) => read_bare_name(vm, run, code, at),
+                Callee::Helper(Helper::ClosedOver) => read_closed_over_local(vm, run, code, at),
                 Callee::Helper(Helper::Call) => make_call(vm, run, code, at),
                 Callee::Helper(Helper::ResolveCall) => decide_route(vm, run, code, at),
                 Callee::Helper(Helper::CallResolved) => make_resolved_call(vm, run, code, at),

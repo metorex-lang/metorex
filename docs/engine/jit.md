@@ -44,6 +44,17 @@
   and while the block's frame or scope holds those same names and binds no such
   name of its own, the next read takes the value from there without the
   interpreter's scope lookup, unless it is a method or a native function.
+- A `GetIdentifier` in a block whose body binds no name but its own
+  locals by their slots (no block literal, no `rescue`, nothing that reads
+  locals by name such as `binding`, `eval` or `send`) calls a different
+  Rust function when, at compilation, the block closed over a local of
+  that name and binds no such name itself, and the local holds neither a
+  method nor a native function. That function reads the value from the
+  cell the block shares with the local, at the place it found the name
+  last among the names the block closed over, with no check for a method
+  on `self`. A block holding other names finds the place again, and one
+  holding no such name, or a method or a native function in it, reads the
+  name as the interpreter does.
 - A `Call` written with a receiver, rather than sent with `send`, calls a
   Rust function that keeps, for the class of the values it was made on,
   whether the interpreter's lookup would end at the value's native method:

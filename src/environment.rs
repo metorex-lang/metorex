@@ -383,11 +383,29 @@ impl Environment {
         name: &str,
         read: impl FnOnce(&crate::scope::Captures, bool) -> Option<T>,
     ) -> Option<T> {
+        self.read_captures(|captured, binds| read(captured, binds(name)))
+    }
+
+    /// `read` of the names the body execution stands in closed over, or
+    /// None when it closed over none.
+    pub fn read_captured<T>(
+        &self,
+        read: impl FnOnce(&crate::scope::Captures) -> Option<T>,
+    ) -> Option<T> {
+        self.read_captures(|captured, _| read(captured))
+    }
+
+    /// `read` of the names the body execution stands in closed over, with
+    /// whether that body binds a name itself.
+    fn read_captures<T>(
+        &self,
+        read: impl FnOnce(&crate::scope::Captures, &dyn Fn(&str) -> bool) -> Option<T>,
+    ) -> Option<T> {
         if let Some(frame) = self.bare_frame() {
-            return read(frame.captured_names()?, frame.binds(name));
+            return read(frame.captured_names()?, &|name| frame.binds(name));
         }
         let scope = self.current_scope_ref().borrow();
-        read(scope.captured_names()?, scope.binds(name))
+        read(scope.captured_names()?, &|name| scope.binds(name))
     }
 
     /// Where execution stands, for a call made from here to record.
