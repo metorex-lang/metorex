@@ -58,7 +58,12 @@ impl UnitSlot {
     /// What the body compiles to, compiling it with `compile` the first
     /// time.
     pub fn compiled(&self, compile: impl FnOnce() -> Compiled) -> Rc<Compiled> {
-        self.0.get_or_init(|| Rc::new(compile())).clone()
+        Rc::clone(self.compiled_here(compile))
+    }
+
+    /// `compiled`, borrowed from the slot.
+    pub fn compiled_here(&self, compile: impl FnOnce() -> Compiled) -> &Rc<Compiled> {
+        self.0.get_or_init(|| Rc::new(compile()))
     }
 }
 
@@ -232,14 +237,14 @@ impl crate::vm::VirtualMachine {
         body: &crate::ast::Body,
         method: &crate::object::Method,
     ) -> Result<ControlFlow, MetorexError> {
-        let compiled = self.method_unit(slot, body, method);
-        if let Compiled::Unit(unit) = &*compiled
+        let compiled: &Compiled = self.method_unit(slot, body, method);
+        if let Compiled::Unit(unit) = compiled
             && let Some(layout) = &unit.frame_layout
             && self.hold_frame(layout)
         {
             return self.run_unit_flow(unit);
         }
-        if matches!(&*compiled, Compiled::Refused(_)) {
+        if matches!(compiled, Compiled::Refused(_)) {
             return body.read_once(|statements| {
                 if statements.len() > 1 {
                     self.run_statements_alone(statements)
@@ -248,17 +253,17 @@ impl crate::vm::VirtualMachine {
                 }
             });
         }
-        self.run_compiled(&compiled, || body.read_once(first_position))
+        self.run_compiled(compiled, || body.read_once(first_position))
     }
 
     /// What a method's `body` compiles to, compiled the first time.
-    fn method_unit(
+    fn method_unit<'slot>(
         &self,
-        slot: &UnitSlot,
+        slot: &'slot UnitSlot,
         body: &crate::ast::Body,
         method: &crate::object::Method,
-    ) -> Rc<Compiled> {
-        slot.compiled(|| {
+    ) -> &'slot Rc<Compiled> {
+        slot.compiled_here(|| {
             let parameters = parameter_names(method);
             body.read_once(|statements| {
                 // A body `define_method` was handed reads the locals it
@@ -279,6 +284,14 @@ impl crate::vm::VirtualMachine {
 
     /// What `method`'s body compiles to, compiled the first time.
     pub(crate) fn compiled_method(&self, method: &crate::object::Method) -> Rc<Compiled> {
+        Rc::clone(self.method_unit(&method.unit, &method.body, method))
+    }
+
+    /// `compiled_method`, borrowed from `method`.
+    pub(crate) fn method_compiled<'method>(
+        &self,
+        method: &'method crate::object::Method,
+    ) -> &'method Compiled {
         self.method_unit(&method.unit, &method.body, method)
     }
 
@@ -299,7 +312,7 @@ impl crate::vm::VirtualMachine {
         &self,
         method: &crate::object::Method,
     ) -> Option<Rc<crate::scope::FrameLayout>> {
-        match &*self.method_unit(&method.unit, &method.body, method) {
+        match &**self.method_unit(&method.unit, &method.body, method) {
             Compiled::Unit(unit) => unit.frame_layout.clone(),
             Compiled::Refused(_) => None,
         }
@@ -421,16 +434,17 @@ impl crate::vm::VirtualMachine {
         }
     }
 
-    /// Run the body of `method`, entered plainly in the frame its unit lays
-    /// out, in one run of that unit, or as `run_compiled_method_body` does
-    /// when the body was refused. `arguments` are the positional ones.
+    /// Run the body of `method`, which compiled to `compiled`, entered
+    /// plainly in the frame its unit lays out, in one run of that unit, or as
+    /// `run_compiled_method_body` does when the body was refused.
+    /// `arguments` are the positional ones.
     pub(crate) fn run_plain_method_body(
         &mut self,
         method: &crate::object::Method,
+        compiled: &Compiled,
         arguments: &[Object],
     ) -> Result<Object, MetorexError> {
-        let compiled = self.compiled_method(method);
-        let Compiled::Unit(unit) = &*compiled else {
+        let Compiled::Unit(unit) = compiled else {
             return self.run_compiled_method_body(
                 &method.unit,
                 &method.body,

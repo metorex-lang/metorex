@@ -333,7 +333,12 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
         - Acceptance: `park_last_match_and_line` and `enter_running_code` are absent below the block handed to `times` in the three profiles
       - [x] A plain call's call-stack entry takes the file, owner path and caller's scope the method and caller already hold, without working them out on each call
         - Acceptance: `frames_file`, `BodyFacts::owner_path` and `CallFrame::entered_from` are absent below the block handed to `times` in the three profiles
-      - [ ] Re-measure the three rows against the parent's acceptance
+      - [x] Re-measure the three rows against the parent's acceptance
+        - Measured: `around_unit_call` holds 4.0% in send_rubyfunc_block and less in the other two. `enter_plain_method` holds 15.2%, 17.4% and 16.8%, nearly all of it work inlined into it and spread over a dozen steps of 1-2% each: the compiled-body lookups, building and dropping the `CallFrame`, the environment's unpushed frame, the frame id, the running file, the def scope, class-variable home and refinement scopes, and the trace checks
+      - [x] A plain call looks up its method's compiled body once, borrowed from the method rather than shared
+        - Acceptance: `enter_plain_method`, `run_plain_body` and `run_plain_method_body` call neither `compiled_method` nor `method_frame_layout`
+      - [ ] A plain call of a body that makes no block, runs no `def`, and reads none of the running-method, constant-nesting and frame records runs through an entry of its own, which pushes the call-stack entry, hands the environment `self` and the block, writes the arguments into registers, and switches the running file only when the method was written in another, without the frame id, def scope, class-variable home, refinement scopes, parked `$~`, or the trace checks a body that reads them needs
+        - Acceptance: that entry and `enter_plain_method` each hold under 5% of the samples below the block handed to `times` in the three profiles, on a build with nothing forced out of line
     - [ ] Machine code runs a plain callee's compiled code without `run_plain_method_body` and `run_unit_in` finding the code and starting a unit run on each call
       - Acceptance: `run_plain_method_body` and `run_unit_in` each hold under 5% of the samples below the block handed to `times` in keyword_args's, send_bmethod's, and send_rubyfunc_block's profiles
     - [ ] A plain method whose locals live in registers is left without `BodyFrame::release` taking apart a table of locals

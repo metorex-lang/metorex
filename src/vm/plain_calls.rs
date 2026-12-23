@@ -154,7 +154,8 @@ impl VirtualMachine {
         self.warn_block_the_method_ignores(&method, &class, position)?;
         self.user_def_nesting += 1;
         let caller_depth = self.refinement_scopes.len();
-        let entry = self.plain_entry(&method);
+        let compiled = self.method_compiled(&method);
+        let entry = PlainEntry::of(compiled);
         let handed = self.handed_literal.take();
         let from_a_block = made_from_a_block(&method);
         if !entry.running_unpushed {
@@ -192,7 +193,14 @@ impl VirtualMachine {
             self.park_last_match_and_line();
         }
         let traced_receiver = receiver.clone();
-        let mut result = self.run_plain_body(&method, receiver, arguments, passed, entry, handed);
+        let mut result = self.run_plain_body(
+            &method,
+            compiled,
+            receiver,
+            arguments,
+            passed,
+            (entry, handed),
+        );
         // A trace the body switched on hears the method return.
         if let Ok(value) = &result
             && !self.tracepoints.is_empty()
@@ -292,39 +300,23 @@ impl VirtualMachine {
         }
     }
 
-    /// What the compiled body of `method` lets a plain call of it leave
-    /// out.
-    fn plain_entry(&self, method: &Method) -> PlainEntry {
-        match &*self.compiled_method(method) {
-            Compiled::Unit(unit) => {
-                unit.plain_form()
-                    .local_registers
-                    .as_ref()
-                    .map_or(PlainEntry::default(), |locals| PlainEntry {
-                        in_registers: true,
-                        frame_unpushed: locals.frame_unpushed,
-                        records_unpushed: locals.records_unpushed,
-                        running_unpushed: locals.running_unpushed,
-                    })
-            }
-            Compiled::Refused(_) => PlainEntry::default(),
-        }
-    }
-
     fn run_plain_body(
         &mut self,
         method: &Method,
+        compiled: &Compiled,
         self_value: Object,
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
-        entry: PlainEntry,
-        handed: Option<crate::vm::unmade_block::UnmadeBlock>,
+        (entry, handed): (PlainEntry, Option<crate::vm::unmade_block::UnmadeBlock>),
     ) -> Result<Object, MetorexError> {
         // A body from a block keeps the `block_given?` of the frame the
         // block was written in.
         let from_a_block = made_from_a_block(method);
         let block = self.pending_block.take().filter(|_| !from_a_block);
-        let layout = self.method_frame_layout(method);
+        let layout = match compiled {
+            Compiled::Unit(unit) => unit.frame_layout.as_ref(),
+            Compiled::Refused(_) => None,
+        };
         let PlainEntry {
             in_registers,
             frame_unpushed,
@@ -340,10 +332,10 @@ impl VirtualMachine {
         let unpushed = frame_unpushed && (passed.is_none() || keywords_in_registers);
         if unpushed {
             self.environment_mut()
-                .enter_unpushed_method_frame(self_value, block, layout.as_ref());
+                .enter_unpushed_method_frame(self_value, block, layout);
         } else {
             self.environment_mut()
-                .enter_method_frame(self_value, block, layout.as_ref());
+                .enter_method_frame(self_value, block, layout);
         }
         if !from_a_block && let Some(handed) = handed {
             self.environment_mut()
@@ -378,7 +370,7 @@ impl VirtualMachine {
                     .enumerate()
                     .all(|(at, source)| *source == Some(at));
                 if in_declared_order {
-                    return self.run_plain_method_body(method, &arguments);
+                    return self.run_plain_method_body(method, compiled, &arguments);
                 }
                 let mut declared = Vec::with_capacity(arguments.len());
                 declared.extend_from_slice(positional);
@@ -389,7 +381,7 @@ impl VirtualMachine {
                         .flatten()
                         .map(|at| keywords[*at].clone()),
                 );
-                return self.run_plain_method_body(method, &declared);
+                return self.run_plain_method_body(method, compiled, &declared);
             }
             if let Some(passed) = &passed {
                 self.bind_passed_keywords(
@@ -399,7 +391,7 @@ impl VirtualMachine {
                 )
                 .map_err(|error| self.keyword_error_in_callee(error, method))?;
             }
-            self.run_plain_method_body(method, positional)
+            self.run_plain_method_body(method, compiled, positional)
         })();
         if let Err(error) = &result {
             self.trace_error_leaving_frame(error);
@@ -445,4 +437,23 @@ struct PlainEntry {
     /// The body reads neither the running-method nor the class-variable
     /// entry.
     running_unpushed: bool,
+}
+
+impl PlainEntry {
+    /// What a method compiled to `compiled` lets a plain call of it leave
+    /// out.
+    fn of(compiled: &Compiled) -> Self {
+        let Compiled::Unit(unit) = compiled else {
+            return Self::default();
+        };
+        unit.plain_form()
+            .local_registers
+            .as_ref()
+            .map_or(Self::default(), |locals| Self {
+                in_registers: true,
+                frame_unpushed: locals.frame_unpushed,
+                records_unpushed: locals.records_unpushed,
+                running_unpushed: locals.running_unpushed,
+            })
+    }
 }
