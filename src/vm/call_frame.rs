@@ -335,14 +335,19 @@ impl CallFrame {
         self.owner_class.as_ref()
     }
 
-    /// The class path of the module the running method was defined in.
-    pub fn owner_path(&self) -> Option<&str> {
-        self.owner_path.as_deref()
-    }
-
-    /// `owner_path`, shared rather than borrowed.
-    pub fn shared_owner_path(&self) -> Option<&Rc<str>> {
-        self.owner_path.as_ref()
+    /// The class path of the module the running method was defined in. A
+    /// plain call's frame reads it from its method when asked. A singleton
+    /// method has none.
+    pub fn owner_path(&self) -> Option<Rc<str>> {
+        if let Some(path) = &self.owner_path {
+            return Some(Rc::clone(path));
+        }
+        let method = self.plain_method()?;
+        let owner = method
+            .owner_class
+            .as_ref()
+            .filter(|owner| !owner.is_singleton_class())?;
+        method.body_facts.owner_path(owner)
     }
 
     /// Record where the code making the call stood when the frame was

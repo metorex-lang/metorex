@@ -1359,7 +1359,7 @@ fn test_stdlib_matrix_eigen_no_parens_execution() {
 }
 
 /// The expected output of both `stdlib/allocation_tracing` variants.
-const ALLOCATION_TRACING_OUTPUT: &str = "[true, 14, \"Shelf\", :stock]\n[true, 14, \"Shelf\", :stock]\n[true, 14, \"Shelf\", :stock]\n[true, 14, \"Shelf\", :stock]\n[true, 18, nil, :build]\n[true, 24, \"Labeled\", :label]\n[true, 36, nil, nil]\ntrue\n[false, nil, nil, nil]\n[false, nil, nil, nil]\n[false, nil, nil, nil]\n[false, nil, nil, nil]\n:finished\n50\nnil\n";
+const ALLOCATION_TRACING_OUTPUT: &str = "[true, 14, \"Shelf\", :stock]\n[true, 14, \"Shelf\", :stock]\n[true, 14, \"Shelf\", :stock]\n[true, 14, \"Shelf\", :stock]\n[true, 18, nil, :build]\n[true, 24, \"Labeled\", :label]\n[true, 34, nil, :build]\n[true, 42, nil, nil]\ntrue\n[false, nil, nil, nil]\n[false, nil, nil, nil]\n[false, nil, nil, nil]\n[false, nil, nil, nil]\n:finished\n56\nnil\n";
 
 #[test]
 fn test_stdlib_allocation_tracing_execution() {

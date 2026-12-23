@@ -29,10 +29,16 @@ class Box
   include Labeled
 end
 
+crates = Object.new
+def crates.build
+  [Object.new]
+end
+
 made = ObjectSpace.trace_object_allocations do
   Shelf.new.stock.each { |object| p(site(object)) }
   p(site(Shelf.build.first))
   p(site(Box.new.label))
+  p(site(crates.build.first))
   top = [1, 2]
   p(site(top))
   p(ObjectSpace.allocation_generation(top).is_a?(Integer))

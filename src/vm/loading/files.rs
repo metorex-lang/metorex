@@ -23,19 +23,24 @@ impl VirtualMachine {
     }
 
     /// `file_for_frames` as a shared string, made once for each file.
+    #[inline(always)]
     pub(crate) fn frames_file(&mut self) -> Option<Rc<str>> {
-        if let Some(current) = &self.current_source_file {
-            return Some(Rc::clone(current));
-        }
-        let current = self.current_file.as_ref()?;
-        if let Some((path, shared)) = &self.frames_path_held
-            && path.as_os_str() == current.as_os_str()
+        match self
+            .current_source_file
+            .as_ref()
+            .or(self.frames_path_held.as_ref())
         {
-            return Some(Rc::clone(shared));
+            Some(held) => Some(Rc::clone(held)),
+            None => self.hold_frames_file(),
         }
+    }
+
+    /// Make and hold `frames_file` for the current file.
+    fn hold_frames_file(&mut self) -> Option<Rc<str>> {
+        let current = self.current_file.as_ref()?;
         let reported = self.reported_spelling_of(current);
         let shared: Rc<str> = Rc::from(reported.display().to_string().as_str());
-        self.frames_path_held = Some((current.clone(), Rc::clone(&shared)));
+        self.frames_path_held = Some(Rc::clone(&shared));
         Some(shared)
     }
 

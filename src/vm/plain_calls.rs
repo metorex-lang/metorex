@@ -163,11 +163,6 @@ impl VirtualMachine {
         if !entry.records_unpushed {
             self.push_nesting(&method, from_a_block);
         }
-        let allocation_owner = method
-            .owner_class
-            .as_ref()
-            .filter(|owner| !owner.is_singleton_class())
-            .and_then(|owner| method.body_facts.owner_path(owner));
         let opened_on = method
             .source_location
             .as_ref()
@@ -188,7 +183,6 @@ impl VirtualMachine {
         let frame_file = self.frames_file();
         let mut frame = CallFrame::method_named_later(Rc::clone(&method), Rc::clone(&class))
             .entered_at(position.line as usize, position.column as usize)
-            .owned_by(allocation_owner)
             .with_source_file(frame_file)
             .labeled(method.provenance.block_label.clone())
             .unrecorded(unrecorded);

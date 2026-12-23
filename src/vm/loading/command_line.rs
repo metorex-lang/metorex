@@ -13,7 +13,13 @@ impl VirtualMachine {
     }
 
     pub fn set_current_file(&mut self, path: PathBuf) {
-        self.current_file = Some(path);
+        self.replace_current_file(Some(path));
+    }
+
+    /// Make `file` the file running code belongs to.
+    pub(crate) fn replace_current_file(&mut self, file: Option<PathBuf>) {
+        self.current_file = file;
+        self.frames_path_held = None;
     }
 
     /// The directories `$LOAD_PATH` names, each with every symlink on the

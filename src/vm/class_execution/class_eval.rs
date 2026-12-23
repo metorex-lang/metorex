@@ -507,7 +507,7 @@ impl VirtualMachine {
         self.def_scope_stack.push(Rc::clone(class_rc));
         self.class_var_cref_stack.push(Some(Rc::clone(class_rc)));
         let prev_file = self.current_file.clone();
-        self.current_file = Some(std::path::PathBuf::from(&filename));
+        self.replace_current_file(Some(std::path::PathBuf::from(&filename)));
         let prev_source_file = self
             .current_source_file
             .replace(Rc::from(filename.as_str()));
@@ -558,7 +558,7 @@ impl VirtualMachine {
         }
         self.call_stack_pop();
         self.user_def_nesting = saved_nesting;
-        self.current_file = prev_file;
+        self.replace_current_file(prev_file);
         self.current_source_file = prev_source_file;
         self.def_scope_stack.pop();
         self.class_var_cref_stack.pop();

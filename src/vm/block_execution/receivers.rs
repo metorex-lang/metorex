@@ -114,7 +114,7 @@ impl VirtualMachine {
                 .with_source_file(caller_file),
         );
         if let Some(file) = &named {
-            self.current_file = Some(std::path::PathBuf::from(file));
+            self.replace_current_file(Some(std::path::PathBuf::from(file)));
             self.current_source_file = Some(std::rc::Rc::from(file.as_str()));
         }
         self.environment_mut().push_isolated_scope();
@@ -174,7 +174,7 @@ impl VirtualMachine {
         self.method_nesting_stack.pop();
         self.environment_mut().pop_scope();
         self.source_line_shift = previous_shift;
-        self.current_file = previous_file;
+        self.replace_current_file(previous_file);
         self.current_source_file = previous_source_file;
         result?;
         Ok(last)

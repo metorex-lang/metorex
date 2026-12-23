@@ -437,9 +437,13 @@ impl Environment {
         read(scope.captured_names()?, &|name| scope.binds(name))
     }
 
-    /// Where execution stands, for a call made from here to record.
-    pub fn standing(&mut self) -> Standing {
-        self.push_unpushed();
+    /// Where execution stands, for a call made from here to record. An
+    /// unpushed method frame stands at the depth it is pushed at, which
+    /// happens before anything enters above it.
+    pub fn standing(&self) -> Standing {
+        if self.unpushed.is_some() {
+            return Standing::Depth(self.entries.len());
+        }
         match self.entries.last() {
             Some(Entry::Method(method)) if method.scope.get().is_none() => {
                 Standing::Depth(self.entries.len() - 1)

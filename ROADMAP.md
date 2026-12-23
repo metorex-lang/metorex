@@ -331,7 +331,7 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
         - Acceptance: an example reading constants, yielding, and calling `block_given?` from such a body prints what CRuby prints, interpreted and compiled, and the drop of a `RunningMethod` is absent below the block handed to `times` in send_rubyfunc_block's profile
       - [x] A plain method whose body cannot set `$~` or `$_` enters without parking them, and with no trace or coverage running it enters without a running-code record
         - Acceptance: `park_last_match_and_line` and `enter_running_code` are absent below the block handed to `times` in the three profiles
-      - [ ] A plain call's call-stack entry takes the file, owner path and caller's scope the method and caller already hold, without working them out on each call
+      - [x] A plain call's call-stack entry takes the file, owner path and caller's scope the method and caller already hold, without working them out on each call
         - Acceptance: `frames_file`, `BodyFacts::owner_path` and `CallFrame::entered_from` are absent below the block handed to `times` in the three profiles
       - [ ] Re-measure the three rows against the parent's acceptance
     - [ ] Machine code runs a plain callee's compiled code without `run_plain_method_body` and `run_unit_in` finding the code and starting a unit run on each call

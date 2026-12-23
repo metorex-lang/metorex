@@ -732,9 +732,10 @@ pub struct VirtualMachine {
     /// Emptied run states, kept for the next units run to fill again rather
     /// than allocate.
     pub(crate) spare_run_states: Vec<crate::vm::bytecode_runner::RunState>,
-    /// `frames_file` for code that names no source file, with the current
-    /// file it was made for.
-    pub(crate) frames_path_held: Option<(PathBuf, Rc<str>)>,
+    /// `frames_file` for code that names no source file, made for the
+    /// current file and dropped when the current file or its reported
+    /// spelling changes.
+    pub(crate) frames_path_held: Option<Rc<str>>,
     /// Stack of lexically enclosing class/module definitions. Used to route
     /// nested `class`/`module` declarations to the enclosing scope (so
     /// `module Foo; class Bar; end; end` defines `Foo::Bar`, not `::Bar`).
@@ -1667,7 +1668,7 @@ impl VirtualMachine {
                 FrameKind::Block => continue,
                 FrameKind::Boundary => return None,
                 FrameKind::Method { defined, .. } => {
-                    return Some((frame.shared_owner_path().cloned(), Rc::clone(defined)));
+                    return Some((frame.owner_path(), Rc::clone(defined)));
                 }
             }
         }

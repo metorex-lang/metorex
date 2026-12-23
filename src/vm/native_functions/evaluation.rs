@@ -491,7 +491,7 @@ impl VirtualMachine {
         match &filename {
             Some(f) => {
                 self.eval_named_files.insert(f.clone());
-                self.current_file = Some(std::path::PathBuf::from(f));
+                self.replace_current_file(Some(std::path::PathBuf::from(f)));
             }
             // Ruby names the eval'd code after the place it was
             // written, which is what `__FILE__` reports inside it.
@@ -499,12 +499,12 @@ impl VirtualMachine {
             // ran it rather than for where the binding was taken.
             None => {
                 let written_in = self.written_in_file();
-                self.current_file = Some(std::path::PathBuf::from(format!(
+                self.replace_current_file(Some(std::path::PathBuf::from(format!(
                     "{}{}:{})",
                     crate::vm::EVAL_FILE_PREFIX,
                     written_in,
                     position.line
-                )));
+                ))));
             }
         }
         // The code was written where the eval stands, so it names
@@ -641,7 +641,7 @@ impl VirtualMachine {
         if let Some((class, visibility)) = enclosing {
             class.set_current_visibility(visibility);
         }
-        self.current_file = prev_file;
+        self.replace_current_file(prev_file);
         self.current_source_file = prev_source_file;
         self.current_source_encoding = previous_source_encoding;
         self.pop_refinement_scope();

@@ -292,7 +292,7 @@ impl VirtualMachine {
         if record {
             self.finish_loading(&loading_named, &loading_on);
         }
-        self.current_file = previous_file;
+        self.replace_current_file(previous_file);
         self.current_source_encoding = previous_source_encoding;
         // A file that fails part-way through was never loaded, so the
         // feature list is left as it stood before the attempt.

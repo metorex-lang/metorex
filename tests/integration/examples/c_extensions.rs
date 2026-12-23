@@ -1355,6 +1355,15 @@ fn test_c_extensions_c_debug_no_parens_execution() {
     assert_eq!(output, C_DEBUG_OUTPUT);
 }
 
+#[test]
+fn test_c_extensions_c_debug_operator_caller_execution() {
+    let output = run_example("c_extensions/c_debug_operator_caller.rb");
+    assert_eq!(
+        output,
+        "[[:held, :left, :right], :in_combined, Object]\n".repeat(2)
+    );
+}
+
 /// The expected output of both `c_extensions/c_sequences` variants.
 const C_SEQUENCES_OUTPUT: &str = concat!(
     ":method\n",

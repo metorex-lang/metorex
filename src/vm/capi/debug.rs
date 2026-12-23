@@ -64,8 +64,7 @@ fn frame_class(running: usize) -> Value {
     let owner = stack
         .len()
         .checked_sub(running + 1)
-        .and_then(|index| stack[index].owner_path())
-        .map(str::to_string);
+        .and_then(|index| stack[index].owner_path());
     owner.map_or(QNIL, |path| super::modules::class_at_path(&path))
 }
 

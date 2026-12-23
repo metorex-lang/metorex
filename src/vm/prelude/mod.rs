@@ -94,7 +94,7 @@ impl VirtualMachine {
             .replace(std::rc::Rc::from(PRELUDE_FILE));
         self.execute_program(&statements)
             .unwrap_or_else(|error| panic!("prelude failed to run: {}", error));
-        self.current_file = held_file;
+        self.replace_current_file(held_file);
         self.current_source_file = held_source;
         self.give_main_its_private_methods();
         self.take_ordering_from_complex();
