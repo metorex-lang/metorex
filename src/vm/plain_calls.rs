@@ -5,7 +5,7 @@
 //! parameters in registers and makes no call by name, which leaves nothing
 //! in it to read the locals the block closed over.
 
-use super::call_frame::UnrecordedBody;
+use super::call_frame::{UnrecordedBody, line_opened_on};
 use super::method_execution::{
     frame_names_for, known_native_miss, native_answer_follows_class, of_the_core_library,
     returned_to,
@@ -166,28 +166,24 @@ impl VirtualMachine {
         if !entry.records_unpushed {
             self.push_nesting(&method, from_a_block);
         }
-        let opened_on = method
-            .source_location
-            .as_ref()
-            .filter(|written| written.filename.is_some())
-            .map_or(position.line as usize, |written| written.line);
         // A body that only reads constants and its block, moves values and
         // works operators sets neither `$~` nor `$_` and makes no block, so
         // it runs on its caller's and keeps its running-code record for a
         // trace switched on while it runs to ask for.
         let unrecorded = entry.running_unpushed.then(|| UnrecordedBody {
-            records_below: self.running_code.len(),
-            line: opened_on,
+            records_below: self.running_code.len() as u32,
             native_calls_before: std::mem::take(&mut self.native_calls_running),
         });
         if unrecorded.is_none() {
-            self.enter_running_code(method.body_facts.places(&method), opened_on);
+            self.enter_running_code(
+                method.body_facts.places(&method),
+                line_opened_on(&method, position.line as usize),
+            );
         }
         let frame_file = self.frames_file();
         let mut frame = CallFrame::method_named_later(Rc::clone(&method), Rc::clone(&class))
             .entered_at(position.line as usize, position.column as usize)
             .with_source_file(frame_file)
-            .labeled(method.provenance.block_label.clone())
             .unrecorded(unrecorded);
         frame.entered_from(self.environment.standing());
         self.call_stack.push(frame);
@@ -317,6 +313,7 @@ impl VirtualMachine {
         let PlainEntry {
             in_registers,
             frame_unpushed,
+            running_unpushed,
             ..
         } = entry;
         // Keywords filling every keyword parameter are written into the
@@ -334,8 +331,10 @@ impl VirtualMachine {
             self.environment_mut()
                 .enter_method_frame(self_value, block, layout);
         }
-        let handed = self.handed_literal.take();
-        if !from_a_block && let Some(handed) = handed {
+        if self.handed_literal.is_some()
+            && let Some(handed) = self.handed_literal.take()
+            && !from_a_block
+        {
             self.environment_mut()
                 .hold_handed_block(crate::vm::unmade_block::HandedBlock::Unmade(handed));
         }
@@ -346,14 +345,21 @@ impl VirtualMachine {
                 method.provenance.captured_def_scope.clone(),
             )
         });
-        let saved_class_var_home = std::mem::take(&mut self.class_var_home);
+        // A body that reads no class variable and makes no block needs
+        // neither a class-variable home nor a frame id of its own.
+        let saved_class_var_home =
+            (!running_unpushed).then(|| std::mem::take(&mut self.class_var_home));
         let saved_file = self.enter_method_file(method);
-        let opened = if frame_unpushed {
-            self.open_homeless_method_frame(method)
+        let opened = if running_unpushed {
+            None
+        } else if frame_unpushed {
+            Some(self.open_homeless_method_frame(method))
         } else {
-            self.open_method_frame(method, method.definee.clone())
+            Some(self.open_method_frame(method, method.definee.clone()))
         };
-        let frame = opened.frame;
+        let frame = opened
+            .as_ref()
+            .map_or(UNISSUED_FRAME, |opened| opened.frame);
         let result = (|| -> Result<Object, MetorexError> {
             let positional_end = arguments.len() - passed.as_ref().map_or(0, |held| held.count);
             let positional = &arguments[..positional_end];
@@ -395,14 +401,16 @@ impl VirtualMachine {
             self.trace_error_leaving_frame(error);
         }
         self.leave_method_file(saved_file);
-        self.class_var_home = saved_class_var_home;
+        if let Some(home) = saved_class_var_home {
+            self.class_var_home = home;
+        }
         if let Some(previous) = saved_def_scope {
             self.def_scope_stack = previous;
         }
-        if frame_unpushed {
-            self.close_homeless_method_frame(opened);
-        } else {
-            self.close_method_frame(opened);
+        match opened {
+            Some(opened) if frame_unpushed => self.close_homeless_method_frame(opened),
+            Some(opened) => self.close_method_frame(opened),
+            None => {}
         }
         // A trace the body switched on reads `binding` off the `return`
         // event, which sees the method's own locals.
@@ -419,6 +427,10 @@ impl VirtualMachine {
         returned_to(frame, result)
     }
 }
+
+/// The frame id a body run without one hands `returned_to`, which no `return`
+/// names as its home.
+const UNISSUED_FRAME: u64 = u64::MAX;
 
 /// What a plain call of a method can leave out, from the method's compiled
 /// body.

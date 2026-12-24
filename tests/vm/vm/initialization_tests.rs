@@ -223,3 +223,8 @@ fn execute_file_fails_on_nonexistent_file() {
     let result = vm.execute_file(test_file);
     assert!(result.is_err());
 }
+
+#[test]
+fn a_call_stack_entry_fits_in_its_byte_budget() {
+    assert_eq!(std::mem::size_of::<CallFrame>(), 184);
+}

@@ -202,7 +202,7 @@ pub struct VirtualMachine {
     pub(crate) running_code: Vec<crate::vm::tracepoint::RunningCode>,
     /// How many native methods are running inside the innermost Ruby body,
     /// whose own calls are Ruby's C code and fire no `c_call` events.
-    pub(crate) native_calls_running: usize,
+    pub(crate) native_calls_running: u32,
     /// Whether the call a program's instructions made, while a tracepoint
     /// is on, has yet to reach the method it names, which fires `c_call`
     /// when that method is one Ruby writes in C.

@@ -20,7 +20,7 @@ pub(crate) struct RunningCode {
     pub(crate) returned_explicitly: bool,
     /// How many native calls were running when the body started, put back
     /// when it ends.
-    native_calls_before: usize,
+    native_calls_before: u32,
 }
 
 impl VirtualMachine {
@@ -76,12 +76,15 @@ impl VirtualMachine {
                 .expect("a frame entered without a running-code record runs a plain method");
             // A fiber takes its frames along but leaves the records, so
             // the place is bounded by those standing.
-            let at = (body.records_below + inserted).min(self.running_code.len());
+            let at = (body.records_below as usize + inserted).min(self.running_code.len());
             self.running_code.insert(
                 at,
                 RunningCode {
                     within: method.body_facts.places(method),
-                    line: body.line,
+                    line: crate::vm::call_frame::line_opened_on(
+                        method,
+                        frame.call_line().map_or(0, |line| line as usize),
+                    ),
                     returned_explicitly: false,
                     native_calls_before: body.native_calls_before,
                 },

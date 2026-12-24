@@ -33,7 +33,7 @@ enum Naming {
     Later {
         method: Rc<crate::object::Method>,
         class: Rc<crate::class::Class>,
-        made: OnceCell<(Rc<str>, FrameKind)>,
+        made: OnceCell<Box<(Rc<str>, FrameKind)>>,
     },
 }
 
@@ -77,11 +77,9 @@ pub struct CallFrame {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct UnrecordedBody {
     /// How many running-code records stood when the body was entered.
-    pub(crate) records_below: usize,
-    /// The line the body was opened on.
-    pub(crate) line: usize,
+    pub(crate) records_below: u32,
     /// How many native calls were running when the body was entered.
-    pub(crate) native_calls_before: usize,
+    pub(crate) native_calls_before: u32,
 }
 
 impl CallFrame {
@@ -161,14 +159,14 @@ impl CallFrame {
                 class,
                 made,
             } => {
-                let (name, kind) = made.get_or_init(|| {
+                let (name, kind) = &**made.get_or_init(|| {
                     let (callee, name, defined) = crate::vm::method_execution::frame_names_for(
                         method,
                         class,
                         &method.name,
                         false,
                     );
-                    (name, FrameKind::Method { callee, defined })
+                    Box::new((name, FrameKind::Method { callee, defined }))
                 });
                 (name, kind)
             }
@@ -217,7 +215,10 @@ impl CallFrame {
 
     /// What a backtrace names the frame, where that is not its name.
     pub fn label(&self) -> Option<&str> {
-        self.label.as_deref()
+        match &self.naming {
+            Naming::Later { method, .. } => method.provenance.block_label.as_deref(),
+            Naming::Made(..) => self.label.as_deref(),
+        }
     }
 
     /// What this frame is running.
@@ -360,4 +361,14 @@ impl CallFrame {
     pub(crate) fn entering_scope(&self) -> Option<&crate::environment::Standing> {
         self.entering_scope.as_ref()
     }
+}
+
+/// The line a body of `method` called from `call_line` opens on: where the
+/// method was written, when it was written in a file.
+pub(crate) fn line_opened_on(method: &crate::object::Method, call_line: usize) -> usize {
+    method
+        .source_location
+        .as_ref()
+        .filter(|written| written.filename.is_some())
+        .map_or(call_line, |written| written.line)
 }

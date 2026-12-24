@@ -216,6 +216,15 @@ fn a_body_reading_constants_and_its_block_runs_without_its_running_method_as_rub
 }
 
 #[test]
+fn a_body_run_without_a_frame_id_lets_a_yielded_block_return_from_where_it_was_written() {
+    let (interpreted, compiled) = interpreted_and_compiled("bodies_without_frame_ids");
+    let pass = "[[:returned, 1], [:holder, 1]]\n\
+                [[:proc, 1], [1, 2]]\n";
+    assert_eq!(interpreted, pass.repeat(3));
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn a_body_that_cannot_set_the_last_match_keeps_its_callers_and_gives_a_trace_its_return() {
     let (interpreted, compiled) = interpreted_and_compiled("bodies_without_running_code");
     let pass = "\"all\"\n\
