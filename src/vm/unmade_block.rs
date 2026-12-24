@@ -18,14 +18,14 @@ use crate::vm::units::Compiled;
 /// what the call replaces rather than pushes.
 #[derive(Clone, Debug)]
 pub(crate) struct CallerMark {
-    entries: usize,
-    calls: usize,
-    running: usize,
-    nestings: usize,
-    class_variable_homes: usize,
-    def_scopes: usize,
-    refinements: usize,
-    constant_homes: usize,
+    entries: u32,
+    calls: u32,
+    running: u32,
+    nestings: u32,
+    class_variable_homes: u32,
+    def_scopes: u32,
+    refinements: u32,
+    constant_homes: u32,
     file: Option<Rc<str>>,
     method_frame: Option<u64>,
     lexical_home: Option<Option<u64>>,
@@ -129,14 +129,14 @@ impl VirtualMachine {
     /// made as it would be here.
     fn mark_caller(&self) -> CallerMark {
         CallerMark {
-            entries: self.environment.entry_count(),
-            calls: self.call_stack.len(),
-            running: self.running_methods.len(),
-            nestings: self.method_nesting_stack.len(),
-            class_variable_homes: self.class_var_cref_stack.len(),
-            def_scopes: self.def_scope_stack.len(),
-            refinements: self.refinement_scopes.len(),
-            constant_homes: self.constant_homes.len(),
+            entries: self.environment.entry_count() as u32,
+            calls: self.call_stack.len() as u32,
+            running: self.running_methods.len() as u32,
+            nestings: self.method_nesting_stack.len() as u32,
+            class_variable_homes: self.class_var_cref_stack.len() as u32,
+            def_scopes: self.def_scope_stack.len() as u32,
+            refinements: self.refinement_scopes.len() as u32,
+            constant_homes: self.constant_homes.len() as u32,
             file: self.current_source_file.clone(),
             method_frame: self.current_method_frame,
             lexical_home: self.lexical_home_frame,
@@ -328,29 +328,32 @@ impl VirtualMachine {
     fn as_caller<T>(&mut self, caller: &CallerMark, make: impl FnOnce(&mut Self) -> T) -> T {
         let mut aside = std::mem::take(&mut self.set_aside);
         self.environment
-            .set_aside_above(caller.entries, &mut aside.entries);
+            .set_aside_above(caller.entries as usize, &mut aside.entries);
         aside
             .calls
-            .extend(above(&mut self.call_stack, caller.calls));
+            .extend(above(&mut self.call_stack, caller.calls as usize));
         aside
             .running
-            .extend(above(&mut self.running_methods, caller.running));
-        aside
-            .nestings
-            .extend(above(&mut self.method_nesting_stack, caller.nestings));
+            .extend(above(&mut self.running_methods, caller.running as usize));
+        aside.nestings.extend(above(
+            &mut self.method_nesting_stack,
+            caller.nestings as usize,
+        ));
         aside.class_variable_homes.extend(above(
             &mut self.class_var_cref_stack,
-            caller.class_variable_homes,
+            caller.class_variable_homes as usize,
         ));
         aside
             .def_scopes
-            .extend(above(&mut self.def_scope_stack, caller.def_scopes));
-        aside
-            .refinements
-            .extend(above(&mut self.refinement_scopes, caller.refinements));
-        aside
-            .constant_homes
-            .extend(above(&mut self.constant_homes, caller.constant_homes));
+            .extend(above(&mut self.def_scope_stack, caller.def_scopes as usize));
+        aside.refinements.extend(above(
+            &mut self.refinement_scopes,
+            caller.refinements as usize,
+        ));
+        aside.constant_homes.extend(above(
+            &mut self.constant_homes,
+            caller.constant_homes as usize,
+        ));
         let file = std::mem::replace(&mut self.current_source_file, caller.file.clone());
         let method_frame = std::mem::replace(&mut self.current_method_frame, caller.method_frame);
         let lexical_home = std::mem::replace(&mut self.lexical_home_frame, caller.lexical_home);

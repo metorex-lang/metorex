@@ -18,7 +18,7 @@ use crate::bytecode::unit::Unit;
 use crate::class::Class;
 use crate::error::{MetorexError, StackFrame};
 use crate::lexer::Position;
-use crate::object::{Method, Object, OptionView, View};
+use crate::object::{Method, Object, OptionView, PlainEntry, View};
 use crate::vm::units::Compiled;
 use std::rc::Rc;
 
@@ -123,12 +123,10 @@ impl VirtualMachine {
         positional == method.parameters.len()
             && self.tracepoints.is_empty()
             && self.coverage.is_none()
-            && method.body_facts.enters_plainly(|| {
-                plain(method)
-                    && (!made_from_a_block(method)
-                        || matches!(&*self.compiled_method(method),
-                            Compiled::Unit(unit) if block_body_enters_plainly(method, unit)))
-            })
+            && method
+                .body_facts
+                .plain_entry(|| self.plain_entry_of(method))
+                .is_some()
             && !self.any_refinement_active()
             && (stands_on_a_plain_object(receiver)
                 || known_native_miss(
@@ -138,6 +136,19 @@ impl VirtualMachine {
                     crate::class::method_state(),
                     native_answer_follows_class(class, receiver),
                 ))
+    }
+
+    /// What a plain call of `method` leaves out, or None when what the
+    /// method is keeps it from entering plainly.
+    fn plain_entry_of(&self, method: &Method) -> Option<PlainEntry> {
+        let from_a_block = made_from_a_block(method);
+        let compiled = plain(method).then(|| self.method_compiled(method))?;
+        (!from_a_block
+            || matches!(compiled, Compiled::Unit(unit) if block_body_enters_plainly(method, unit)))
+        .then(|| PlainEntry {
+            from_a_block,
+            ..entry_from(compiled)
+        })
     }
 
     /// Run `method`'s body for `receiver` with `arguments`, once
@@ -155,11 +166,8 @@ impl VirtualMachine {
         self.user_def_nesting += 1;
         let caller_depth = self.refinement_scopes.len();
         let compiled = self.method_compiled(&method);
-        let from_a_block = made_from_a_block(&method);
-        let entry = PlainEntry {
-            from_a_block,
-            ..PlainEntry::of(compiled)
-        };
+        let entry = method.body_facts.known_plain_entry();
+        let from_a_block = entry.from_a_block;
         if !entry.running_unpushed {
             self.push_running_method(&method, &class);
         }
@@ -190,18 +198,18 @@ impl VirtualMachine {
         if unrecorded.is_none() {
             self.park_last_match_and_line();
         }
-        let traced_receiver = receiver.clone();
-        let mut result = self.run_plain_body(&method, compiled, receiver, arguments, passed, entry);
+        let (mut result, traced_receiver) =
+            self.run_plain_body(&method, compiled, receiver, arguments, passed, entry);
         // A trace the body switched on hears the method return.
         if let Ok(value) = &result
-            && !self.tracepoints.is_empty()
+            && let Some(traced_receiver) = &traced_receiver
             && let Err(error) = self.fire_method_event(
                 "return",
                 crate::vm::tracepoint::TracedMethod {
                     name: &frame_names_for(&method, &class, &method.name, false).0,
                     method: &method,
                     found_on: &class,
-                    receiver: &traced_receiver,
+                    receiver: traced_receiver,
                 },
                 Some(value),
                 position,
@@ -301,7 +309,7 @@ impl VirtualMachine {
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
         entry: PlainEntry,
-    ) -> Result<Object, MetorexError> {
+    ) -> (Result<Object, MetorexError>, Option<Object>) {
         // A body from a block keeps the `block_given?` of the frame the
         // block was written in.
         let from_a_block = entry.from_a_block;
@@ -412,19 +420,22 @@ impl VirtualMachine {
             Some(opened) => self.close_method_frame(opened),
             None => {}
         }
-        // A trace the body switched on reads `binding` off the `return`
-        // event, which sees the method's own locals.
-        if !self.tracepoints.is_empty() {
+        // A trace the body switched on reads `binding` and `self` off the
+        // `return` event, which sees the method's own locals.
+        let traced_receiver = (!self.tracepoints.is_empty()).then(|| {
             self.traced_binding = self
                 .call_native_function("binding_kernel", Vec::new(), Position::new(0, 0, 0))
                 .ok();
-        }
+            self.environment()
+                .get(crate::scope::SELF)
+                .unwrap_or(Object::Nil)
+        });
         if unpushed {
             self.environment_mut().leave_unpushed_method_frame();
         } else {
             self.environment_mut().leave_frame();
         }
-        returned_to(frame, result)
+        (returned_to(frame, result), traced_receiver)
     }
 }
 
@@ -432,41 +443,19 @@ impl VirtualMachine {
 /// names as its home.
 const UNISSUED_FRAME: u64 = u64::MAX;
 
-/// What a plain call of a method can leave out, from the method's compiled
-/// body.
-#[derive(Clone, Copy, Default)]
-struct PlainEntry {
-    /// The body holds its locals in registers.
-    in_registers: bool,
-    /// The body makes no call by name, so its method frame can stay
-    /// unpushed.
-    frame_unpushed: bool,
-    /// The body reads none of the running-method, constant-nesting and
-    /// class-variable entries.
-    records_unpushed: bool,
-    /// The body reads neither the running-method nor the class-variable
-    /// entry.
-    running_unpushed: bool,
-    /// The method is one `define_method` made from a block.
-    from_a_block: bool,
-}
-
-impl PlainEntry {
-    /// What a method compiled to `compiled` lets a plain call of it leave
-    /// out.
-    fn of(compiled: &Compiled) -> Self {
-        let Compiled::Unit(unit) = compiled else {
-            return Self::default();
-        };
-        unit.plain_form()
-            .local_registers
-            .as_ref()
-            .map_or(Self::default(), |locals| Self {
-                in_registers: true,
-                frame_unpushed: locals.frame_unpushed,
-                records_unpushed: locals.records_unpushed,
-                running_unpushed: locals.running_unpushed,
-                from_a_block: false,
-            })
-    }
+/// What a method compiled to `compiled` lets a plain call of it leave out.
+fn entry_from(compiled: &Compiled) -> PlainEntry {
+    let Compiled::Unit(unit) = compiled else {
+        return PlainEntry::default();
+    };
+    unit.plain_form()
+        .local_registers
+        .as_ref()
+        .map_or(PlainEntry::default(), |locals| PlainEntry {
+            in_registers: true,
+            frame_unpushed: locals.frame_unpushed,
+            records_unpushed: locals.records_unpushed,
+            running_unpushed: locals.running_unpushed,
+            from_a_block: false,
+        })
 }

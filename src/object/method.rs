@@ -27,6 +27,25 @@ impl FrameNames {
 /// name of the class it was called through, which the frame is named for.
 pub type CachedFrameName = (Rc<str>, Rc<str>, Rc<str>, Option<Rc<str>>);
 
+/// What a plain call of a method can leave out, from the method's compiled
+/// body.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlainEntry {
+    /// The body holds its locals in registers.
+    pub in_registers: bool,
+    /// The body makes no call by name, so its method frame can stay
+    /// unpushed.
+    pub frame_unpushed: bool,
+    /// The body reads none of the running-method, constant-nesting and
+    /// class-variable entries.
+    pub records_unpushed: bool,
+    /// The body reads neither the running-method nor the class-variable
+    /// entry.
+    pub running_unpushed: bool,
+    /// The method is one `define_method` made from a block.
+    pub from_a_block: bool,
+}
+
 /// What a method's body says about the method, worked out on its first
 /// call. A copy starts empty, as `FrameNames` does.
 #[derive(Debug, Default)]
@@ -38,7 +57,7 @@ pub struct BodyFacts {
     takes_a_block: std::cell::OnceCell<bool>,
     reported_as_c: std::cell::OnceCell<bool>,
     plain_reader: std::cell::OnceCell<bool>,
-    enters_plainly: std::cell::OnceCell<bool>,
+    enters_plainly: std::cell::OnceCell<Option<PlainEntry>>,
     yields_only: std::cell::OnceCell<bool>,
     /// The name of the file the method was written in, as the machine
     /// shares it, with the encoding the file names, once a call entered it.
@@ -98,11 +117,21 @@ impl BodyFacts {
         self.called().entered_file.get_or_init(enter)
     }
 
-    /// Whether a call of the method can enter its body without the checks
-    /// for what may stand in front of it, as `found` answers the first time
-    /// it is asked.
-    pub fn enters_plainly(&self, found: impl FnOnce() -> bool) -> bool {
+    /// What a call of the method entering its body without the checks for
+    /// what may stand in front of it leaves out, or None when it cannot
+    /// enter so, as `found` answers the first time it is asked.
+    pub fn plain_entry(&self, found: impl FnOnce() -> Option<PlainEntry>) -> Option<PlainEntry> {
         *self.enters_plainly.get_or_init(found)
+    }
+
+    /// The `plain_entry` answer already found, which a call reads once its
+    /// check has said it enters plainly.
+    pub fn known_plain_entry(&self) -> PlainEntry {
+        self.enters_plainly
+            .get()
+            .copied()
+            .flatten()
+            .unwrap_or_default()
     }
 
     /// Whether the body reads the block it is called with only through
