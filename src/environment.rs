@@ -28,7 +28,7 @@ pub struct Environment {
 
     /// A method body's frame not pushed among the entries, which execution
     /// stands in above them until something needs it there.
-    unpushed: Option<Unpushed>,
+    unpushed: Unpushed,
 
     /// What each body frame marked as holding a block literal not made yet
     /// holds of it, innermost last.
@@ -37,9 +37,22 @@ pub struct Environment {
 
 #[derive(Debug)]
 struct Unpushed {
+    /// Whether execution stands in `frame`. While it does not, the frame
+    /// is idle, kept for the next body entered unpushed.
+    active: bool,
     frame: BodyFrame,
     /// The locals the frame is given once it is pushed.
     layout: Option<Rc<FrameLayout>>,
+}
+
+impl Unpushed {
+    fn idle() -> Self {
+        Unpushed {
+            active: false,
+            frame: BodyFrame::idle(),
+            layout: None,
+        }
+    }
 }
 
 /// One level of the stack: a scope, or a method's or block's body frame,
@@ -82,7 +95,7 @@ impl Environment {
             spare: RefCell::new(Vec::new()),
             frame_spares: FrameSpares::default(),
             handed: Vec::new(),
-            unpushed: None,
+            unpushed: Unpushed::idle(),
         }
     }
 
@@ -101,7 +114,7 @@ impl Environment {
             spare: RefCell::new(Vec::new()),
             frame_spares: FrameSpares::default(),
             handed: Vec::new(),
-            unpushed: None,
+            unpushed: Unpushed::idle(),
         }
     }
 
@@ -183,43 +196,58 @@ impl Environment {
         layout: Option<&Rc<FrameLayout>>,
     ) {
         self.push_unpushed();
-        let frame = BodyFrame::new(receiver, block, None, &mut self.frame_spares);
-        self.unpushed = Some(Unpushed {
-            frame,
-            layout: layout.cloned(),
-        });
+        self.unpushed.frame.enter_as_method(receiver, block);
+        self.unpushed.layout = layout.cloned();
+        self.unpushed.active = true;
     }
 
     /// Leave the frame `enter_unpushed_method_frame` entered, popping it
     /// when something pushed it.
     pub fn leave_unpushed_method_frame(&mut self) {
-        match self.unpushed.take() {
-            Some(unpushed) => {
-                if unpushed.frame.block_unmade() {
-                    self.handed.pop();
-                }
-                unpushed.frame.release(&mut self.frame_spares);
-            }
-            None => {
-                self.pop_entry();
-            }
+        if !self.unpushed.active {
+            self.pop_entry();
+            return;
+        }
+        self.unpushed.active = false;
+        self.unpushed.layout = None;
+        if self.unpushed.frame.leave_as_method() {
+            self.drop_handed();
         }
     }
 
     /// Push the unpushed method frame among the entries, given its locals,
     /// when there is one.
     fn push_unpushed(&mut self) {
-        if let Some(Unpushed { mut frame, layout }) = self.unpushed.take() {
-            if let Some(layout) = layout {
-                frame.lay_out(layout);
-            }
-            self.push_entry(frame);
+        if !self.unpushed.active {
+            return;
         }
+        self.unpushed.active = false;
+        let mut frame = std::mem::replace(&mut self.unpushed.frame, BodyFrame::idle());
+        if let Some(layout) = self.unpushed.layout.take() {
+            frame.lay_out(layout, &mut self.frame_spares);
+        }
+        self.push_entry(frame);
     }
 
     fn enter_frame(&mut self, frame: BodyFrame) {
         self.push_unpushed();
         self.push_entry(frame);
+    }
+
+    /// Let go of what the innermost frame holding a block literal not made
+    /// yet holds of it, where it lies.
+    fn drop_handed(&mut self) {
+        self.handed.truncate(self.handed.len().saturating_sub(1));
+    }
+
+    /// The method frame execution stands in unpushed, when it does.
+    fn unpushed(&self) -> Option<&Unpushed> {
+        self.unpushed.active.then_some(&self.unpushed)
+    }
+
+    /// `unpushed`, to write to.
+    fn unpushed_mut(&mut self) -> Option<&mut Unpushed> {
+        self.unpushed.active.then_some(&mut self.unpushed)
     }
 
     fn push_entry(&mut self, frame: BodyFrame) {
@@ -245,7 +273,7 @@ impl Environment {
 
     #[inline(always)]
     fn pop_entry(&mut self) -> bool {
-        debug_assert!(self.unpushed.is_none(), "an unpushed frame stands above");
+        debug_assert!(!self.unpushed.active, "an unpushed frame stands above");
         let above_root = self.entries.len() > 1;
         let Some(top) = self.entries.pop_if(|_| above_root) else {
             return false;
@@ -256,7 +284,7 @@ impl Environment {
             Entry::Method(entry) => {
                 let made = entry.scope.into_inner();
                 if entry.frame.block_unmade() {
-                    self.handed.pop();
+                    self.drop_handed();
                 }
                 entry.frame.release(&mut self.frame_spares);
                 match made {
@@ -301,7 +329,7 @@ impl Environment {
     /// holds its locals in `registers`, or with None, that it no longer
     /// does.
     pub fn hold_registers(&mut self, registers: Option<crate::scope::HeldRegisters>) {
-        if let Some(unpushed) = &mut self.unpushed {
+        if let Some(unpushed) = self.unpushed_mut() {
             unpushed.frame.hold_registers(registers);
         } else if let Some(Entry::Method(method)) = self.entries.last_mut() {
             method.frame.hold_registers(registers);
@@ -318,7 +346,7 @@ impl Environment {
     /// its own body's unit runs in it: a block, `eval`, or another
     /// method's body runs in a scope or frame of its own.
     fn bare_frame(&self) -> Option<&BodyFrame> {
-        if let Some(unpushed) = &self.unpushed {
+        if let Some(unpushed) = self.unpushed() {
             return Some(&unpushed.frame);
         }
         match self.entries.last() {
@@ -352,7 +380,7 @@ impl Environment {
     /// literal it was handed not made yet.
     /// The frame is left unpushed when it is.
     pub(crate) fn hold_handed_block(&mut self, handed: crate::vm::unmade_block::HandedBlock) {
-        if let Some(unpushed) = &mut self.unpushed {
+        if let Some(unpushed) = self.unpushed_mut() {
             unpushed.frame.mark_block_unmade(true);
         } else {
             let (frame, _) = self
@@ -441,7 +469,7 @@ impl Environment {
     /// unpushed method frame stands at the depth it is pushed at, which
     /// happens before anything enters above it.
     pub fn standing(&self) -> Standing {
-        if self.unpushed.is_some() {
+        if self.unpushed.active {
             return Standing::Depth(self.entries.len());
         }
         match self.entries.last() {
@@ -464,7 +492,7 @@ impl Environment {
     /// `layout`'s locals by place. A scope that does not runs the body's
     /// locals by name.
     pub fn hold_frame(&self, layout: &Rc<FrameLayout>) -> bool {
-        if let Some(unpushed) = &self.unpushed {
+        if let Some(unpushed) = self.unpushed() {
             return unpushed
                 .layout
                 .as_ref()
@@ -581,7 +609,7 @@ impl Environment {
 
     /// The current scope, borrowed rather than shared.
     pub fn current_scope_ref(&self) -> &Rc<RefCell<Scope>> {
-        debug_assert!(self.unpushed.is_none(), "an unpushed frame has no scope");
+        debug_assert!(!self.unpushed.active, "an unpushed frame has no scope");
         self.scope_of(self.entries.last().unwrap())
     }
 
@@ -593,7 +621,7 @@ impl Environment {
     /// Returns the current scope depth
     /// 0 = global scope, 1 = first nested scope, etc.
     pub fn current_depth(&self) -> usize {
-        self.depth + usize::from(self.unpushed.is_some())
+        self.depth + usize::from(self.unpushed.active)
     }
 
     /// `current_scope_ref`, for a write, which pushes an unpushed frame.

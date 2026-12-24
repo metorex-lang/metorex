@@ -495,12 +495,45 @@ impl BodyFrame {
     }
 
     /// Give a method body's frame made without locals `layout`'s, each
-    /// reserved for its assignment.
-    pub fn lay_out(&mut self, layout: Rc<FrameLayout>) {
-        self.locals
-            .get_mut()
-            .resize_with(layout.names.len(), || FrameLocal::Reserved(None));
+    /// reserved for its assignment, in a list taken from `spares`.
+    pub fn lay_out(&mut self, layout: Rc<FrameLayout>, spares: &mut FrameSpares) {
+        let locals = self.locals.get_mut();
+        if let Some(spare) = spares.locals.pop() {
+            *locals = spare;
+        }
+        locals.resize_with(layout.names.len(), || FrameLocal::Reserved(None));
         self.layout = Some(layout);
+    }
+
+    /// A frame standing for no body, for `enter_as_method` to enter.
+    pub fn idle() -> Self {
+        BodyFrame {
+            receiver: None,
+            block: None,
+            layout: None,
+            locals: RefCell::new(Vec::new()),
+            captured: None,
+            reserved: None,
+            named: RefCell::new(Vec::new()),
+            block_unmade: false,
+            registers: None,
+        }
+    }
+
+    /// Make an idle frame the frame of a method body run on `receiver`
+    /// with `block`, holding no locals.
+    pub fn enter_as_method(&mut self, receiver: Object, block: Option<Object>) {
+        self.receiver = Some(receiver);
+        self.block = block;
+    }
+
+    /// Make the frame `enter_as_method` entered idle again, answering
+    /// whether it held a block literal not made yet.
+    pub fn leave_as_method(&mut self) -> bool {
+        self.receiver = None;
+        self.block = None;
+        self.registers = None;
+        std::mem::take(&mut self.block_unmade)
     }
 
     /// Say where the running body holds its locals, or with None, that it

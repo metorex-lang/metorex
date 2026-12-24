@@ -155,9 +155,11 @@ impl VirtualMachine {
         self.user_def_nesting += 1;
         let caller_depth = self.refinement_scopes.len();
         let compiled = self.method_compiled(&method);
-        let entry = PlainEntry::of(compiled);
-        let handed = self.handed_literal.take();
         let from_a_block = made_from_a_block(&method);
+        let entry = PlainEntry {
+            from_a_block,
+            ..PlainEntry::of(compiled)
+        };
         if !entry.running_unpushed {
             self.push_running_method(&method, &class);
         }
@@ -193,14 +195,7 @@ impl VirtualMachine {
             self.park_last_match_and_line();
         }
         let traced_receiver = receiver.clone();
-        let mut result = self.run_plain_body(
-            &method,
-            compiled,
-            receiver,
-            arguments,
-            passed,
-            (entry, handed),
-        );
+        let mut result = self.run_plain_body(&method, compiled, receiver, arguments, passed, entry);
         // A trace the body switched on hears the method return.
         if let Ok(value) = &result
             && !self.tracepoints.is_empty()
@@ -226,8 +221,10 @@ impl VirtualMachine {
         }
         let left_unrecorded = self
             .call_stack
-            .pop()
-            .is_some_and(|frame| frame.runs_unrecorded());
+            .last()
+            .is_some_and(CallFrame::runs_unrecorded);
+        self.call_stack
+            .truncate(self.call_stack.len().saturating_sub(1));
         if !entry.records_unpushed {
             self.pop_nesting(from_a_block);
         }
@@ -307,11 +304,11 @@ impl VirtualMachine {
         self_value: Object,
         arguments: Vec<Object>,
         passed: Option<PassedKeywords>,
-        (entry, handed): (PlainEntry, Option<crate::vm::unmade_block::UnmadeBlock>),
+        entry: PlainEntry,
     ) -> Result<Object, MetorexError> {
         // A body from a block keeps the `block_given?` of the frame the
         // block was written in.
-        let from_a_block = made_from_a_block(method);
+        let from_a_block = entry.from_a_block;
         let block = self.pending_block.take().filter(|_| !from_a_block);
         let layout = match compiled {
             Compiled::Unit(unit) => unit.frame_layout.as_ref(),
@@ -337,6 +334,7 @@ impl VirtualMachine {
             self.environment_mut()
                 .enter_method_frame(self_value, block, layout);
         }
+        let handed = self.handed_literal.take();
         if !from_a_block && let Some(handed) = handed {
             self.environment_mut()
                 .hold_handed_block(crate::vm::unmade_block::HandedBlock::Unmade(handed));
@@ -437,6 +435,8 @@ struct PlainEntry {
     /// The body reads neither the running-method nor the class-variable
     /// entry.
     running_unpushed: bool,
+    /// The method is one `define_method` made from a block.
+    from_a_block: bool,
 }
 
 impl PlainEntry {
@@ -454,6 +454,7 @@ impl PlainEntry {
                 frame_unpushed: locals.frame_unpushed,
                 records_unpushed: locals.records_unpushed,
                 running_unpushed: locals.running_unpushed,
+                from_a_block: false,
             })
     }
 }
