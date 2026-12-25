@@ -59,7 +59,7 @@ impl VirtualMachine {
             self.invoke_native_stub(class, method, receiver, arguments, position)
         } else if self.enters_plainly(&class, &method, &receiver, &arguments, passed.as_ref()) {
             self.program_call_pending = false;
-            self.enter_plain_method(class, method, receiver, arguments, passed, position)
+            self.enter_plain(class, method, receiver, arguments, passed, position)
         } else {
             self.invoke_method_unguarded(class, method, receiver, arguments, passed, position)
         };
@@ -101,8 +101,7 @@ impl VirtualMachine {
         crate::vm::program::enter_nesting(position)?;
         let counted = self.start_counting_call(&class, &method, &receiver);
         self.program_call_pending = false;
-        let answered =
-            self.enter_plain_method(class, method, receiver, arguments, passed, position);
+        let answered = self.enter_plain(class, method, receiver, arguments, passed, position);
         crate::vm::program::leave_nesting();
         finish_counting_call(counted);
         answered

@@ -145,10 +145,234 @@ impl VirtualMachine {
         let compiled = plain(method).then(|| self.method_compiled(method))?;
         (!from_a_block
             || matches!(compiled, Compiled::Unit(unit) if block_body_enters_plainly(method, unit)))
-        .then(|| PlainEntry {
-            from_a_block,
-            ..entry_from(compiled)
+        .then(|| {
+            let entry = entry_from(compiled);
+            PlainEntry {
+                from_a_block,
+                lean: entry.in_registers
+                    && entry.frame_unpushed
+                    && entry.running_unpushed
+                    && method.provenance.captured_def_scope.is_empty(),
+                ..entry
+            }
         })
+    }
+
+    /// Run `method`'s body for `receiver` with `arguments` once
+    /// `enters_plainly` has said it can, through the lean entry when its
+    /// body and the keywords passed let it.
+    pub(super) fn enter_plain(
+        &mut self,
+        class: Rc<Class>,
+        method: Rc<Method>,
+        receiver: Object,
+        arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        let entry = method.body_facts.known_plain_entry();
+        if entry.lean
+            && passed
+                .as_ref()
+                .is_none_or(|held| held.sources.iter().all(Option::is_some))
+        {
+            self.enter_lean_method(class, method, receiver, arguments, passed, position, entry)
+        } else {
+            self.enter_plain_method(class, method, receiver, arguments, passed, position)
+        }
+    }
+
+    /// Run the body of a method whose entry is lean: it holds its locals
+    /// and any keywords passed in registers, runs on its caller's
+    /// running-code record, parked `$~` and refinement scopes, under no
+    /// frame id, class-variable home, or def scope of its own.
+    #[allow(clippy::too_many_arguments)]
+    fn enter_lean_method(
+        &mut self,
+        class: Rc<Class>,
+        method: Rc<Method>,
+        receiver: Object,
+        arguments: Vec<Object>,
+        passed: Option<PassedKeywords>,
+        position: Position,
+        entry: PlainEntry,
+    ) -> Result<Object, MetorexError> {
+        self.warn_block_the_method_ignores(&method, &class, position)?;
+        self.user_def_nesting += 1;
+        let from_a_block = entry.from_a_block;
+        if !entry.records_unpushed {
+            self.push_nesting(&method, from_a_block);
+        }
+        let unrecorded = UnrecordedBody {
+            records_below: self.running_code.len() as u32,
+            native_calls_before: std::mem::take(&mut self.native_calls_running),
+        };
+        let frame_file = self.frames_file();
+        let mut frame = CallFrame::method_named_later(Rc::clone(&method), class)
+            .entered_at(position.line as usize, position.column as usize)
+            .with_source_file(frame_file)
+            .unrecorded(Some(unrecorded));
+        frame.entered_from(self.environment.standing());
+        self.call_stack.push(frame);
+        let compiled = self.method_compiled(&method);
+        let block = self.pending_block.take().filter(|_| !from_a_block);
+        let layout = match compiled {
+            Compiled::Unit(unit) => unit.frame_layout.as_ref(),
+            Compiled::Refused(_) => None,
+        };
+        self.environment_mut()
+            .enter_unpushed_method_frame(receiver, block, layout);
+        if self.handed_literal.is_some()
+            && let Some(handed) = self.handed_literal.take()
+            && !from_a_block
+        {
+            self.environment_mut()
+                .hold_handed_block(crate::vm::unmade_block::HandedBlock::Unmade(handed));
+        }
+        let saved_file = self.enter_method_file(&method);
+        let result = match &passed {
+            Some(passed)
+                if !passed
+                    .sources
+                    .iter()
+                    .enumerate()
+                    .all(|(at, source)| *source == Some(at)) =>
+            {
+                self.run_with_keywords_declared_order(&method, compiled, &arguments, passed)
+            }
+            _ => self.run_plain_method_body(&method, compiled, &arguments),
+        };
+        if let Err(error) = &result {
+            self.trace_error_leaving_frame(error);
+        }
+        self.leave_method_file(saved_file);
+        let traced_receiver = (!self.tracepoints.is_empty()).then(|| self.read_traced_receiver());
+        self.environment_mut().leave_unpushed_method_frame();
+        let mut result = returned_to(UNISSUED_FRAME, result);
+        if let Some(receiver) = traced_receiver {
+            result = self.hear_lean_return(&method, result, receiver, position);
+        }
+        if result.is_err() {
+            return self.leave_lean_method_failing(result, position, entry, unrecorded);
+        }
+        let left_unrecorded = self
+            .call_stack
+            .last()
+            .is_some_and(CallFrame::runs_unrecorded);
+        self.call_stack
+            .truncate(self.call_stack.len().saturating_sub(1));
+        self.leave_lean_method(entry, left_unrecorded, unrecorded);
+        result
+    }
+
+    /// Put back what `enter_lean_method` changed after its call-stack entry
+    /// is gone.
+    fn leave_lean_method(
+        &mut self,
+        entry: PlainEntry,
+        left_unrecorded: bool,
+        unrecorded: UnrecordedBody,
+    ) {
+        if !entry.records_unpushed {
+            self.pop_nesting(entry.from_a_block);
+        }
+        self.user_def_nesting = self.user_def_nesting.saturating_sub(1);
+        if left_unrecorded {
+            self.native_calls_running = unrecorded.native_calls_before;
+        } else {
+            self.leave_running_code();
+        }
+    }
+
+    /// Leave a lean call whose body failed, naming its frame in the error.
+    #[cold]
+    fn leave_lean_method_failing(
+        &mut self,
+        result: Result<Object, MetorexError>,
+        position: Position,
+        entry: PlainEntry,
+        unrecorded: UnrecordedBody,
+    ) -> Result<Object, MetorexError> {
+        if let Err(error) = &result {
+            self.trace_error_leaving_frame(error);
+        }
+        let frame = self.call_stack.pop().expect("a lean call's entry");
+        let named = frame.shared_name().to_string();
+        self.leave_lean_method(entry, frame.runs_unrecorded(), unrecorded);
+        result.map_err(|error| {
+            error.with_stack_frame(StackFrame::new(named, position_to_location(position)))
+        })
+    }
+
+    /// Hold the `binding` a trace switched on in a body reads off the
+    /// `return` event, which sees the method's own locals, and answer the
+    /// body's `self` for the event.
+    #[cold]
+    fn read_traced_receiver(&mut self) -> Object {
+        self.traced_binding = self
+            .call_native_function("binding_kernel", Vec::new(), Position::new(0, 0, 0))
+            .ok();
+        self.environment()
+            .get(crate::scope::SELF)
+            .unwrap_or(Object::Nil)
+    }
+
+    /// Let a trace the lean body switched on hear the method return.
+    #[cold]
+    fn hear_lean_return(
+        &mut self,
+        method: &Rc<Method>,
+        result: Result<Object, MetorexError>,
+        receiver: Object,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        let Ok(value) = &result else {
+            return result;
+        };
+        let class = self
+            .call_stack
+            .last()
+            .and_then(CallFrame::plain_class)
+            .cloned()
+            .expect("a lean call's entry");
+        match self.fire_method_event(
+            "return",
+            crate::vm::tracepoint::TracedMethod {
+                name: &frame_names_for(method, &class, &method.name, false).0,
+                method,
+                found_on: &class,
+                receiver: &receiver,
+            },
+            Some(value),
+            position,
+        ) {
+            Ok(()) => result,
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Run `method`'s body with the keywords `passed` names written into
+    /// the registers after the positional arguments, in the order the
+    /// method declares them.
+    fn run_with_keywords_declared_order(
+        &mut self,
+        method: &Method,
+        compiled: &Compiled,
+        arguments: &[Object],
+        passed: &PassedKeywords,
+    ) -> Result<Object, MetorexError> {
+        let positional_end = arguments.len() - passed.count;
+        let keywords = &arguments[positional_end..];
+        let mut declared = Vec::with_capacity(arguments.len());
+        declared.extend_from_slice(&arguments[..positional_end]);
+        declared.extend(
+            passed
+                .sources
+                .iter()
+                .flatten()
+                .map(|at| keywords[*at].clone()),
+        );
+        self.run_plain_method_body(method, compiled, &declared)
     }
 
     /// Run `method`'s body for `receiver` with `arguments`, once
@@ -457,5 +681,6 @@ fn entry_from(compiled: &Compiled) -> PlainEntry {
             records_unpushed: locals.records_unpushed,
             running_unpushed: locals.running_unpushed,
             from_a_block: false,
+            lean: false,
         })
 }

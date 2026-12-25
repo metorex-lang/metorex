@@ -53,6 +53,20 @@ pub struct CallFrame {
     /// where the frame runs the scope itself rather than a block written in
     /// it, which is what tells `foo` from `block in foo`.
     block_depth: u32,
+    /// Where the code a frame other than a plain call's was written, when
+    /// it says.
+    scoping: Option<Box<Scoping>>,
+    /// The scope that was current when the frame was pushed.
+    entering_scope: Option<crate::environment::Standing>,
+    /// What the running-code record of a plain method entered without one
+    /// would hold, until a trace switched on while it runs gives it one.
+    unrecorded: Option<UnrecordedBody>,
+}
+
+/// Where the code a frame runs was written, which a block frame and some
+/// others carry and a plain call's frame reads from its method.
+#[derive(Debug, Clone, Default)]
+struct Scoping {
     /// The scope the block this frame runs was written in, for a block frame.
     written_in: Option<Rc<str>>,
     /// The class path of the module the running method was defined in, for
@@ -62,14 +76,8 @@ pub struct CallFrame {
     /// The class or module the method a block frame was written in was
     /// defined on.
     owner_class: Option<Rc<crate::class::Class>>,
-    /// The scope that was current when the frame was pushed.
-    entering_scope: Option<crate::environment::Standing>,
-    /// What a backtrace names the frame, where that is not its name: a
-    /// method `define_method` made from a block is named as the block.
+    /// What a backtrace names the frame, where that is not its name.
     label: Option<Rc<str>>,
-    /// What the running-code record of a plain method entered without one
-    /// would hold, until a trace switched on while it runs gives it one.
-    unrecorded: Option<UnrecordedBody>,
 }
 
 /// What a plain method's body entered without a running-code record sets
@@ -90,11 +98,8 @@ impl CallFrame {
             location: location.map(FrameLocation::Written),
             source_file: None,
             block_depth: 1,
-            written_in: None,
-            owner_path: None,
-            owner_class: None,
+            scoping: None,
             entering_scope: None,
-            label: None,
             unrecorded: None,
         }
     }
@@ -117,11 +122,8 @@ impl CallFrame {
             location: location.map(FrameLocation::Written),
             source_file: None,
             block_depth: 0,
-            written_in: None,
-            owner_path: None,
-            owner_class: None,
+            scoping: None,
             entering_scope: None,
-            label: None,
             unrecorded: None,
         }
     }
@@ -141,11 +143,8 @@ impl CallFrame {
             location: None,
             source_file: None,
             block_depth: 0,
-            written_in: None,
-            owner_path: None,
-            owner_class: None,
+            scoping: None,
             entering_scope: None,
-            label: None,
             unrecorded: None,
         }
     }
@@ -180,18 +179,27 @@ impl CallFrame {
             location: None,
             source_file: None,
             block_depth: 0,
-            written_in: None,
-            owner_path: None,
-            owner_class: None,
+            scoping: None,
             entering_scope: None,
-            label: None,
             unrecorded: None,
+        }
+    }
+
+    /// Set the part of the frame's scoping `field` picks to `value`, making
+    /// the scoping only for a value to hold.
+    fn set_scoping<T>(&mut self, value: Option<T>, field: fn(&mut Scoping) -> &mut Option<T>) {
+        match (&mut self.scoping, value) {
+            (Some(scoping), value) => *field(scoping) = value,
+            (None, None) => {}
+            (scoping @ None, Some(value)) => {
+                *field(scoping.get_or_insert_with(Box::default)) = Some(value);
+            }
         }
     }
 
     /// Name the frame in backtraces by `label` when there is one.
     pub fn labeled(mut self, label: Option<Rc<str>>) -> Self {
-        self.label = label;
+        self.set_scoping(label, |scoping| &mut scoping.label);
         self
     }
 
@@ -217,7 +225,7 @@ impl CallFrame {
     pub fn label(&self) -> Option<&str> {
         match &self.naming {
             Naming::Later { method, .. } => method.provenance.block_label.as_deref(),
-            Naming::Made(..) => self.label.as_deref(),
+            Naming::Made(..) => self.scoping.as_ref()?.label.as_deref(),
         }
     }
 
@@ -230,6 +238,14 @@ impl CallFrame {
     pub(crate) fn plain_method(&self) -> Option<&Rc<crate::object::Method>> {
         match &self.naming {
             Naming::Later { method, .. } => Some(method),
+            Naming::Made(..) => None,
+        }
+    }
+
+    /// The class a plain call's frame found its method on.
+    pub(crate) fn plain_class(&self) -> Option<&Rc<crate::class::Class>> {
+        match &self.naming {
+            Naming::Later { class, .. } => Some(class),
             Naming::Made(..) => None,
         }
     }
@@ -300,18 +316,18 @@ impl CallFrame {
 
     /// Say which scope the block this frame runs was written in.
     pub fn written_in_scope(mut self, scope: Option<impl Into<Rc<str>>>) -> Self {
-        self.written_in = scope.map(Into::into);
+        self.set_scoping(scope.map(Into::into), |scoping| &mut scoping.written_in);
         self
     }
 
     /// The scope the block this frame runs was written in.
     pub fn written_in(&self) -> Option<&str> {
-        self.written_in.as_deref()
+        self.scoping.as_ref()?.written_in.as_deref()
     }
 
     /// `written_in`, shared rather than borrowed.
     pub fn written_in_shared(&self) -> Option<&Rc<str>> {
-        self.written_in.as_ref()
+        self.scoping.as_ref()?.written_in.as_ref()
     }
 
     /// `name`, shared rather than borrowed.
@@ -321,26 +337,32 @@ impl CallFrame {
 
     /// Say which module the running method was defined in, by class path.
     pub fn owned_by(mut self, owner_path: Option<impl Into<Rc<str>>>) -> Self {
-        self.owner_path = owner_path.map(Into::into);
+        self.set_scoping(owner_path.map(Into::into), |scoping| {
+            &mut scoping.owner_path
+        });
         self
     }
 
     pub fn owned_by_class(mut self, owner_class: Option<Rc<crate::class::Class>>) -> Self {
-        self.owner_class = owner_class;
+        self.set_scoping(owner_class, |scoping| &mut scoping.owner_class);
         self
     }
 
     /// The class or module the method a block frame was written in was
     /// defined on.
     pub fn owner_class(&self) -> Option<&Rc<crate::class::Class>> {
-        self.owner_class.as_ref()
+        self.scoping.as_ref()?.owner_class.as_ref()
     }
 
     /// The class path of the module the running method was defined in. A
     /// plain call's frame reads it from its method when asked. A singleton
     /// method has none.
     pub fn owner_path(&self) -> Option<Rc<str>> {
-        if let Some(path) = &self.owner_path {
+        if let Some(path) = self
+            .scoping
+            .as_ref()
+            .and_then(|scoping| scoping.owner_path.as_ref())
+        {
             return Some(Rc::clone(path));
         }
         let method = self.plain_method()?;

@@ -225,6 +225,18 @@ fn a_body_run_without_a_frame_id_lets_a_yielded_block_return_from_where_it_was_w
 }
 
 #[test]
+fn a_lean_body_takes_keywords_in_any_order_names_itself_in_a_backtrace_and_returns_to_a_trace() {
+    let (interpreted, compiled) = interpreted_and_compiled("lean_entries");
+    let pass = "[7, 7]\n\
+                [\"divided by 0\", \"Sums#divide\"]\n\
+                10\n\
+                [[:through, 10]]\n\
+                42\n";
+    assert_eq!(interpreted, pass.repeat(2));
+    assert_eq!(compiled, interpreted);
+}
+
+#[test]
 fn a_body_that_cannot_set_the_last_match_keeps_its_callers_and_gives_a_trace_its_return() {
     let (interpreted, compiled) = interpreted_and_compiled("bodies_without_running_code");
     let pass = "\"all\"\n\

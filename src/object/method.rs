@@ -44,6 +44,10 @@ pub struct PlainEntry {
     pub running_unpushed: bool,
     /// The method is one `define_method` made from a block.
     pub from_a_block: bool,
+    /// The body holds its locals in registers, makes no call by name,
+    /// reads neither the running-method nor the class-variable entry, and
+    /// runs under no def scope its block was written in.
+    pub lean: bool,
 }
 
 /// What a method's body says about the method, worked out on its first

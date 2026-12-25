@@ -226,5 +226,5 @@ fn execute_file_fails_on_nonexistent_file() {
 
 #[test]
 fn a_call_stack_entry_fits_in_its_byte_budget() {
-    assert_eq!(std::mem::size_of::<CallFrame>(), 184);
+    assert_eq!(std::mem::size_of::<CallFrame>(), 136);
 }
