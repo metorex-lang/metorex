@@ -21,8 +21,29 @@ pub enum FrameKind {
 /// Where a frame was entered from.
 #[derive(Debug, Clone)]
 enum FrameLocation {
-    Written(String),
-    At { line: usize, column: usize },
+    /// A location written out, with the line read off its end once.
+    Written {
+        text: Box<str>,
+        line: Option<u32>,
+    },
+    At {
+        line: u32,
+        column: u32,
+    },
+}
+
+impl FrameLocation {
+    /// The location `text` writes out, with the line it ends with.
+    fn written(text: String) -> Self {
+        let mut parts = text.rsplit(':');
+        let line = parts
+            .next()
+            .and_then(|last| last.parse().ok().or_else(|| parts.next()?.parse().ok()));
+        FrameLocation::Written {
+            text: text.into_boxed_str(),
+            line,
+        }
+    }
 }
 
 /// A frame's name and kind, or the method and class they are made from
@@ -95,7 +116,7 @@ impl CallFrame {
     pub fn new(name: impl Into<Rc<str>>, location: Option<String>) -> Self {
         Self {
             naming: Naming::Made(name.into(), FrameKind::Block),
-            location: location.map(FrameLocation::Written),
+            location: location.map(FrameLocation::written),
             source_file: None,
             block_depth: 1,
             scoping: None,
@@ -119,7 +140,7 @@ impl CallFrame {
                     defined: defined.into(),
                 },
             ),
-            location: location.map(FrameLocation::Written),
+            location: location.map(FrameLocation::written),
             source_file: None,
             block_depth: 0,
             scoping: None,
@@ -242,6 +263,30 @@ impl CallFrame {
         }
     }
 
+    /// What tells this frame's name and kind from another's without making
+    /// its name: the method and class a plain call's frame names itself
+    /// from, or the name another frame holds, with the block depth.
+    pub(crate) fn identity(&self) -> (usize, usize, u32) {
+        match &self.naming {
+            Naming::Made(name, _) => (name.as_ptr() as usize, 0, self.block_depth),
+            Naming::Later { method, class, .. } => (
+                Rc::as_ptr(method) as usize,
+                Rc::as_ptr(class) as usize,
+                self.block_depth,
+            ),
+        }
+    }
+
+    /// Whether the frame runs a method's own body rather than a block in
+    /// it, read from a plain call's method without making its name.
+    pub(crate) fn runs_a_method_body(&self) -> bool {
+        self.block_depth == 0
+            && match &self.naming {
+                Naming::Later { .. } => true,
+                Naming::Made(_, kind) => matches!(kind, FrameKind::Method { .. }),
+            }
+    }
+
     /// The class a plain call's frame found its method on.
     pub(crate) fn plain_class(&self) -> Option<&Rc<crate::class::Class>> {
         match &self.naming {
@@ -258,7 +303,7 @@ impl CallFrame {
     /// Return the optional source location.
     pub fn location(&self) -> Option<std::borrow::Cow<'_, str>> {
         self.location.as_ref().map(|location| match location {
-            FrameLocation::Written(text) => std::borrow::Cow::Borrowed(text.as_str()),
+            FrameLocation::Written { text, .. } => std::borrow::Cow::Borrowed(&**text),
             FrameLocation::At { line, column } => {
                 std::borrow::Cow::Owned(format!("{line}:{column}"))
             }
@@ -268,12 +313,8 @@ impl CallFrame {
     /// The line the frame was entered from, when the frame records one.
     pub fn call_line(&self) -> Option<u32> {
         match self.location.as_ref()? {
-            FrameLocation::At { line, .. } => u32::try_from(*line).ok(),
-            FrameLocation::Written(text) => {
-                let mut parts = text.rsplit(':');
-                let last = parts.next()?;
-                last.parse().ok().or_else(|| parts.next()?.parse().ok())
-            }
+            FrameLocation::At { line, .. } => Some(*line),
+            FrameLocation::Written { line, .. } => *line,
         }
     }
 
@@ -281,14 +322,17 @@ impl CallFrame {
     /// Record where the frame was entered from, which is what pairs a
     /// backtrace entry with the frame that made the call.
     pub fn with_location(mut self, location: Option<String>) -> Self {
-        self.location = location.map(FrameLocation::Written);
+        self.location = location.map(FrameLocation::written);
         self
     }
 
     /// Record that the frame was entered from `line` and `column`, which
     /// `location` writes out as `line:column` when it is read.
     pub fn entered_at(mut self, line: usize, column: usize) -> Self {
-        self.location = Some(FrameLocation::At { line, column });
+        self.location = Some(FrameLocation::At {
+            line: line as u32,
+            column: column as u32,
+        });
         self
     }
 

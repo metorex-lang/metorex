@@ -253,6 +253,10 @@ string's bytes, so the cost of one return grows with the number of buffers
 handed out over the run. The most frequent call path is
 `Liquid::For#render_segment -> Hash#key? (native)`, 39,760 calls.
 
+`carry_changes_in` has since been changed to compare only the strings
+handed to C whose bytes changed while Ruby code ran, which each such string
+logs when it changes. liquid-c then ran in 1.15s and erubi-rails in 19.94s.
+
 ### protoboeuf-encode
 
 | Function | Share |

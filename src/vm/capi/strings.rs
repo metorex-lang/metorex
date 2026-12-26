@@ -30,6 +30,8 @@ struct Buffer {
     area: Vec<u8>,
     handed: Vec<u8>,
     external: Option<*mut c_char>,
+    /// The address of the string the buffer holds the bytes of.
+    address: usize,
     /// How many changes to strings had been made when `handed` was last
     /// checked against the string. While none has been made since, the
     /// string still holds `handed`.
@@ -51,6 +53,7 @@ impl Buffer {
             area,
             handed: current,
             external: None,
+            address: 0,
             checked_at: crate::object::string_value::string_changes_made(),
         }
     }
@@ -84,9 +87,9 @@ thread_local! {
     /// For each call into C running, the strings whose buffers it was
     /// handed, which are compared with their strings when it returns.
     static HANDED_IN_FRAME: RefCell<Vec<HashSet<Value>>> = const { RefCell::new(Vec::new()) };
-    /// How many changes to strings the buffers had seen when they were last
-    /// brought up to date with their strings.
-    static CHANGES_SEEN: Cell<u64> = const { Cell::new(0) };
+    /// The VALUE of each string with a buffer, by the string's address.
+    static HANDED_ADDRESSES: RefCell<crate::fast_hash::AddressMap<usize, Value>> =
+        RefCell::new(Default::default());
     /// The bytes copied into buffers since a collection was last asked for.
     static BYTES_COPIED: Cell<usize> = const { Cell::new(0) };
 }
@@ -109,7 +112,14 @@ fn count_bytes_copied(count: usize) {
 
 /// Let go of the buffer of a string C no longer reaches.
 pub(super) fn forget(string: Value) {
-    BUFFERS.with(|held| held.borrow_mut().remove(&string));
+    if let Some(buffer) = BUFFERS.with(|held| held.borrow_mut().remove(&string)) {
+        HANDED_ADDRESSES.with(|addresses| {
+            let mut addresses = addresses.borrow_mut();
+            if addresses.get(&buffer.address) == Some(&string) {
+                addresses.remove(&buffer.address);
+            }
+        });
+    }
     HANDED_SINCE_CROSSING.with(|held| held.borrow_mut().remove(&string));
     HANDED_IN_FRAME.with(|held| {
         for frame in held.borrow_mut().iter_mut() {
@@ -257,32 +267,33 @@ fn carry_write_back(value: Value, buffer: &mut Buffer) {
         return;
     }
     if let Some(string) = held_string(&to_object(value)) {
-        store_bytes_in_sync(&string, &buffer.area[..length]);
+        store_bytes(&string, &buffer.area[..length]);
     }
     buffer.handed.copy_from_slice(&buffer.area[..length]);
 }
 
-/// Puts what C wrote in `string`, a change its buffer already holds.
-fn store_bytes_in_sync(string: &StringValue, bytes: &[u8]) {
-    let before = crate::object::string_value::string_changes_made();
-    store_bytes(string, bytes);
-    if CHANGES_SEEN.with(Cell::get) == before {
-        CHANGES_SEEN.with(|seen| seen.set(crate::object::string_value::string_changes_made()));
-    }
-}
-
-/// Carries what Ruby code changed in each string into its buffer, once it
-/// has run and control is back with C. When no string changed while it ran
-/// there is nothing to carry.
+/// Carries what Ruby code changed in each string handed to C into its
+/// buffer, once it has run and control is back with C. Only the strings
+/// logged as changed are compared, and an address a freed string left
+/// behind names no buffer or another string, which is passed over.
 pub(super) fn carry_changes_in() {
-    let changes = crate::object::string_value::string_changes_made();
-    if CHANGES_SEEN.with(Cell::get) == changes {
+    let changed = crate::object::string_value::take_strings_changed_while_handed();
+    if changed.is_empty() {
         return;
     }
-    CHANGES_SEEN.with(|seen| seen.set(changes));
+    let values: Vec<Value> = HANDED_ADDRESSES.with(|addresses| {
+        let addresses = addresses.borrow();
+        changed
+            .iter()
+            .filter_map(|address| addresses.get(address).copied())
+            .collect()
+    });
     BUFFERS.with(|buffers| {
-        for (value, buffer) in buffers.borrow_mut().iter_mut() {
-            if let Some(string) = held_string(&to_object(*value))
+        let mut buffers = buffers.borrow_mut();
+        for value in values {
+            if let Some(buffer) = buffers.get_mut(&value)
+                && let Some(string) = held_string(&to_object(value))
+                && Rc::as_ptr(&string) as usize == buffer.address
                 && *string.bytes() != buffer.handed[..]
             {
                 buffer.take(binary_bytes(&string), terminator_length(&string));
@@ -306,9 +317,15 @@ fn with_buffer<T>(string: Value, with: impl FnOnce(&mut Buffer, &StringValue) ->
     });
     BUFFERS.with(|buffers| {
         let mut buffers = buffers.borrow_mut();
-        let buffer = buffers
-            .entry(string)
-            .or_insert_with(|| Buffer::holding(binary_bytes(&held), terminator));
+        let buffer = buffers.entry(string).or_insert_with(|| {
+            let address = Rc::as_ptr(&held) as usize;
+            held.mark_handed_to_c();
+            HANDED_ADDRESSES.with(|addresses| addresses.borrow_mut().insert(address, string));
+            Buffer {
+                address,
+                ..Buffer::holding(binary_bytes(&held), terminator)
+            }
+        });
         if buffer.checked_at != changes {
             let current = binary_bytes(&held);
             if buffer.handed != current {
@@ -389,7 +406,7 @@ pub extern "C-unwind" fn rb_str_set_len(string: Value, length: i64) {
         let length = length as usize;
         buffer.area[length..length + terminator].fill(0);
         let kept = buffer.area[..length].to_vec();
-        store_bytes_in_sync(held, &kept);
+        store_bytes(held, &kept);
         buffer.handed = kept;
         buffer.external = None;
     });
@@ -425,7 +442,7 @@ pub(super) fn static_string(text: *const c_char, length: i64, encoding: &str) ->
     held.set_encoding(encoding.to_string());
     let bytes = binary_bytes(&held);
     held.clear_bytes();
-    store_bytes_in_sync(&held, &bytes);
+    store_bytes(&held, &bytes);
     with_buffer(made, |buffer, _| {
         buffer.external = Some(text as *mut c_char)
     });

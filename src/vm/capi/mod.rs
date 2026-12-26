@@ -194,10 +194,11 @@ pub(crate) fn enter<T>(
     let outer_method = RUNNING_METHOD.with(|held| held.replace(caller.method));
     C_FRAMES.with(|frames| frames.set(frames.get() + 1));
     strings::enter_frame();
+    arrays::enter_frame();
     let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(call));
     C_FRAMES.with(|frames| frames.set(frames.get() - 1));
     strings::leave_frame();
-    arrays::carry_element_writes_back();
+    arrays::leave_frame();
     flags::carry_flag_writes_back();
     CALLED_WITH_BLOCK.with(|held| held.replace(outer_block));
     BLOCK_FROM_AMPERSAND.with(|held| held.set(outer_ampersand));

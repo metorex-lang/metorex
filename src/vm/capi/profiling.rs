@@ -45,6 +45,16 @@ static LINES: [AtomicU32; FRAME_SLOTS] = [const { AtomicU32::new(0) }; FRAME_SLO
 /// How many depths hold a frame now.
 static DEPTH: AtomicUsize = AtomicUsize::new(0);
 
+/// What a depth was last written for: the identity of its call frame, how
+/// many running methods the method frames up to it took, and whether each
+/// that needed one found it.
+#[derive(Clone, Copy)]
+struct Written {
+    identity: (usize, usize, u32),
+    used: usize,
+    lined_up: bool,
+}
+
 /// What a frame object stands for.
 struct FrameDetails {
     label: String,
@@ -58,9 +68,8 @@ thread_local! {
     static FRAME_OBJECTS: RefCell<HashMap<(String, Option<String>), Value>> = RefCell::new(HashMap::new());
     /// What each frame object stands for.
     static DETAILS: RefCell<HashMap<Value, FrameDetails>> = RefCell::new(HashMap::new());
-    /// Which call frame each depth was last written for, by the address of
-    /// its name and how many blocks deep it is.
-    static WRITTEN_FOR: RefCell<Vec<(usize, u32)>> = const { RefCell::new(Vec::new()) };
+    /// What each depth was last written for.
+    static WRITTEN_FOR: RefCell<Vec<Written>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Whether a profiler has registered a job.
@@ -335,27 +344,6 @@ impl VirtualMachine {
         Ok(())
     }
 
-    /// The line each method frame's `def` is on, innermost last. A plain
-    /// call's frame holds its method. Every other method frame has the
-    /// running method at its place among those still running, and when
-    /// the two do not line up there are no lines.
-    fn definition_lines(&self) -> Option<Vec<Option<u32>>> {
-        let mut running = self.running_methods.iter().peekable();
-        let lines = self
-            .call_stack
-            .iter()
-            .filter(|frame| runs_a_method_body(frame))
-            .map(|frame| match frame.plain_method() {
-                Some(method) => {
-                    running.next_if(|record| std::rc::Rc::ptr_eq(&record.method, method));
-                    Some(definition_line(method))
-                }
-                None => running.next().map(|record| definition_line(&record.method)),
-            })
-            .collect::<Option<Vec<_>>>()?;
-        running.next().is_none().then_some(lines)
-    }
-
     /// Write each frame running at its depth, with the line it is at, and
     /// the depth itself. Depth zero is the code the program started in, and
     /// a frame's line and file are those of the call the frame above it
@@ -366,24 +354,67 @@ impl VirtualMachine {
         if depth + 1 > FRAME_SLOTS {
             return;
         }
-        let current_file = self.current_source_file.as_deref().map(str::to_string);
-        let definition_lines = self.definition_lines();
-        let mut methods_below = 0;
-        let mut identities = Vec::with_capacity(depth + 1);
-        identities.push((0, 0));
-        for frame in self.call_stack.iter() {
-            identities.push((frame.name().as_ptr() as usize, frame.block_depth()));
-        }
+        let identity = |slot: usize| match slot {
+            0 => (0, 0, 0),
+            _ => self.call_stack[slot - 1].identity(),
+        };
         let first_changed = WRITTEN_FOR.with(|written| {
             let written = written.borrow();
             (0..=depth)
                 .find(|slot| {
-                    written.get(*slot) != Some(&identities[*slot])
+                    written.get(*slot).map(|held| held.identity) != Some(identity(*slot))
                         || FRAMES[*slot].load(Ordering::Acquire) == 0
                 })
                 .unwrap_or(depth + 1)
         });
-        for slot in 0..=depth {
+        for (slot, above) in self.call_stack.iter().enumerate() {
+            LINES[slot].store(above.call_line().unwrap_or(0), Ordering::Release);
+        }
+        LINES[depth].store(position.line, Ordering::Release);
+        if first_changed <= depth {
+            self.write_changed_frames(position, first_changed);
+        }
+        WRITTEN_FOR.with(|written| written.borrow_mut().truncate(depth + 1));
+        DEPTH.store(depth + 1, Ordering::Release);
+    }
+
+    /// Write the frame object at each depth from `first_changed` up, whose
+    /// frame differs from the one written there before.
+    fn write_changed_frames(&mut self, position: Position, first_changed: usize) {
+        let depth = self.call_stack.len();
+        let current_file = self.current_source_file.as_deref().map(str::to_string);
+        let below = WRITTEN_FOR.with(|written| {
+            first_changed
+                .checked_sub(1)
+                .and_then(|slot| written.borrow().get(slot).copied())
+        });
+        let (mut used, mut lined_up) = below.map_or((0, true), |slot| (slot.used, slot.lined_up));
+        let mut written = Vec::with_capacity(depth + 1 - first_changed);
+        let mut definition_lines = Vec::with_capacity(depth + 1 - first_changed);
+        for slot in first_changed..=depth {
+            let mut definition_line = None;
+            let identity = match slot {
+                0 => (0, 0, 0),
+                _ => {
+                    let frame = &self.call_stack[slot - 1];
+                    if frame.runs_a_method_body() {
+                        definition_line = self.definition_line_of(frame, &mut used, &mut lined_up);
+                    }
+                    frame.identity()
+                }
+            };
+            definition_lines.push(definition_line);
+            written.push(Written {
+                identity,
+                used,
+                lined_up,
+            });
+        }
+        // The running methods line up with the method frames only when each
+        // frame found its own and none is left over.
+        let lined_up = lined_up && used == self.running_methods.len();
+        for (slot, definition_line) in (first_changed..=depth).zip(definition_lines) {
+            let definition_line = definition_line.filter(|_| lined_up);
             let (line, path) = if slot < depth {
                 let above = &self.call_stack[slot];
                 (
@@ -396,39 +427,62 @@ impl VirtualMachine {
             } else {
                 (position.line, current_file.clone())
             };
-            let definition_line = if slot > 0 && runs_a_method_body(&self.call_stack[slot - 1]) {
-                methods_below += 1;
-                definition_lines
-                    .as_ref()
-                    .and_then(|lines| lines.get(methods_below - 1).copied().flatten())
+            let label = if slot == 0 {
+                "<main>".to_string()
             } else {
-                None
+                crate::vm::native_functions::frame_label_at(&[&self.call_stack[slot - 1]], 0)
             };
-            if slot >= first_changed {
-                let label = if slot == 0 {
-                    "<main>".to_string()
+            // The code the program started in reads as a frame of its own
+            // only where no frame stands for it.
+            let frame = if slot == 1 && label == "<main>" {
+                0
+            } else {
+                // A file's own code starts at its first line.
+                let first_line = if label == "<main>" || label == "<top (required)>" {
+                    1
                 } else {
-                    crate::vm::native_functions::frame_label_at(&[&self.call_stack[slot - 1]], 0)
+                    definition_line.unwrap_or(line)
                 };
-                // The code the program started in reads as a frame of its
-                // own only where no frame stands for it.
-                let frame = if slot == 1 && label == "<main>" {
-                    0
-                } else {
-                    // A file's own code starts at its first line.
-                    let first_line = if label == "<main>" || label == "<top (required)>" {
-                        1
-                    } else {
-                        definition_line.unwrap_or(line)
-                    };
-                    self.frame_object(label, path, first_line)
-                };
-                FRAMES[slot].store(frame, Ordering::Release);
-            }
-            LINES[slot].store(line, Ordering::Release);
+                self.frame_object(label, path, first_line)
+            };
+            FRAMES[slot].store(frame, Ordering::Release);
         }
-        WRITTEN_FOR.with(|written| *written.borrow_mut() = identities);
-        DEPTH.store(depth + 1, Ordering::Release);
+        WRITTEN_FOR.with(|held| {
+            let mut held = held.borrow_mut();
+            held.truncate(first_changed);
+            held.extend(written);
+        });
+    }
+
+    /// The line the `def` of the method `frame` runs is on. A plain call's
+    /// frame holds its method, and takes the running method at `used` when
+    /// it is that method. Every other method frame takes the running method
+    /// at `used`, and with none there the frames no longer line up.
+    fn definition_line_of(
+        &self,
+        frame: &crate::vm::CallFrame,
+        used: &mut usize,
+        lined_up: &mut bool,
+    ) -> Option<u32> {
+        let running = self.running_methods.get(*used);
+        match frame.plain_method() {
+            Some(method) => {
+                if running.is_some_and(|record| std::rc::Rc::ptr_eq(&record.method, method)) {
+                    *used += 1;
+                }
+                definition_line(method)
+            }
+            None => match running {
+                Some(record) => {
+                    *used += 1;
+                    definition_line(&record.method)
+                }
+                None => {
+                    *lined_up = false;
+                    None
+                }
+            },
+        }
     }
 }
 
@@ -459,16 +513,10 @@ impl VirtualMachine {
     }
 }
 
-/// Whether `frame` runs a method's own body. A block's frame carries the kind
-/// of the method it was written in, one block deeper.
 /// The line a method's `def` is on, when it has one.
 fn definition_line(method: &crate::object::Method) -> Option<u32> {
     method
         .source_location
         .as_ref()
         .and_then(|location| u32::try_from(location.line).ok())
-}
-
-fn runs_a_method_body(frame: &crate::vm::CallFrame) -> bool {
-    matches!(frame.kind(), crate::vm::FrameKind::Method { .. }) && frame.block_depth() == 0
 }

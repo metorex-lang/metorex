@@ -33,6 +33,12 @@ static VALUE write_then_yield(VALUE self, VALUE string) {
   bytes[2] = 'Z';
   return rb_str_new(bytes, RSTRING_LEN(string));
 }
+static VALUE read_after_yield(VALUE self, VALUE string) {
+  const char *bytes = RSTRING_PTR(string);
+  long length = RSTRING_LEN(string);
+  rb_yield(string);
+  return rb_str_new(bytes, length);
+}
 static VALUE static_pointer(VALUE self) {
   static const char text[] = "constant";
   VALUE made = rb_utf8_str_new_static(text, 8);
@@ -153,6 +159,7 @@ void Init_c_strings(void) {
   rb_define_method(cls, "resize", resize, 2);
   rb_define_method(cls, "buf_new", buf_new, 1);
   rb_define_method(cls, "write_then_yield", write_then_yield, 1);
+  rb_define_method(cls, "read_after_yield", read_after_yield, 1);
   rb_define_method(cls, "static_pointer", static_pointer, 0);
   rb_define_method(cls, "usascii_literal", usascii_literal, 0);
   rb_define_method(cls, "constructors", constructors, 0);

@@ -1,8 +1,8 @@
 //! The elements of an Array as C reads and writes them through `RARRAY_PTR`
 //! and `RARRAY_LEN`, and Arrays C builds. C is handed a copy of the elements'
 //! VALUEs that metorex holds until the same Array is asked for again with
-//! different elements. What C writes there is carried back into the Array
-//! whenever control leaves C.
+//! different elements. What C writes there while the call into C it was
+//! handed to runs is carried back into the Array whenever control leaves C.
 
 use super::calls::{call, class_name_of};
 use super::values::{QNIL, Value, objects_from, to_object, to_value};
@@ -10,6 +10,7 @@ use super::{called_from, raise};
 use crate::object::Object;
 use crate::object::{OptionView, View};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 /// The VALUEs handed to C for one Array, and the VALUEs they were when C
@@ -22,20 +23,45 @@ struct Buffer {
 
 thread_local! {
     static BUFFERS: RefCell<crate::fast_hash::AddressMap<Value, Buffer>> = RefCell::new(Default::default());
+    /// For each call into C running, the Arrays whose buffers it was handed,
+    /// after the Arrays handed out while no call into C ran.
+    static HANDED_IN_FRAME: RefCell<Vec<HashSet<Value>>> = RefCell::new(vec![HashSet::new()]);
 }
 
-/// Carries what C wrote into each buffer back into its Array.
+/// Start counting the buffers a call into C is handed.
+pub(super) fn enter_frame() {
+    HANDED_IN_FRAME.with(|held| held.borrow_mut().push(HashSet::new()));
+}
+
+/// Carry back what C wrote into the buffers handed out, and stop counting
+/// the ones the call into C returning now was handed.
+pub(super) fn leave_frame() {
+    carry_element_writes_back();
+    HANDED_IN_FRAME.with(|held| {
+        let mut held = held.borrow_mut();
+        if held.len() > 1 {
+            held.pop();
+        }
+    });
+}
+
+/// Carries what C wrote into each buffer handed to a call into C still
+/// running back into its Array.
 pub(super) fn carry_element_writes_back() {
-    let written: Vec<(Value, Vec<Value>)> = BUFFERS.with(|buffers| {
-        buffers
-            .borrow_mut()
-            .iter_mut()
-            .filter(|(_, buffer)| buffer.values != buffer.handed)
-            .map(|(array, buffer)| {
-                buffer.handed.clone_from(&buffer.values);
-                (*array, buffer.values.clone())
-            })
-            .collect()
+    let written: Vec<(Value, Vec<Value>)> = HANDED_IN_FRAME.with(|handed| {
+        BUFFERS.with(|buffers| {
+            let mut buffers = buffers.borrow_mut();
+            let mut written = Vec::new();
+            for array in handed.borrow().iter().flatten() {
+                if let Some(buffer) = buffers.get_mut(array)
+                    && buffer.values != buffer.handed
+                {
+                    buffer.handed.clone_from(&buffer.values);
+                    written.push((*array, buffer.values.clone()));
+                }
+            }
+            written
+        })
     });
     for (array, values) in written {
         if let Some(elements) = held_elements(&to_object(array)) {
@@ -114,6 +140,11 @@ pub(super) fn array_of(object: Object) -> Option<Vec<Object>> {
 pub extern "C-unwind" fn rb_rarray_ptr(array: Value) -> *mut Value {
     carry_element_writes_back();
     let values = element_values(array);
+    HANDED_IN_FRAME.with(|held| {
+        if let Some(frame) = held.borrow_mut().last_mut() {
+            frame.insert(array);
+        }
+    });
     BUFFERS.with(|buffers| {
         let mut buffers = buffers.borrow_mut();
         let held = buffers.entry(array).or_default();

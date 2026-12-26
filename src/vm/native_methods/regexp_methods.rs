@@ -442,11 +442,12 @@ impl VirtualMachine {
         match method_name {
             // StringScanner's match: `__scan_spans__(string, at, anchored)`
             // matches the characters of `string` from `at` on as a subject of
-            // their own, and answers `[spans, names]`, one `[start, end]` in
-            // characters of `string` (or nil) and one name (or nil) for each
-            // group a MatchData would hold, or nil for no match. It answers
-            // false for a string whose characters a pattern does not read one
-            // Rust character at a time, which the caller matches another way.
+            // their own, and answers the start and end in characters of
+            // `string` of each group a MatchData would hold, one after the
+            // other, both nil for a group that took no part, or nil for no
+            // match. It answers false for a string whose characters a pattern
+            // does not read one Rust character at a time, which the caller
+            // matches another way.
             "__scan_spans__" => {
                 let (Some(View::String(subject)), Some(View::Int(at))) =
                     (arguments.first().view(), arguments.get(1).view())
@@ -479,34 +480,37 @@ impl VirtualMachine {
                             ));
                         }
                     };
-                // A pattern that names any of its groups leaves the unnamed
-                // ones uncaptured.
-                let names: Vec<Option<String>> = compiled
-                    .capture_names()
-                    .map(|name| name.map(str::to_string))
-                    .collect();
-                let any_named = names.iter().any(Option::is_some);
-                let mut kept_spans = Vec::new();
-                let mut kept_names = Vec::new();
-                for (index, span) in spans.iter().enumerate() {
-                    let name = names.get(index).cloned().flatten();
-                    if any_named && index > 0 && name.is_none() {
-                        continue;
+                let kept = kept_groups(&compiled);
+                let mut flat = Vec::with_capacity(kept.len() * 2);
+                for index in kept {
+                    match spans.get(index).copied().flatten() {
+                        Some((start, end)) => {
+                            flat.push(Object::Int(start as i64));
+                            flat.push(Object::Int(end as i64));
+                        }
+                        None => flat.extend([Object::Nil, Object::Nil]),
                     }
-                    kept_spans.push(match span {
-                        Some((start, end)) => Object::array(vec![
-                            Object::Int(*start as i64),
-                            Object::Int(*end as i64),
-                        ]),
-                        None => Object::Nil,
-                    });
-                    kept_names.push(name.map_or(Object::Nil, Object::string));
                 }
-                Ok(Some(Object::array(vec![
-                    Object::array(kept_spans),
-                    Object::array(kept_names),
-                ])))
+                Ok(Some(Object::array(flat)))
             }
+            // The name of each group `__scan_spans__` answers a span for, nil
+            // for one with no name.
+            "__scan_names__" => Ok(Some(Object::array(compile(pattern, flags).map_or_else(
+                Vec::new,
+                |compiled| {
+                    let names: Vec<Option<&str>> = compiled.capture_names().collect();
+                    kept_groups(&compiled)
+                        .into_iter()
+                        .map(|index| {
+                            names
+                                .get(index)
+                                .copied()
+                                .flatten()
+                                .map_or(Object::Nil, Object::string)
+                        })
+                        .collect()
+                },
+            )))),
             // The limit a pattern was built with, which is nil for one built
             // without one however long the class lets a match run.
             "timeout" => Ok(Some(
@@ -1275,5 +1279,19 @@ fn named_groups(pattern: &str, flags: &str) -> Vec<(usize, String)> {
         .flatten()
         .enumerate()
         .map(|(slot, name)| (slot + 1, original_group_name(name).to_string()))
+        .collect()
+}
+
+/// The groups of `compiled` a match holds, by their place among all its
+/// groups. A pattern that names any of its groups leaves the unnamed ones
+/// uncaptured.
+fn kept_groups(compiled: &crate::regexp::Pattern) -> Vec<usize> {
+    let named: Vec<bool> = compiled
+        .capture_names()
+        .map(|name| name.is_some())
+        .collect();
+    let any_named = named.iter().any(|named| *named);
+    (0..named.len())
+        .filter(|index| !any_named || *index == 0 || named[*index])
         .collect()
 }

@@ -178,11 +178,19 @@ class StringScanner
 
   def forget_match
     @match = nil
+    @spans = nil
     @match_start = nil
     @match_text = nil
     @previous = nil
   end
   private :forget_match
+
+  # The groups of the last match. A match found from spans is made into one
+  # only when a group is read.
+  def current_match
+    @match || (@spans && (@match = MatchSpans.new(@string, @spans, @scanned_with)))
+  end
+  private :current_match
 
   # Match the pattern against what is left. `anchored` requires the match to
   # begin where the cursor stands.
@@ -195,7 +203,11 @@ class StringScanner
   private :as_searched_pattern
 
   def attempt(pattern, anchored)
-    compiled = anchored ? as_pattern(pattern) : as_searched_pattern(pattern)
+    compiled = if pattern.is_a?(Regexp)
+      pattern
+    else
+      anchored ? as_pattern(pattern) : as_searched_pattern(pattern)
+    end
     # A scanner asked for fixed anchors reads `^` and `\A` against the whole
     # string, so the match runs over it from where the scan stands rather
     # than over the rest as a string of its own.
@@ -203,11 +215,13 @@ class StringScanner
       found = compiled.match(@string, @position)
       if found.nil? || (anchored && found.begin(0) != @position)
         @match = nil
+        @spans = nil
         @match_start = nil
         @match_text = nil
         return nil
       end
       @match = found
+      @spans = nil
       @match_start = found.begin(0)
       @match_text = found[0]
       return found
@@ -216,24 +230,29 @@ class StringScanner
     unless spans == false
       if spans.nil?
         @match = nil
+        @spans = nil
         @match_start = nil
         @match_text = nil
         return nil
       end
-      @match = MatchSpans.new(@string, *spans)
-      @match_start = @match.start
-      @match_text = @match[0]
-      return @match
+      @match = nil
+      @spans = spans
+      @scanned_with = compiled
+      @match_start = spans[0]
+      @match_text = @string[@match_start, spans[1] - @match_start]
+      return spans
     end
     remaining = rest
     found = compiled.match(remaining)
     if found.nil? || (anchored && found.begin(0) != 0)
       @match = nil
+      @spans = nil
       @match_start = nil
       @match_text = nil
       return nil
     end
     @match = found
+    @spans = nil
     @match_start = @position + found.begin(0)
     @match_text = found[0]
     found
@@ -243,20 +262,18 @@ class StringScanner
   # The groups of a match, each read out of the scanned string when it is
   # asked for, which spares copying what is left of the string to match it.
   class MatchSpans
-    def initialize(string, spans, names)
+    # `spans` holds the start and end of each group one after the other, as
+    # `Regexp#__scan_spans__` answers them for `pattern`.
+    def initialize(string, spans, pattern)
       @string = string
       @spans = spans
-      @names = names
-    end
-
-    def start
-      @spans[0][0]
+      @pattern = pattern
     end
 
     def [](index)
       if index.is_a?(String) || index.is_a?(Symbol)
         name = index.to_s
-        unless @names.include?(name)
+        unless names.include?(name)
           raise IndexError, "undefined group name reference: #{name}"
         end
         return named(name)
@@ -266,26 +283,30 @@ class StringScanner
         raise TypeError, "no implicit conversion from nil to integer" if index.nil?
         raise TypeError, "no implicit conversion of #{index.class} into Integer"
       end
-      span = @spans[number]
-      span && @string[span[0], span[1] - span[0]]
+      start = @spans[number * 2]
+      start && @string[start, @spans[number * 2 + 1] - start]
     end
 
     def captures
-      (1...@spans.size).map { |index| self[index] }
+      (1...@spans.size / 2).map { |index| self[index] }
     end
 
     def named_captures
-      @names.compact.uniq.to_h { |name| [name, named(name)] }
+      names.compact.uniq.to_h { |name| [name, named(name)] }
     end
 
     private
+
+    def names
+      @names ||= @pattern.__scan_names__
+    end
 
     # A name may be written on more than one group, and the last one that
     # matched is the one it stands for.
     def named(name)
       found = nil
-      @names.each_with_index do |held, index|
-        found = self[index] if held == name && @spans[index]
+      names.each_with_index do |held, index|
+        found = self[index] if held == name && @spans[index * 2]
       end
       found
     end
@@ -388,7 +409,7 @@ class StringScanner
   end
 
   def matched?
-    !@match.nil?
+    !current_match.nil?
   end
 
   def matched_size
@@ -396,12 +417,12 @@ class StringScanner
   end
 
   def pre_match
-    return nil if @match.nil?
+    return nil if current_match.nil?
     @string[0, @match_start]
   end
 
   def post_match
-    return nil if @match.nil?
+    return nil if current_match.nil?
     @string[@match_start + @match_text.length..-1] || ""
   end
 
@@ -409,28 +430,28 @@ class StringScanner
     if index.is_a?(Range)
       raise TypeError, "no implicit conversion of Range into Integer"
     end
-    return nil if @match.nil?
-    @match[index]
+    return nil if current_match.nil?
+    current_match[index]
   end
 
   def captures
-    return nil if @match.nil?
-    @match.captures
+    return nil if current_match.nil?
+    current_match.captures
   end
 
   def named_captures
-    return {} if @match.nil?
-    @match.named_captures
+    return {} if current_match.nil?
+    current_match.named_captures
   end
 
   def values_at(*indexes)
-    return nil if @match.nil?
-    indexes.map { |index| @match[index] }
+    return nil if current_match.nil?
+    indexes.map { |index| current_match[index] }
   end
 
   def size
-    return nil if @match.nil?
-    @match.captures.length + 1
+    return nil if current_match.nil?
+    current_match.captures.length + 1
   end
 
   # ── Reading a piece at a time ────────────────────────────────────────────
@@ -463,6 +484,7 @@ class StringScanner
     @match_start = @position
     @match_text = letter
     @match = letter.match(/\A./m)
+    @spans = nil
     @position = @position + width
     @inside = 0
     letter
@@ -476,6 +498,7 @@ class StringScanner
     @match_start = @position
     @match_text = @string.byteslice(at, 1)
     @match = @match_text.b.match(/\A./mn)
+    @spans = nil
     self.pos = at + 1
     @match_text
   end

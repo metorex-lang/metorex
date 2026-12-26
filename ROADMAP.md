@@ -362,8 +362,20 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
     - [ ] Machine code reads a closed-over local from the cell it found when the block was entered, without asking the environment for the block's captures on each read
       - Acceptance: `read_closed_over_local` and `Environment::read_captured` are absent below the block handed to `times` in respond_to's profile
 - [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's
+  - [x] A return from Ruby code to C compares only the strings handed to C that changed while Ruby code ran, rather than every buffer handed out over the run
+    - Acceptance: a C function keeping a string's pointer across a block that changes the string reads the change, in `tests/_examples/c_extensions/c_strings.rb`, and `carry_changes_in` no longer walks every buffer
+    - Measured: liquid-c runs in 1.15s, from 38.31s, and erubi-rails in 19.94s, from 38.52s
+  - [x] Leaving C carries back what C wrote only into the Array buffers handed to the calls into C still running, rather than every buffer handed out over the run
+    - Acceptance: `tests/_examples/c_extensions/c_arrays.rb` prints what it printed, and `carry_element_writes_back` no longer walks every buffer
+    - Measured: liquid-c runs in 659.8ms, from 1.15s
 - [ ] Bytes and parsing: protoboeuf-encode, ruby-json, tinygql, graphql, and hexapdf take no more than CRuby's time, and hexapdf and graphql peak at no more than CRuby's
+  - [x] A StringScanner match keeps its groups' spans in one flat array and makes the object that reads them only when a group is read, and asks for its groups' names only for a named group
+    - Acceptance: the StringScanner specs in `ruby/spec/library/stringscanner` pass, and `StringScanner#skip` makes no `MatchSpans`
+    - Measured: ruby-json runs in 4.63s, from 6.19s, tinygql in 7.31s, from 9.39s, and graphql in 760.5ms, from 998.9ms
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
+  - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
+    - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one
+    - Measured: railsbench, which loads stackprof, runs in 18.80s, from 41.94s
 - [ ] Every row takes no more than CRuby's time
   - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on every row
 - [ ] Every row peaks at no more than CRuby's memory

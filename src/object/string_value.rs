@@ -121,6 +121,9 @@ const DEDUPLICATED: u8 = 1 << 3;
 /// Whether the encoding the string is tagged with reads each byte as a
 /// character of its own.
 const ENCODING_READS_BYTES: u8 = 1 << 4;
+/// Whether C was handed a buffer of the string's bytes, which has to be
+/// brought up to date when Ruby code changes them.
+const HANDED_TO_C: u8 = 1 << 5;
 
 /// The text of bytes read one character per byte.
 fn characters_of_bytes(bytes: &[u8]) -> String {
@@ -134,6 +137,19 @@ static CHANGES_MADE: AtomicU64 = AtomicU64::new(0);
 /// How many times any string's bytes have changed so far.
 pub fn string_changes_made() -> u64 {
     CHANGES_MADE.load(Ordering::Relaxed)
+}
+
+thread_local! {
+    /// The addresses of the strings handed to C whose bytes changed since
+    /// C last took them.
+    static CHANGED_WHILE_HANDED: RefCell<crate::fast_hash::AddressSet<usize>> =
+        RefCell::new(Default::default());
+}
+
+/// The addresses of the strings handed to C whose bytes changed since this
+/// was last asked, which a string freed since may have left behind.
+pub fn take_strings_changed_while_handed() -> crate::fast_hash::AddressSet<usize> {
+    CHANGED_WHILE_HANDED.with(|changed| std::mem::take(&mut *changed.borrow_mut()))
 }
 
 pub struct StringValue {
@@ -150,8 +166,8 @@ pub struct StringValue {
     /// The place of the encoding the string is tagged with among the
     /// encoding names.
     encoding: Cell<u16>,
-    /// `FROZEN`, `HOLDS_BYTES`, `BORROWED`, `DEDUPLICATED` and
-    /// `ENCODING_READS_BYTES`, each set or not.
+    /// `FROZEN`, `HOLDS_BYTES`, `BORROWED`, `DEDUPLICATED`,
+    /// `ENCODING_READS_BYTES` and `HANDED_TO_C`, each set or not.
     marks: Cell<u8>,
     /// Whether the bytes are all ASCII, worked out the first time it is
     /// asked and forgotten whenever the bytes change.
@@ -263,6 +279,12 @@ impl StringValue {
         made.set_encoding_place(encoding);
         made.set_mark(HOLDS_BYTES, holds_bytes);
         made
+    }
+
+    /// Note that C was handed a buffer of the string's bytes, so a change
+    /// Ruby code makes to them is logged for C to take.
+    pub fn mark_handed_to_c(&self) {
+        self.set_mark(HANDED_TO_C, true);
     }
 
     fn has_mark(&self, mark: u8) -> bool {
@@ -463,6 +485,10 @@ impl StringValue {
     /// The bytes, counted as changed.
     fn bytes_to_change(&self) -> RefMut<'_, Vec<u8>> {
         CHANGES_MADE.store(CHANGES_MADE.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+        if self.has_mark(HANDED_TO_C) {
+            let address = std::ptr::from_ref(self) as usize;
+            CHANGED_WHILE_HANDED.with(|changed| changed.borrow_mut().insert(address));
+        }
         self.bytes.borrow_mut()
     }
 

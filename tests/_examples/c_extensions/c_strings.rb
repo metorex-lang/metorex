@@ -125,5 +125,6 @@ p([strings.string_of("plain"), strings.string_of(Spelled.new), strings.string_of
 report { strings.to_str(5) }
 p(strings.formatted("Hello"))
 p(strings.vcatf(+"count "))
+p(strings.read_after_yield(+"abc") { |seen| seen.setbyte(0, "Q".ord) })
 
 FileUtils.rm_rf(directory)

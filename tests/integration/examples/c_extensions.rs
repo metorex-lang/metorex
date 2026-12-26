@@ -1843,6 +1843,7 @@ const C_STRINGS_OUTPUT: &str = concat!(
     "TypeError: no implicit conversion of Integer into String\n",
     "\"[Hello |He|\\\"Hello\\\"]\"\n",
     "\"count 7-seven\"\n",
+    "\"Qbc\"\n",
 );
 
 #[test]
