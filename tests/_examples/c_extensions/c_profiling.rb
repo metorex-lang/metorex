@@ -1,7 +1,7 @@
 # A C extension doing what a sampling profiler such as stackprof does: reading
-# the frames running, triggering a postponed job from C and from a signal
-# handler, counting allocations through the allocation event, and asking
-# whether a collection is running.
+# the frames running, also from a timer's signal handler, triggering a postponed
+# job from C and from a signal handler, counting allocations through the
+# allocation event, and asking whether a collection is running.
 require "tmpdir"
 require_relative "build_helper"
 
@@ -59,5 +59,16 @@ class Sampler
 end
 
 p Sampler.new.spread(Reading.new)
+
+class Busy
+  def spin
+    CProfiling.start_sampling
+    turns = 0
+    turns += 1 until CProfiling.sampled?
+    CProfiling.stop_sampling
+  end
+end
+
+p Busy.new.spin
 
 FileUtils.rm_rf(directory)

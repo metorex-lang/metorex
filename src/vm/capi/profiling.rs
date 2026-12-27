@@ -30,9 +30,14 @@ static JOB_DATA: [AtomicUsize; JOB_SLOTS] = [const { AtomicUsize::new(0) }; JOB_
 /// One bit for each job triggered and not run yet.
 static TRIGGERED: AtomicU32 = AtomicU32::new(0);
 
-/// Whether a profiler has registered a job, which has each statement start
-/// write the running frame where `rb_profile_frames` reads it.
+/// Whether a profiler has registered a job, which has the running frames
+/// written where `rb_profile_frames` reads them before each job runs.
 static PROFILING: AtomicBool = AtomicBool::new(false);
+
+/// Whether a profiler has registered a job and an interval timer is armed,
+/// whose signal handler may read the frames at any statement, so each
+/// statement start writes them.
+static SAMPLING: AtomicBool = AtomicBool::new(false);
 
 /// The most frames `rb_profile_frames` reads.
 const FRAME_SLOTS: usize = 4096;
@@ -72,9 +77,45 @@ thread_local! {
     static WRITTEN_FOR: RefCell<Vec<Written>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Whether a profiler has registered a job.
-pub(crate) fn profiling() -> bool {
-    PROFILING.load(Ordering::SeqCst)
+/// Whether each statement start writes the running frames, which it does
+/// while a profiler that registered a job has an interval timer armed.
+pub(crate) fn sampling() -> bool {
+    SAMPLING.load(Ordering::SeqCst)
+}
+
+/// Whether a real-time or profiling interval timer is armed. Only C code
+/// arms one, so this is asked as each call into C returns.
+fn interval_timer_armed() -> bool {
+    [libc::ITIMER_REAL, libc::ITIMER_PROF]
+        .into_iter()
+        .any(|which| {
+            let mut timer = libc::itimerval {
+                it_interval: libc::timeval {
+                    tv_sec: 0,
+                    tv_usec: 0,
+                },
+                it_value: libc::timeval {
+                    tv_sec: 0,
+                    tv_usec: 0,
+                },
+            };
+            // SAFETY: `timer` is room for the answer `getitimer` writes.
+            unsafe { libc::getitimer(which, &mut timer) };
+            timer.it_value.tv_sec != 0 || timer.it_value.tv_usec != 0
+        })
+}
+
+/// Have statement starts write the running frames while a profiler that
+/// registered a job has an interval timer armed, and stop once it has none.
+pub(crate) fn note_sampling_timer() {
+    if !PROFILING.load(Ordering::Relaxed) {
+        return;
+    }
+    let armed = interval_timer_armed();
+    SAMPLING.store(armed, Ordering::SeqCst);
+    if armed {
+        crate::vm::signals::raise_pending_flag();
+    }
 }
 
 /// Whether a job is waiting to run.
@@ -159,6 +200,12 @@ pub extern "C-unwind" fn rb_profile_frames(
     frames: *mut Value,
     lines: *mut i32,
 ) -> i32 {
+    // With no timer armed no signal handler is reading the frames, so C
+    // asking for them from a call made by Ruby code has them written now.
+    if !interval_timer_armed() && super::has_running_interpreter() {
+        let position = super::called_from();
+        super::running_interpreter().write_running_frame(position);
+    }
     let depth = DEPTH.load(Ordering::Acquire).min(FRAME_SLOTS);
     let mut skipped = 0;
     let mut copied = 0;

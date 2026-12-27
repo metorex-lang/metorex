@@ -327,9 +327,14 @@ Array#include? (native)`, 1,500,000 calls with 30,180,000 heap allocations.
 | `memcmp` | 3.6% |
 
 The Gemfile loads stackprof, whose extension registers a postponed job when
-it loads. That turns profiling on for the rest of the run, so each statement
-writes the running frame for `rb_profile_frames`, though the benchmark never
+it loads. That turned profiling on for the rest of the run, so each statement
+wrote the running frame for `rb_profile_frames`, though the benchmark never
 starts a profile. The run made 1.8 billion heap allocations, 222 GB.
+
+Statements now write the running frames only while an interval timer is
+armed, which is asked as each call into C returns, since stackprof on Ruby 3
+and later reads them in its timer's signal handler. With no timer armed they
+are written before a triggered job runs and when C asks for them.
 
 ### hexapdf
 

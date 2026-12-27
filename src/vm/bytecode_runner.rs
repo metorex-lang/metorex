@@ -2096,14 +2096,15 @@ impl VirtualMachine {
     /// What happens as a statement starts.
     fn start_statement(&mut self, statement: StatementStart) -> Result<(), MetorexError> {
         let line = statement.position.line as usize;
-        // A statement that starts no other work still has a profiler read
-        // the frame it runs in, as one that ends a method's body is.
+        // A statement that starts no other work still has a sampling
+        // profiler read the frame it runs in, as one that ends a method's
+        // body is, and runs a job or allocation report waiting.
         if !matches!(
             statement.kind,
             StartKind::Statement { .. }
                 | StartKind::BodyStatement { runs: true }
                 | StartKind::SameLine { terminal: false }
-        ) && crate::vm::capi::profiling()
+        ) && (crate::vm::capi::sampling() || crate::vm::capi::job_waiting())
             && self.on_main_thread()
         {
             self.run_profiling_work(statement.position)?;

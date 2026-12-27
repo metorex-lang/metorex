@@ -1,4 +1,5 @@
 #include <signal.h>
+#include <sys/time.h>
 #include "ruby.h"
 #include "ruby/debug.h"
 
@@ -72,6 +73,37 @@ static VALUE updated(VALUE self) {
   return answer;
 }
 
+static VALUE sampled_buffer[16];
+static volatile int sampled_count = -1;
+static volatile int profiling_signals = 0;
+
+static void profiling_signal(int number) {
+  if (++profiling_signals == 3) {
+    sampled_count = rb_profile_frames(0, 16, sampled_buffer, NULL);
+  }
+}
+static void arm_profiling_timer(long microseconds) {
+  struct itimerval timer = {{0, microseconds}, {0, microseconds}};
+  setitimer(ITIMER_PROF, &timer, NULL);
+}
+static VALUE start_sampling(VALUE self) {
+  sampled_count = -1;
+  profiling_signals = 0;
+  signal(SIGPROF, profiling_signal);
+  arm_profiling_timer(1000);
+  return Qnil;
+}
+static VALUE sampled(VALUE self) { return sampled_count >= 0 ? Qtrue : Qfalse; }
+static VALUE stop_sampling(VALUE self) {
+  arm_profiling_timer(0);
+  signal(SIGPROF, SIG_DFL);
+  VALUE answer = rb_ary_new();
+  for (int at = 0; at < sampled_count; at++) {
+    rb_ary_push(answer, rb_profile_frame_full_label(sampled_buffer[at]));
+  }
+  return answer;
+}
+
 void Init_c_profiling(void) {
   ran_jobs = rb_ary_new();
   rb_global_variable(&ran_jobs);
@@ -90,4 +122,7 @@ void Init_c_profiling(void) {
   rb_define_module_function(module, "count_allocations", count_allocations, 0);
   rb_define_module_function(module, "during_gc?", during_gc, 0);
   rb_define_module_function(module, "updated", updated, 0);
+  rb_define_module_function(module, "start_sampling", start_sampling, 0);
+  rb_define_module_function(module, "sampled?", sampled, 0);
+  rb_define_module_function(module, "stop_sampling", stop_sampling, 0);
 }

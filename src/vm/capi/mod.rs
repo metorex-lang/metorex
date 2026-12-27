@@ -69,7 +69,7 @@ pub(crate) use data::wrapped_size;
 pub(crate) use globals::{HookedGlobal, read_hooked_global, write_hooked_global};
 pub(crate) use methods::CFunction;
 pub(crate) use objects::is_not_implemented;
-pub(crate) use profiling::{job_waiting, profiling};
+pub(crate) use profiling::{job_waiting, sampling};
 
 use crate::error::MetorexError;
 use crate::lexer::Position;
@@ -200,6 +200,7 @@ pub(crate) fn enter<T>(
     strings::leave_frame();
     arrays::leave_frame();
     flags::carry_flag_writes_back();
+    profiling::note_sampling_timer();
     CALLED_WITH_BLOCK.with(|held| held.replace(outer_block));
     BLOCK_FROM_AMPERSAND.with(|held| held.set(outer_ampersand));
     KEYWORDS_GIVEN.with(|held| held.set(outer_keywords));
@@ -228,6 +229,11 @@ fn interpreter() -> &'static mut VirtualMachine {
     arrays::carry_element_writes_back();
     flags::carry_flag_writes_back();
     running_interpreter()
+}
+
+/// Whether C code running now was called from an interpreter.
+fn has_running_interpreter() -> bool {
+    !RUNNING_INTERPRETER.with(Cell::get).is_null()
 }
 
 /// The interpreter the C code running now was called from, as it stands.

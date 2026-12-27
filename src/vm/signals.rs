@@ -185,9 +185,9 @@ fn any_signal_waiting() -> bool {
 /// set while the flag is being cleared is caught by reading the slots once
 /// more.
 fn settle_pending_flag() {
-    // A profiler has each statement start write the frame running, and a
-    // triggered job waits for the next statement, so the flag stays up.
-    if crate::vm::capi::profiling() || crate::vm::capi::job_waiting() {
+    // A sampling profiler has each statement start write the frame running,
+    // and a triggered job waits for the next statement, so the flag stays up.
+    if crate::vm::capi::sampling() || crate::vm::capi::job_waiting() {
         return;
     }
     if !any_signal_waiting() {

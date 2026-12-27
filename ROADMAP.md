@@ -382,6 +382,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] A `super` from an instance with no singleton class reuses the method it reached before while no method table or mixin chain changed, a string literal carries its chill notice as a mark, and comparing two strings borrows their bytes
     - Acceptance: the full suite passes, `Notes::default` is absent below `evaluate_string_literal` in erubi-rails's profile, and `super_ancestors` holds under a fifth of the samples it held there
     - Measured: erubi-rails's program thread takes 34,650 samples, from 39,674
+  - [x] Statements write the running frames for `rb_profile_frames` only while an interval timer is armed, and otherwise before a triggered job runs and when C asks for them
+    - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` reads the frames from a profiling timer's signal handler, and `run_profiling_work` is absent from the top of railsbench's profile
+    - Measured: railsbench runs in 14.66s, from 18.80s, and lobsters in 5.90s, from 6.31s
 - [ ] Every row takes no more than CRuby's time
   - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on every row
 - [ ] Every row peaks at no more than CRuby's memory

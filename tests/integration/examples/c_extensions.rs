@@ -2117,6 +2117,7 @@ fn test_c_extensions_c_profiling_execution() {
             "false\n",
             "[0, 1, 5, 1, 0]\n",
             "[[\"Reading#+\", 46], [\"Sampler#through_an_operator\", 52], [\"Sampler#spread\", 56]]\n",
+            "[\"Busy#spin\", \"<main>\"]\n",
         )
     );
 }
