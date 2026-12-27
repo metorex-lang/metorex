@@ -368,6 +368,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] Leaving C carries back what C wrote only into the Array buffers handed to the calls into C still running, rather than every buffer handed out over the run
     - Acceptance: `tests/_examples/c_extensions/c_arrays.rb` prints what it printed, and `carry_element_writes_back` no longer walks every buffer
     - Measured: liquid-c runs in 659.8ms, from 1.15s
+  - [x] `strftime` fills in a template of plain numeric directives in Rust, in the template's encoding, and refuses a template that ends inside a directive, and `Date._parse` reads `YYYY-MM-DD HH:MM:SS` with a fraction and an offset in one match
+    - Acceptance: `tests/_examples/dates/plain_strftime_templates.rb` and `tests/_examples/dates/date_parse_plain_written.rb` print what CRuby prints
+    - Measured: sequel runs in 471.0ms, from 694.3ms
 - [ ] Bytes and parsing: protoboeuf-encode, ruby-json, tinygql, graphql, and hexapdf take no more than CRuby's time, and hexapdf and graphql peak at no more than CRuby's
   - [x] A StringScanner match keeps its groups' spans in one flat array and makes the object that reads them only when a group is read, and asks for its groups' names only for a named group
     - Acceptance: the StringScanner specs in `ruby/spec/library/stringscanner` pass, and `StringScanner#skip` makes no `MatchSpans`

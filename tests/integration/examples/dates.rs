@@ -629,3 +629,21 @@ fn test_dates_times_from_written_utc_execution() {
         "[\"2026-12-27 13:52:32\", 0, true, 0]\n[\"2026-12-27 13:52:32\", 500000000, true, 0]\n[\"2026-12-27 13:52:32\", 123456000, true, 0]\n[\"2026-12-27 13:52:32\", 123456789, true, 0]\n[\"2026-12-27 13:52:32\", 123456789, true, 0]\n[\"2026-12-27 13:52:32\", 120000000, true, 0]\n[\"2026-12-27 13:52:32\", 0, true, 0]\n[\"2026-12-27 13:52:32\", 0, true, 0]\n[\"2026-12-27 13:52:32\", 250000000, false, 32400]\n[\"2026-12-27 13:52:32\", 0, false, 19800]\nArgumentError\nArgumentError\nArgumentError\nArgumentError\n[\"2026-12-28 00:00:00\", 0, true, 0]\nArgumentError\n[\"2026-12-27 13:53:00\", 0, true, 0]\nArgumentError\nArgumentError\n[\"20261-12-27 13:52:32\", 0, true, 0]\nArgumentError\nfalse\n[123456000, true, true]\n[(1/3), false]\nNoMethodError\n"
     );
 }
+
+#[test]
+fn test_dates_date_parse_plain_written_execution() {
+    let output = run_example("dates/date_parse_plain_written.rb");
+    assert_eq!(
+        output,
+        "{hour: 13, min: 52, sec: 32, year: 2026, mon: 12, mday: 27}\n{hour: 13, min: 52, sec: 32, sec_fraction: (1929/15625), year: 2026, mon: 12, mday: 27}\n{hour: 13, min: 52, sec: 32, sec_fraction: (1/2), year: 2026, mon: 12, mday: 27}\n{zone: \"+0000\", hour: 13, min: 52, sec: 32, sec_fraction: (1929/15625), year: 2026, mon: 12, mday: 27, offset: 0}\n{zone: \"+09:00\", hour: 13, min: 52, sec: 32, year: 2026, mon: 12, mday: 27, offset: 32400}\n{zone: \"Z\", hour: 13, min: 52, sec: 32, year: 2026, mon: 12, mday: 27, offset: 0}\n{hour: 13, min: 52, sec: 32, year: 2026, mon: 12, mday: 27}\n{hour: 13, min: 52, sec: 32, year: 2026, mon: 12, mday: 27}\n{hour: 25, min: 61, sec: 61, year: 2026, mon: 13, mday: 45}\n{hour: 0, min: 0, sec: 0, sec_fraction: (0/1), year: 0, mon: 0, mday: 0}\n{hour: 13, min: 52, sec: 32, year: 2026, mon: 12, mday: 27}\n{zone: \"-0530\", hour: 13, min: 52, sec: 32, year: 2026, mon: 12, mday: 27, offset: -19800}\n"
+    );
+}
+
+#[test]
+fn test_dates_plain_strftime_templates_execution() {
+    let output = run_example("dates/plain_strftime_templates.rb");
+    assert_eq!(
+        output,
+        "\"2026-01-02 03:04:05\"\n\"'2026-01-02 03:04:05.123456'\"\n[\"123456789\", \"123\", \"1\", \"123456789\", \"123\"]\n[\"100%\", \"123456789\", \"1234567890\", \"2\", \"2026\"]\n[\"2026年\", \"%:\", \"Fri Jan  2\"]\n\"invalid format: tail %\"\n\"invalid format: tail %3\"\n\"invalid format: a%-\"\n\"invalid format: %\"\n[\"2026-01-02 03:04:05 UTC\", \"2026-01-02 03:04:05.123456789 UTC\"]\n[\"12345-06-07\", \"-0012-06-07\"]\n\"00.333333333\"\n\"2026-01-02 03:04:05\"\n[#<Encoding:US-ASCII>, #<Encoding:UTF-8>, #<Encoding:BINARY (ASCII-8BIT)>]\n[#<Encoding:US-ASCII>, #<Encoding:UTF-8>]\nNoMethodError\nNoMethodError\nNoMethodError\n"
+    );
+}

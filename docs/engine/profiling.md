@@ -442,7 +442,12 @@ cells of the pass it runs in, in place, rather than building another block.
 
 No function stands out. The most frequent call path is
 `Random::Formatter.alphanumeric -> String#ord (native)`, 1,500,000 calls,
-each making one heap allocation.
+each making one heap allocation. Ranked by heap allocations, `Time#strftime`
+and `Date._parse` came first, both written in Ruby: Sequel writes each
+timestamp with `strftime` and reads each one back through `Time.parse`. A
+template of plain numeric directives is now filled in in Rust, and
+`Date._parse` reads `YYYY-MM-DD HH:MM:SS` with a fraction and an offset in
+one match. sequel runs in 471.0ms, from 694.3ms.
 
 ### respond_to
 

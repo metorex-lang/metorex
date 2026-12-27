@@ -321,6 +321,27 @@ impl VirtualMachine {
                     },
                 )))
             }
+            // A strftime template of plain numeric directives filled in from
+            // a time's calendar fields and nanoseconds, or nil for any other.
+            "__plain_format__" => {
+                let fields = match arguments.get(1).view() {
+                    Some(View::Array(fields)) => calendar_fields(&fields.borrow()),
+                    _ => None,
+                };
+                let (Some(View::String(template)), Some(fields)) =
+                    (arguments.first().view(), fields)
+                else {
+                    return Ok(None);
+                };
+                let nanoseconds = match arguments.get(2).view() {
+                    Some(View::Int(value)) => Some(value),
+                    _ => None,
+                };
+                let written = plain_format(&template.bytes(), fields, nanoseconds);
+                Ok(Some(written.map_or(Object::Nil, |written| {
+                    Object::String(std::rc::Rc::new(template.in_this_encoding(written)))
+                })))
+            }
             // The rendering a strftime template asks for, without any of the
             // fields Ruby adds on top of the C library's.
             "__format__" => {
@@ -407,6 +428,72 @@ fn written_utc(written: &[u8]) -> Option<(i64, i64, Option<&'static str>)> {
     };
     let seconds = days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
     Some((seconds, nanoseconds, zone))
+}
+
+/// The year, month, day, hour, minute, and second at the front of a
+/// calendar breakdown, or None when any of them is not an Integer.
+fn calendar_fields(held: &[Object]) -> Option<[i64; 6]> {
+    let mut fields = [0; 6];
+    for (slot, field) in fields.iter_mut().zip(held) {
+        let View::Int(value) = field.view() else {
+            return None;
+        };
+        *slot = value;
+    }
+    (held.len() >= 6).then_some(fields)
+}
+
+/// `template` with `%Y`, `%m`, `%d`, `%H`, `%M`, `%S`, `%%`, and `%N` or
+/// `%L` with a width of up to nine filled in from calendar `fields` and
+/// `nanoseconds`. None for any other directive, a flag, a year outside
+/// 0..=9999, a fraction held as more than nanoseconds, or text past ASCII.
+fn plain_format(template: &[u8], fields: [i64; 6], nanoseconds: Option<i64>) -> Option<String> {
+    let [year, month, day, hour, minute, second] = fields;
+    if !template.is_ascii() || !(0..=9999).contains(&year) {
+        return None;
+    }
+    let mut written = String::with_capacity(template.len() + 16);
+    let mut at = 0;
+    while at < template.len() {
+        let byte = template[at];
+        at += 1;
+        if byte != b'%' {
+            written.push(byte as char);
+            continue;
+        }
+        let width = template.get(at).filter(|held| held.is_ascii_digit());
+        let places = width.map(|held| u32::from(held - b'0'));
+        at += usize::from(width.is_some());
+        let letter = *template.get(at)?;
+        at += 1;
+        let number = match (letter, places) {
+            (b'Y', None) => {
+                written.push_str(&format!("{year:04}"));
+                continue;
+            }
+            (b'm', None) => month,
+            (b'd', None) => day,
+            (b'H', None) => hour,
+            (b'M', None) => minute,
+            (b'S', None) => second,
+            (b'%', None) => {
+                written.push('%');
+                continue;
+            }
+            (b'N' | b'L', _) => {
+                let places = places.unwrap_or(if letter == b'N' { 9 } else { 3 });
+                if !(1..=9).contains(&places) {
+                    return None;
+                }
+                let scaled = nanoseconds? / 10i64.pow(9 - places);
+                written.push_str(&format!("{scaled:0width$}", width = places as usize));
+                continue;
+            }
+            _ => return None,
+        };
+        written.push_str(&format!("{number:02}"));
+    }
+    Some(written)
 }
 
 /// The two arguments the breakdown takes: a second count and whether it is

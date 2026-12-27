@@ -202,7 +202,9 @@ pub(super) const SOURCE: &str = r##"
   # and widths Ruby adds are answered the same way everywhere.
   def strftime(template)
     template = template.to_str unless template.is_a?(String)
-    written = +""
+    quick = Time.__plain_format__(template, calendar, @fraction.nil? ? @nanoseconds : nil)
+    return quick unless quick.nil?
+    written = String.new(encoding: template.encoding)
     at = 0
     while at < template.length
       held = template[at]
@@ -242,7 +244,12 @@ pub(super) const SOURCE: &str = r##"
       colons += 1
       index += 1
     end
-    return nil if index >= template.length
+    if index >= template.length
+      # A directive the template ends in the middle of is refused, but colons
+      # with nothing after them are written as they stand.
+      return nil if colons > 0
+      raise ArgumentError, "invalid format: #{template}"
+    end
     letter = template[index]
     return nil if colons > 0 && letter != "z"
     width = width.empty? ? 0 : width.to_i

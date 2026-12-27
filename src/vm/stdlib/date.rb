@@ -341,7 +341,12 @@ class Date
   private_constant :PARSE_DAYS, :PARSE_MONTHS, :PARSE_ABBR_DAYS, :PARSE_ABBR_MONTHS,
                    :PARSE_ERA, :PARSE_PATTERNS, :JAPANESE_ERA_OFFSETS
 
+  PLAIN_WRITTEN = /\A\s*(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)(?:\.(\d+))?(?:\s*(Z|[-+]\d\d:?\d\d))?\s*\z/
+  private_constant :PLAIN_WRITTEN
+
   def self.read_parse(text, comp)
+    plain = read_plain_written(text)
+    return plain unless plain.nil?
     text = text.gsub(PARSE_PATTERNS[:separators], " ")
     found = { _comp: comp }
 
@@ -381,6 +386,27 @@ class Date
     found
   end
   private_class_method :read_parse
+
+  # The fields of a date and time written `YYYY-MM-DD HH:MM:SS`, with or
+  # without a fraction and an offset after it, read in one match. Nil for
+  # any other text.
+  def self.read_plain_written(text)
+    held = PLAIN_WRITTEN.match(text)
+    return nil if held.nil?
+    year, month, day, hour, minute, second, fraction, zone = held.captures
+    found = {}
+    found[:zone] = zone unless zone.nil?
+    found[:hour] = hour.to_i
+    found[:min] = minute.to_i
+    found[:sec] = second.to_i
+    found[:sec_fraction] = Rational(fraction.to_i, 10**fraction.length) unless fraction.nil?
+    found[:year] = year.to_i
+    found[:mon] = month.to_i
+    found[:mday] = day.to_i
+    found[:offset] = zone_to_diff(zone) unless zone.nil?
+    found
+  end
+  private_class_method :read_plain_written
 
   # Whether the text holds a character of each kind named.
   def self.parse_has?(text, *kinds)
