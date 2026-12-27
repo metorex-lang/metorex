@@ -204,7 +204,7 @@ pub(crate) fn strings_equal(
     left: &crate::object::StringValue,
     right: &crate::object::StringValue,
 ) -> bool {
-    (super::binary_bytes(left) == super::binary_bytes(right) || *left.as_str() == *right.as_str())
+    (*left.bytes() == *right.bytes() || *left.as_str() == *right.as_str())
         && strings_comparable(left, right)
 }
 
@@ -307,14 +307,14 @@ pub(crate) fn character_count(string_value: &crate::object::StringValue) -> i64 
     }
     match named {
         // A run of bytes has one character to the byte however it is tagged.
-        "ASCII-8BIT" | "BINARY" => binary_bytes(string_value).len() as i64,
+        "ASCII-8BIT" | "BINARY" => string_value.bytes().len() as i64,
         // A fixed-width encoding reads whole units, and a unit left short at
         // the end still counts as the one broken character it spells.
         "UTF-16" | "UTF-16BE" | "UTF-16LE" if string_value.holds_bytes() => {
             utf16_unit_count(&binary_bytes(string_value), named.ends_with("BE"))
         }
         "UTF-32" | "UTF-32BE" | "UTF-32LE" if string_value.holds_bytes() => {
-            binary_bytes(string_value).len().div_ceil(4) as i64
+            string_value.bytes().len().div_ceil(4) as i64
         }
         // Shift_JIS and EUC-JP pair some of their bytes, so a run of them
         // spells fewer characters than it has bytes.

@@ -372,10 +372,16 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] A StringScanner match keeps its groups' spans in one flat array and makes the object that reads them only when a group is read, and asks for its groups' names only for a named group
     - Acceptance: the StringScanner specs in `ruby/spec/library/stringscanner` pass, and `StringScanner#skip` makes no `MatchSpans`
     - Measured: ruby-json runs in 4.63s, from 6.19s, tinygql in 7.31s, from 9.39s, and graphql in 760.5ms, from 998.9ms
+  - [x] A call made while a refinement is in force looks for a refined method only when a refinement in force defines the name
+    - Acceptance: the refinement specs pass, and `find_refinement` makes no key strings for a name no refinement in force defines
+    - Measured: hexapdf runs in 27.02s, from 37.30s
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
   - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one
     - Measured: railsbench, which loads stackprof, runs in 18.80s, from 41.94s
+  - [x] A `super` from an instance with no singleton class reuses the method it reached before while no method table or mixin chain changed, a string literal carries its chill notice as a mark, and comparing two strings borrows their bytes
+    - Acceptance: the full suite passes, `Notes::default` is absent below `evaluate_string_literal` in erubi-rails's profile, and `super_ancestors` holds under a fifth of the samples it held there
+    - Measured: erubi-rails's program thread takes 34,650 samples, from 39,674
 - [ ] Every row takes no more than CRuby's time
   - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on every row
 - [ ] Every row peaks at no more than CRuby's memory

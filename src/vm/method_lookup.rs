@@ -65,7 +65,10 @@ pub(crate) fn find_refinement(
     name: &str,
     vm: &crate::vm::VirtualMachine,
 ) -> Option<Rc<crate::object::Method>> {
-    if !vm.any_refinement_active() || singleton_answers(receiver, name) {
+    if !vm.any_refinement_active()
+        || !vm.any_refinement_defines(name)
+        || singleton_answers(receiver, name)
+    {
         return None;
     }
     if let Some(key) = refinement_target_name(receiver, vm)
@@ -884,6 +887,7 @@ impl VirtualMachine {
         // A refinement in force here answers for the receiver too, which is
         // what `respond_to?` reports while the refinement is active.
         if self.any_refinement_active()
+            && self.any_refinement_defines(name)
             && let Some(target) = refinement_target_name(receiver, self)
             && self.find_refined_method(&target, name).is_some()
         {

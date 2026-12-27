@@ -425,10 +425,7 @@ pub extern "C-unwind" fn rb_str_resize(string: Value, length: i64) -> Value {
     }
     let capacity = rb_str_capacity(string) as i64;
     if length > capacity {
-        rb_str_modify_expand(
-            string,
-            length - binary_bytes(&string_from(string)).len() as i64,
-        );
+        rb_str_modify_expand(string, length - string_from(string).bytes().len() as i64);
     }
     rb_str_set_len(string, length);
     string
@@ -463,7 +460,7 @@ pub extern "C-unwind" fn rb_str_buf_new(capacity: i64) -> Value {
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_rstring_len(string: Value) -> i64 {
     carry_own_writes_back(string);
-    binary_bytes(&string_from(string)).len() as i64
+    string_from(string).bytes().len() as i64
 }
 
 /// Converts what `pointer` holds to a String through `to_str` and stores it

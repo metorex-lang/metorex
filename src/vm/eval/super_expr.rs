@@ -458,9 +458,34 @@ impl VirtualMachine {
         // via `include` are reachable as the defining class.
         // A singleton method's `super` reaches the class's own copy, so the
         // receiver's singleton class comes ahead of its class in the chain.
+        let block_owner = match self.call_stack.last() {
+            Some(top) if top.block_depth() > 0 => top.owner_class().cloned(),
+            _ => None,
+        };
+        let running_owner = block_owner.or_else(|| self.running_owner());
+        let singleton = instance_borrowed.singleton_class();
+        let cache_key = singleton.is_none().then(|| SuperKey {
+            class: Rc::as_ptr(instance_class) as usize,
+            owner: running_owner
+                .as_ref()
+                .map_or(0, |owner| Rc::as_ptr(owner) as usize),
+            frame: current_frame.into_boxed_str(),
+        });
+        if let Some(key) = &cache_key
+            && let Some((owner, method)) = cached_super(key, instance_class, &running_owner)
+        {
+            let evaluated_args = self.super_arguments(arguments, &super_block, position)?;
+            drop(instance_borrowed);
+            return self.invoke_method(
+                owner,
+                method,
+                Object::Instance(Rc::clone(&instance)),
+                evaluated_args,
+                position,
+            );
+        }
         let mut chain = Vec::new();
         let class_ancestors = self.super_ancestors(instance_class);
-        let singleton = instance_borrowed.singleton_class();
         if let Some(singleton) = &singleton {
             // The modules prepended to the singleton class stand ahead of it,
             // and the ones the object was extended with, or that its
@@ -484,11 +509,7 @@ impl VirtualMachine {
         // covers the cases where no owner was recorded.
         // In a block, the method the block was written in is the one whose
         // owner `super` starts past, whichever method is running the block.
-        let block_owner = match self.call_stack.last() {
-            Some(top) if top.block_depth() > 0 => top.owner_class().cloned(),
-            _ => None,
-        };
-        let running_owner = block_owner.or_else(|| self.running_owner());
+        let cached_owner = running_owner.clone();
         // A method a refinement holds stands in front of the class it
         // refines, so `super` from it starts at that class's own method.
         let refined_at = running_owner
@@ -589,6 +610,12 @@ impl VirtualMachine {
             return self.super_past_every_ancestor(&method_name, evaluated_args, position);
         }
         if let Some((owner, method)) = next_in_chain {
+            if let Some(key) = cache_key
+                && refined_at.is_none()
+                && !method.is_undefined
+            {
+                remember_super(key, instance_class, &cached_owner, &owner, &method);
+            }
             let evaluated_args = self.super_arguments(arguments, &super_block, position)?;
             drop(instance_borrowed);
             // An ancestor that undefined the method ends the search there.
@@ -1557,4 +1584,70 @@ impl VirtualMachine {
             _ => false,
         }
     }
+}
+
+/// What a `super` from an instance with no singleton class depends on: the
+/// instance's class, the module the running method was defined in, and the
+/// frame naming the method.
+#[derive(PartialEq, Eq, Hash)]
+struct SuperKey {
+    class: usize,
+    owner: usize,
+    frame: Box<str>,
+}
+
+/// The method a `super` reached, kept while no method table or mixin chain
+/// has changed since.
+struct SuperAnswer {
+    class: std::rc::Weak<Class>,
+    owner: Option<std::rc::Weak<Class>>,
+    state: u64,
+    reached_in: Rc<Class>,
+    method: Rc<crate::object::Method>,
+}
+
+thread_local! {
+    static SUPER_ANSWERS: std::cell::RefCell<std::collections::HashMap<SuperKey, SuperAnswer>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// The class and method a `super` keyed by `key` reached before, while the
+/// classes it was keyed by are the same ones and no method changed.
+fn cached_super(
+    key: &SuperKey,
+    class: &Rc<Class>,
+    owner: &Option<Rc<Class>>,
+) -> Option<(Rc<Class>, Rc<crate::object::Method>)> {
+    SUPER_ANSWERS.with(|answers| {
+        let answers = answers.borrow();
+        let answer = answers.get(key)?;
+        let same_class =
+            answer.class.upgrade().map(|held| Rc::as_ptr(&held)) == Some(Rc::as_ptr(class));
+        let held_owner = answer.owner.as_ref().and_then(std::rc::Weak::upgrade);
+        let same_owner = held_owner.as_ref().map(Rc::as_ptr) == owner.as_ref().map(Rc::as_ptr);
+        (same_class && same_owner && answer.state == crate::class::method_state())
+            .then(|| (Rc::clone(&answer.reached_in), Rc::clone(&answer.method)))
+    })
+}
+
+/// Keep what a `super` keyed by `key` reached.
+fn remember_super(
+    key: SuperKey,
+    class: &Rc<Class>,
+    owner: &Option<Rc<Class>>,
+    reached_in: &Rc<Class>,
+    method: &Rc<crate::object::Method>,
+) {
+    SUPER_ANSWERS.with(|answers| {
+        answers.borrow_mut().insert(
+            key,
+            SuperAnswer {
+                class: Rc::downgrade(class),
+                owner: owner.as_ref().map(Rc::downgrade),
+                state: crate::class::method_state(),
+                reached_in: Rc::clone(reached_in),
+                method: Rc::clone(method),
+            },
+        );
+    });
 }

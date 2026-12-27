@@ -61,11 +61,7 @@ impl VirtualMachine {
                 made.set_created_at(written_at);
                 made.chill("warning: literal string will be frozen in the future".to_string());
             }
-            None => made.chill(
-                "warning: literal string will be frozen in the future (run with \
---debug-frozen-string-literal for more information)"
-                    .to_string(),
-            ),
+            None => made.chill_as_literal(),
         }
         let made = Object::String(std::rc::Rc::new(made));
         self.record_allocation(&made, position);

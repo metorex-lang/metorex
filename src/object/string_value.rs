@@ -124,6 +124,14 @@ const ENCODING_READS_BYTES: u8 = 1 << 4;
 /// Whether C was handed a buffer of the string's bytes, which has to be
 /// brought up to date when Ruby code changes them.
 const HANDED_TO_C: u8 = 1 << 5;
+/// Whether the string carries `LITERAL_CHILL_NOTICE`, the notice a literal
+/// gets, which is kept as a mark so a literal needs no notes of its own.
+const CHILLED_LITERAL: u8 = 1 << 6;
+
+/// The notice a change to a chilled literal prints when the run did not ask
+/// where literals were written.
+pub const LITERAL_CHILL_NOTICE: &str = "warning: literal string will be frozen in the future \
+(run with --debug-frozen-string-literal for more information)";
 
 /// The text of bytes read one character per byte.
 fn characters_of_bytes(bytes: &[u8]) -> String {
@@ -673,6 +681,11 @@ impl StringValue {
         self.note(|notes| notes.chilled = Some(warning));
     }
 
+    /// Give the string `LITERAL_CHILL_NOTICE`.
+    pub fn chill_as_literal(&self) {
+        self.set_mark(CHILLED_LITERAL, true);
+    }
+
     /// The pointer `pack` left on this string, or zero where it left none.
     pub fn pointer(&self) -> u64 {
         self.noted(|notes| notes.pointer).unwrap_or(0)
@@ -686,11 +699,16 @@ impl StringValue {
     /// Whether the string carries notice that it will be frozen in a later
     /// release.
     pub fn is_chilled(&self) -> bool {
-        self.noted(|notes| notes.chilled.is_some()).unwrap_or(false)
+        self.has_mark(CHILLED_LITERAL)
+            || self.noted(|notes| notes.chilled.is_some()).unwrap_or(false)
     }
 
     /// The notice a change to this string prints, taken so it prints once.
     pub fn take_chill(&self) -> Option<String> {
+        if self.has_mark(CHILLED_LITERAL) {
+            self.set_mark(CHILLED_LITERAL, false);
+            return Some(LITERAL_CHILL_NOTICE.to_string());
+        }
         let mut notes = self.notes.take();
         let chilled = notes.as_deref_mut().and_then(|notes| notes.chilled.take());
         self.notes.set(notes);

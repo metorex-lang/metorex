@@ -1299,6 +1299,20 @@ impl VirtualMachine {
         self.refinement_scopes.iter().any(|scope| !scope.is_empty())
     }
 
+    /// Whether a refinement in force defines a method named `method_name`
+    /// for any class, which no other name can be answered by.
+    pub(crate) fn any_refinement_defines(&self, method_name: &str) -> bool {
+        self.refinement_scopes.iter().flatten().any(|entry| {
+            entry.classes.iter().any(|target_key| {
+                matches!(
+                    entry.module.get_class_var(target_key).view(),
+                    Some(View::Class(holder) | View::Module(holder))
+                        if holder.find_method(method_name).is_some()
+                )
+            })
+        })
+    }
+
     /// Look up a refined method for the given target class (keyed by pointer
     /// + name), scanning active refinement scopes outermost-first.
     pub(crate) fn find_refined_method(

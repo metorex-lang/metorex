@@ -36,7 +36,7 @@ impl VirtualMachine {
                                 position,
                             ));
                         }
-                        let bytes = binary_bytes(string_value).len() as i64;
+                        let bytes = string_value.bytes().len() as i64;
                         if counted > bytes {
                             return Err(crate::vm::errors::simple_exception(
                                 "ArgumentError",

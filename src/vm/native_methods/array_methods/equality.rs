@@ -71,10 +71,11 @@ impl VirtualMachine {
         let right = &crate::vm::native_methods::string_subclass_value(right)
             .unwrap_or_else(|| elements_of(right).unwrap_or_else(|| right.clone()));
         if let (View::String(text), View::String(other)) = (left.view(), right.view()) {
-            use crate::vm::native_methods::string_methods::{binary_bytes, strings_comparable};
-            return Ok((binary_bytes(text) == binary_bytes(other)
-                || *text.as_str() == *other.as_str())
-                && strings_comparable(text, other));
+            use crate::vm::native_methods::string_methods::strings_comparable;
+            return Ok(
+                (*text.bytes() == *other.bytes() || *text.as_str() == *other.as_str())
+                    && strings_comparable(text, other),
+            );
         }
         match (left.view(), right.view()) {
             (View::Array(_), View::Array(_)) => {}
