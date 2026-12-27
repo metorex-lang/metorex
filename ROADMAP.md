@@ -12,7 +12,7 @@ Every item keeps `cargo test` and `scripts/run_ruby_spec.sh` passing, on both en
 
 These come first because every instruction, frame, and native method is written against them, and changing one after the compiler is built means rewriting what was built on it. Each decision is made with a prototype measured on the benchmarks below, and the decision, the alternatives, and the numbers are written in `docs/engine/<topic>.md`.
 
-- [x] Benchmarks that decide: the ruby-bench suite's (formerly yjit-bench) benchmarks that run under Metorex today, beside the five in `benchmarks/workloads` and the Rex suite, compared against CRuby 4.0.6 with and without `--yjit`. `benchmarks/compare.rb` reports each with startup time and peak memory
+- [x] Benchmarks that decide: the ruby-bench suite's (formerly yjit-bench) benchmarks that run under Metorex today, beside the scripts in `benchmarks/workloads` and the Rex suite, compared against CRuby 4.0.6 with and without `--yjit`. `benchmarks/compare.rb` reports each with startup time and peak memory
   - Acceptance: one command prints the table for all three engines, and the README's speed section shows it
 - [x] Profiling: a documented way to profile a run with a sampling profiler on macOS and Linux, and `METOREX_COUNTERS=1` printing per-instruction and per-call-path counts and allocations at exit
   - Acceptance: a profile of one benchmark is recorded in `docs/engine/profiling.md` with the commands that produced it
@@ -385,6 +385,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] Statements write the running frames for `rb_profile_frames` only while an interval timer is armed, and otherwise before a triggered job runs and when C asks for them
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` reads the frames from a profiling timer's signal handler, and `run_profiling_work` is absent from the top of railsbench's profile
     - Measured: railsbench runs in 14.66s, from 18.80s, and lobsters in 5.90s, from 6.31s
+  - [x] `Time.new` reads a whole date and time written in UTC, as a database stores one, in Rust, `Time.at` of a Time copies its seconds rather than going through a Rational, and C asking for an encoding's index looks it up once
+    - Acceptance: `tests/_examples/dates/times_from_written_utc.rb` prints what CRuby prints, and the `METOREX_COUNTERS` report for activerecord has no `#bind_params -> Module#name` path
+    - Measured: activerecord runs in 2.39s, from 3.61s, and `benchmarks/workloads/time_parsing.rb` in 402.3ms, from 1.59s
 - [ ] Every row takes no more than CRuby's time
   - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on every row
 - [ ] Every row peaks at no more than CRuby's memory

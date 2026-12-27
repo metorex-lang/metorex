@@ -390,9 +390,15 @@ has neither `NameHasher::get_index_of` nor `Scope::get_here`:
 | `free` and `malloc` | 6.7% |
 
 `super` walks the receiver's ancestors to find the next method each time it
-runs. The most frequent call paths are `ObjectSpace::WeakMap#pairs ->
+runs. The most frequent call paths were `ObjectSpace::WeakMap#pairs ->
 Array#push (native)`, 1,963,836 calls, and `#bind_params -> Module#name`,
-466,439 calls with 5,597,276 heap allocations.
+466,439 calls with 5,597,276 heap allocations. The second came from
+sqlite3's `bind_param` asking for encoding indexes, each found by reading
+the name of every encoding in `Encoding.list`. An index is now looked up
+once per encoding. Reading a datetime column went through `Time.new` with
+the written text, parsed in Ruby with 782 heap allocations each. A whole
+date and time in UTC is now read in Rust, and activerecord runs in 2.39s,
+from 3.61s.
 
 ### tinygql and graphql
 

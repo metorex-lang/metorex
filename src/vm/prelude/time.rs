@@ -67,7 +67,7 @@ class Time
     extra = rest[0]
     made = if rest.empty?
       if seconds.is_a? Time
-        from_exact(seconds.to_r, seconds.utc?, nil)
+        seconds.__instant_in__(self)
       else
         from_exact(exact_number(seconds), false, nil)
       end
@@ -276,6 +276,11 @@ class Time
     written = written.to_str unless written.is_a?(String)
     unless written.encoding.ascii_compatible?
       raise ArgumentError, "time string should have ASCII compatible encoding"
+    end
+    quick = options.key?(:precision) ? nil : __written_utc__(written)
+    unless quick.nil?
+      zone = quick[2].nil? ? options[:in] : quick[2]
+      return from_parts(quick[0], quick[1], true, nil) if names_utc?(zone)
     end
     shape = /\A(\d{4,})(?:-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)(?:\.(\d+))?(?:[ ]?([+-][\d:]+|Z|UTC))?)?\z/
     held = shape.match written
@@ -535,6 +540,13 @@ class Time
 
   def to_r
     @seconds.to_r + __fraction__
+  end
+
+  # The same instant as a time `made_by` makes, read in UTC when this one is,
+  # which is what `Time.at` answers for a Time.
+  def __instant_in__(made_by)
+    return made_by.from_exact(to_r, @utc, nil) if @nanoseconds.nil?
+    made_by.from_parts(@seconds, @nanoseconds, @utc, nil)
   end
 
   def subsec

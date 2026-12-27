@@ -620,3 +620,12 @@ fn test_dates_date_marshal_round_trip_execution() {
         "[0, 2458851, 0, 0, 0, 2299161.0]\n[0, 2458851, 3845, 250000000, 7200, 2299161.0]\n[0, 2458851, 0, 0, 0, -Infinity]\n\"\\x04\\bU:\\tDate[\\vi\\x00i\\x03\\xE3\\x84%i\\x00i\\x00i\\x00f\\f2299161\"\n#<Date: 2020-01-02 ((2458851j,0s,0n),+0s,2299161j)>\n#<DateTime: 2020-01-02T03:04:05+02:00 ((2458851j,3845s,250000000n),+7200s,2299161j)>\n#<Date: 2020-01-02 ((2458851j,0s,0n),+0s,2299161j)>\nfalse\n"
     );
 }
+
+#[test]
+fn test_dates_times_from_written_utc_execution() {
+    let output = run_example("dates/times_from_written_utc.rb");
+    assert_eq!(
+        output,
+        "[\"2026-12-27 13:52:32\", 0, true, 0]\n[\"2026-12-27 13:52:32\", 500000000, true, 0]\n[\"2026-12-27 13:52:32\", 123456000, true, 0]\n[\"2026-12-27 13:52:32\", 123456789, true, 0]\n[\"2026-12-27 13:52:32\", 123456789, true, 0]\n[\"2026-12-27 13:52:32\", 120000000, true, 0]\n[\"2026-12-27 13:52:32\", 0, true, 0]\n[\"2026-12-27 13:52:32\", 0, true, 0]\n[\"2026-12-27 13:52:32\", 250000000, false, 32400]\n[\"2026-12-27 13:52:32\", 0, false, 19800]\nArgumentError\nArgumentError\nArgumentError\nArgumentError\n[\"2026-12-28 00:00:00\", 0, true, 0]\nArgumentError\n[\"2026-12-27 13:53:00\", 0, true, 0]\nArgumentError\nArgumentError\n[\"20261-12-27 13:52:32\", 0, true, 0]\nArgumentError\nfalse\n[123456000, true, true]\n[(1/3), false]\nNoMethodError\n"
+    );
+}

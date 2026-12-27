@@ -78,6 +78,11 @@ rescue ArgumentError => error
 end
 p([encodings.case_fold("Upper"), encodings.case_fold("É"), encodings.case_fold(""), encodings.case_fold("$".encode("UTF-16BE")).then { |text, used| [text.bytes, used] }])
 p(["UTF-8", "UTF8-DoCoMo", "UTF-16LE", "UTF-16", "US-ASCII", "ISO-8859-1"].map { |name| encodings.is_unicode(name) })
+external = Encoding.default_external
+before = encodings.find_index("external")
+Encoding.default_external = "ISO-8859-1"
+p [before == encodings.find_index("UTF-8"), encodings.find_index("External") == encodings.find_index("ISO-8859-1")]
+Encoding.default_external = external
 
 added = 0
 begin

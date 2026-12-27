@@ -31,12 +31,32 @@ pub(super) fn rb_enc_name_of(encoding: *const RbEncoding) -> String {
 
 thread_local! {
     static ENCODINGS: RefCell<HashMap<String, &'static RbEncoding>> = RefCell::new(HashMap::new());
+    /// The index of each listed `rb_encoding`, by its address. An encoding
+    /// keeps its index, since encodings are only added to the end of the
+    /// list.
+    static INDEXES: RefCell<HashMap<usize, i32>> = RefCell::new(HashMap::new());
+    /// The `rb_encoding` of each encoding whose name always finds the same
+    /// one, by that name.
+    static FIXED: RefCell<HashMap<&'static str, usize>> = RefCell::new(HashMap::new());
+    /// The `rb_encoding` of each Encoding object, by the object's address.
+    /// The struct pins the object, so the address stays its own.
+    static BY_OBJECT: RefCell<HashMap<u64, usize>> = RefCell::new(HashMap::new());
+    /// The index each name found, for names that always find the same
+    /// encoding once they find one.
+    static FOUND_INDEXES: RefCell<HashMap<String, i32>> = RefCell::new(HashMap::new());
 }
+
+/// The names `Encoding.find` answers with an encoding a program can change.
+const CHANGING_NAMES: [&str; 4] = ["external", "internal", "locale", "filesystem"];
 
 /// The `rb_encoding` for the Encoding object `encoding`.
 pub(super) fn encoding_struct(encoding: Object) -> *const RbEncoding {
+    let address = encoding.bits();
+    if let Some(made) = BY_OBJECT.with(|held| held.borrow().get(&address).copied()) {
+        return made as *const RbEncoding;
+    }
     let name = call(encoding.clone(), "name", Vec::new()).to_string();
-    ENCODINGS.with(|held| {
+    let made = ENCODINGS.with(|held| {
         let mut held = held.borrow_mut();
         let made = held.entry(name.clone()).or_insert_with(|| {
             let text = CString::new(name).unwrap_or_default();
@@ -46,7 +66,9 @@ pub(super) fn encoding_struct(encoding: Object) -> *const RbEncoding {
             }))
         });
         *made as *const RbEncoding
-    })
+    });
+    BY_OBJECT.with(|held| held.borrow_mut().insert(address, made as usize));
+    made
 }
 
 /// The Encoding object an `rb_encoding *` from C stands for, or nil for a
@@ -102,19 +124,30 @@ fn named_encoding(name: &str) -> *const RbEncoding {
     encoding_struct(encoding)
 }
 
+/// The `rb_encoding` of an encoding whose name always finds the same one,
+/// found once.
+fn fixed_encoding(name: &'static str) -> *const RbEncoding {
+    if let Some(found) = FIXED.with(|held| held.borrow().get(name).copied()) {
+        return found as *const RbEncoding;
+    }
+    let found = named_encoding(name);
+    FIXED.with(|held| held.borrow_mut().insert(name, found as usize));
+    found
+}
+
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_utf8_encoding() -> *const RbEncoding {
-    named_encoding("UTF-8")
+    fixed_encoding("UTF-8")
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_usascii_encoding() -> *const RbEncoding {
-    named_encoding("US-ASCII")
+    fixed_encoding("US-ASCII")
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_ascii8bit_encoding() -> *const RbEncoding {
-    named_encoding("ASCII-8BIT")
+    fixed_encoding("ASCII-8BIT")
 }
 
 #[unsafe(no_mangle)]
@@ -148,6 +181,17 @@ fn index_of(encoding: &Object) -> i32 {
         .map_or(-1, |index| index as i32)
 }
 
+/// The index of the encoding at `encoding`, looked up once.
+fn index_of_struct(encoding: *const RbEncoding) -> i32 {
+    let address = encoding as usize;
+    if let Some(index) = INDEXES.with(|held| held.borrow().get(&address).copied()) {
+        return index;
+    }
+    let index = index_of(&encoding_object(encoding));
+    INDEXES.with(|held| held.borrow_mut().insert(address, index));
+    index
+}
+
 /// The Encoding a name finds, or None for a name no encoding has.
 fn found_encoding(name: &str) -> Option<Object> {
     let arguments = vec![Object::string(name)];
@@ -172,7 +216,18 @@ pub extern "C-unwind" fn rb_enc_find(name: *const c_char) -> *const RbEncoding {
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_enc_find_index(name: *const c_char) -> i32 {
-    found_encoding(&text(name)).map_or(-1, |found| index_of(&found))
+    let name = text(name);
+    if let Some(index) = FOUND_INDEXES.with(|held| held.borrow().get(&name).copied()) {
+        return index;
+    }
+    let index = found_encoding(&name).map_or(-1, |found| index_of(&found));
+    let changing = CHANGING_NAMES
+        .iter()
+        .any(|each| each.eq_ignore_ascii_case(&name));
+    if index >= 0 && !changing {
+        FOUND_INDEXES.with(|held| held.borrow_mut().insert(name, index));
+    }
+    index
 }
 
 #[unsafe(no_mangle)]
@@ -191,7 +246,7 @@ pub extern "C-unwind" fn rb_enc_to_index(encoding: *const RbEncoding) -> i32 {
     if encoding.is_null() {
         return 0;
     }
-    index_of(&encoding_object(encoding))
+    index_of_struct(encoding)
 }
 
 /// The index of an Encoding, or of the encoding a name finds, or -1 for a
@@ -208,17 +263,17 @@ pub extern "C-unwind" fn rb_to_encoding_index(encoding: Value) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_ascii8bit_encindex() -> i32 {
-    index_of(&encoding_object(rb_ascii8bit_encoding()))
+    index_of_struct(rb_ascii8bit_encoding())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_utf8_encindex() -> i32 {
-    index_of(&encoding_object(rb_utf8_encoding()))
+    index_of_struct(rb_utf8_encoding())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_usascii_encindex() -> i32 {
-    index_of(&encoding_object(rb_usascii_encoding()))
+    index_of_struct(rb_usascii_encoding())
 }
 
 #[unsafe(no_mangle)]
@@ -233,12 +288,12 @@ pub extern "C-unwind" fn rb_filesystem_encoding() -> *const RbEncoding {
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_locale_encindex() -> i32 {
-    index_of(&encoding_object(rb_locale_encoding()))
+    index_of_struct(rb_locale_encoding())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C-unwind" fn rb_filesystem_encindex() -> i32 {
-    index_of(&encoding_object(rb_filesystem_encoding()))
+    index_of_struct(rb_filesystem_encoding())
 }
 
 fn default_encoding(name: &str) -> *const RbEncoding {

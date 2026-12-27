@@ -1751,6 +1751,7 @@ const C_ENCODINGS_OUTPUT: &str = concat!(
     "[#<Encoding:UTF-8>, false, [129]]\n",
     "[[\"u\", 1], [\"é\", 2], [\"\", 0], [[0, 36], 2]]\n",
     "[true, true, true, false, false, false]\n",
+    "[true, true]\n",
     "[EncodingError, \"too many encoding (> 256)\", 256]\n",
 );
 

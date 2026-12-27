@@ -303,6 +303,24 @@ impl VirtualMachine {
                 };
                 Ok(Some(Object::Int(assembled(fields, utc, daylight))))
             }
+            // The seconds and nanoseconds a written UTC time names, with the
+            // zone written after it, or nil for any other shape.
+            "__written_utc__" => {
+                let Some(View::String(written)) = arguments.first().view() else {
+                    return Ok(None);
+                };
+                let read = written_utc(&written.bytes());
+                Ok(Some(read.map_or(
+                    Object::Nil,
+                    |(seconds, nanoseconds, zone)| {
+                        Object::array(vec![
+                            Object::Int(seconds),
+                            Object::Int(nanoseconds),
+                            zone.map_or(Object::Nil, Object::string),
+                        ])
+                    },
+                )))
+            }
             // The rendering a strftime template asks for, without any of the
             // fields Ruby adds on top of the C library's.
             "__format__" => {
@@ -329,6 +347,66 @@ impl VirtualMachine {
             _ => Ok(None),
         }
     }
+}
+
+/// The number the ASCII digits `digits` spell, or None when any is not one.
+fn digits_value(digits: &[u8]) -> Option<i64> {
+    digits.iter().try_fold(0i64, |total, byte| {
+        byte.is_ascii_digit()
+            .then(|| total * 10 + i64::from(byte - b'0'))
+    })
+}
+
+/// The seconds since the epoch, the nanoseconds, and the zone written after
+/// them, that `YYYY-MM-DD HH:MM:SS[.fraction][ ][Z|UTC]` names read in UTC.
+/// Fields outside a day's range, more than nine places of fraction, and any
+/// other zone answer None.
+fn written_utc(written: &[u8]) -> Option<(i64, i64, Option<&'static str>)> {
+    if written.len() < 19
+        || written[4] != b'-'
+        || written[7] != b'-'
+        || !matches!(written[10], b' ' | b'T')
+        || written[13] != b':'
+        || written[16] != b':'
+    {
+        return None;
+    }
+    let year = digits_value(&written[0..4])?;
+    let month = digits_value(&written[5..7])?;
+    let day = digits_value(&written[8..10])?;
+    let hour = digits_value(&written[11..13])?;
+    let minute = digits_value(&written[14..16])?;
+    let second = digits_value(&written[17..19])?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    let mut rest = &written[19..];
+    let mut nanoseconds = 0;
+    if let Some(after_point) = rest.strip_prefix(b".") {
+        let places = after_point
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        if places == 0 || places > 9 {
+            return None;
+        }
+        nanoseconds = digits_value(&after_point[..places])? * 10i64.pow(9 - places as u32);
+        rest = &after_point[places..];
+    }
+    let rest = rest.strip_prefix(b" ").unwrap_or(rest);
+    let zone = match rest {
+        b"" if written.last() != Some(&b' ') => None,
+        b"Z" => Some("Z"),
+        b"UTC" => Some("UTC"),
+        _ => return None,
+    };
+    let seconds = days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
+    Some((seconds, nanoseconds, zone))
 }
 
 /// The two arguments the breakdown takes: a second count and whether it is
