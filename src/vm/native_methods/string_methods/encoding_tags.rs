@@ -116,6 +116,25 @@ impl VirtualMachine {
                 made.set_encoding(encoding);
                 Ok(Some(Object::String(Rc::new(made))))
             }
+            // The bytes with the five that HTML reads as markup written out
+            // as entities, tagged binary.
+            "__escaped_html_bytes__" => {
+                let held = string_value.bytes();
+                let mut written = Vec::with_capacity(held.len());
+                for &byte in held.iter() {
+                    match byte {
+                        b'&' => written.extend_from_slice(b"&amp;"),
+                        b'<' => written.extend_from_slice(b"&lt;"),
+                        b'>' => written.extend_from_slice(b"&gt;"),
+                        b'"' => written.extend_from_slice(b"&quot;"),
+                        b'\'' => written.extend_from_slice(b"&#39;"),
+                        _ => written.push(byte),
+                    }
+                }
+                Ok(Some(Object::String(Rc::new(
+                    crate::object::StringValue::binary(written),
+                ))))
+            }
             // A literal in a source written in bytes stands for those bytes.
             "__binary_literal__" => {
                 let held = string_value.as_str().to_string();

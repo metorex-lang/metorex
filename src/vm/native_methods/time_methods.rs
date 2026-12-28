@@ -322,7 +322,8 @@ impl VirtualMachine {
                 )))
             }
             // A strftime template of plain numeric directives filled in from
-            // a time's calendar fields and nanoseconds, or nil for any other.
+            // calendar fields, nanoseconds, and an offset from UTC in seconds,
+            // or nil for any other.
             "__plain_format__" => {
                 let fields = match arguments.get(1).view() {
                     Some(View::Array(fields)) => calendar_fields(&fields.borrow()),
@@ -337,7 +338,11 @@ impl VirtualMachine {
                     Some(View::Int(value)) => Some(value),
                     _ => None,
                 };
-                let written = plain_format(&template.bytes(), fields, nanoseconds);
+                let offset = match arguments.get(3).view() {
+                    Some(View::Int(value)) => Some(value),
+                    _ => None,
+                };
+                let written = plain_format(&template.bytes(), fields, nanoseconds, offset);
                 Ok(Some(written.map_or(Object::Nil, |written| {
                     Object::String(std::rc::Rc::new(template.in_this_encoding(written)))
                 })))
@@ -443,11 +448,17 @@ fn calendar_fields(held: &[Object]) -> Option<[i64; 6]> {
     (held.len() >= 6).then_some(fields)
 }
 
-/// `template` with `%Y`, `%m`, `%d`, `%H`, `%M`, `%S`, `%%`, and `%N` or
-/// `%L` with a width of up to nine filled in from calendar `fields` and
-/// `nanoseconds`. None for any other directive, a flag, a year outside
-/// 0..=9999, a fraction held as more than nanoseconds, or text past ASCII.
-fn plain_format(template: &[u8], fields: [i64; 6], nanoseconds: Option<i64>) -> Option<String> {
+/// `template` with `%Y`, `%m`, `%d`, `%H`, `%M`, `%S`, `%F`, `%T`, `%%`, `%N`
+/// or `%L` with a width of up to nine, and `%z`, `%:z`, or `%::z` filled in
+/// from calendar `fields`, `nanoseconds`, and an `offset` from UTC in
+/// seconds. None for any other directive, a flag, a year outside 0..=9999, a
+/// fraction or offset not given, or text past ASCII.
+fn plain_format(
+    template: &[u8],
+    fields: [i64; 6],
+    nanoseconds: Option<i64>,
+    offset: Option<i64>,
+) -> Option<String> {
     let [year, month, day, hour, minute, second] = fields;
     if !template.is_ascii() || !(0..=9999).contains(&year) {
         return None;
@@ -459,6 +470,18 @@ fn plain_format(template: &[u8], fields: [i64; 6], nanoseconds: Option<i64>) -> 
         at += 1;
         if byte != b'%' {
             written.push(byte as char);
+            continue;
+        }
+        let colons = template[at..]
+            .iter()
+            .take_while(|held| **held == b':')
+            .count();
+        if colons > 0 {
+            if colons > 2 || template.get(at + colons) != Some(&b'z') {
+                return None;
+            }
+            at += colons + 1;
+            written.push_str(&offset_text(offset?, colons));
             continue;
         }
         let width = template.get(at).filter(|held| held.is_ascii_digit());
@@ -476,6 +499,18 @@ fn plain_format(template: &[u8], fields: [i64; 6], nanoseconds: Option<i64>) -> 
             (b'H', None) => hour,
             (b'M', None) => minute,
             (b'S', None) => second,
+            (b'F', None) => {
+                written.push_str(&format!("{year:04}-{month:02}-{day:02}"));
+                continue;
+            }
+            (b'T', None) => {
+                written.push_str(&format!("{hour:02}:{minute:02}:{second:02}"));
+                continue;
+            }
+            (b'z', None) => {
+                written.push_str(&offset_text(offset?, 0));
+                continue;
+            }
             (b'%', None) => {
                 written.push('%');
                 continue;
@@ -494,6 +529,19 @@ fn plain_format(template: &[u8], fields: [i64; 6], nanoseconds: Option<i64>) -> 
         written.push_str(&format!("{number:02}"));
     }
     Some(written)
+}
+
+/// An offset from UTC in seconds written as `+hhmm`, `+hh:mm`, or
+/// `+hh:mm:ss` for no colons, one, or two.
+fn offset_text(offset: i64, colons: usize) -> String {
+    let sign = if offset < 0 { '-' } else { '+' };
+    let total = offset.unsigned_abs();
+    let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60);
+    match colons {
+        0 => format!("{sign}{hours:02}{minutes:02}"),
+        1 => format!("{sign}{hours:02}:{minutes:02}"),
+        _ => format!("{sign}{hours:02}:{minutes:02}:{seconds:02}"),
+    }
 }
 
 /// The two arguments the breakdown takes: a second count and whether it is

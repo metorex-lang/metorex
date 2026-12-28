@@ -2891,3 +2891,12 @@ fn kernel_functions_answer_on_kernel_and_stay_private_on_objects() {
     let output = run_example("builtins/kernel_functions_answer_on_kernel.rb");
     assert_eq!(output, "nil\ntrue\ntrue\n");
 }
+
+#[test]
+fn test_stdlib_cgi_escape_html_bytes_execution() {
+    let output = run_example("stdlib/cgi_escape_html_bytes.rb");
+    assert_eq!(
+        output,
+        "[\"no markup here\", false, false]\n\"café &lt;b&gt;&amp;amp;&lt;/b&gt; &#39;q&#39; &quot;d&quot;\"\n[[97, 255, 38, 108, 116, 59, 98, 38, 103, 116, 59], #<Encoding:UTF-8>, false]\n[[131, 65, 38, 108, 116, 59], #<Encoding:Shift_JIS>]\n[\"&lt;\\xFF&gt;\", #<Encoding:BINARY (ASCII-8BIT)>]\n[\"&lt;i&gt;\", String]\n\"\"\n"
+    );
+}

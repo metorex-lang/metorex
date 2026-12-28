@@ -422,3 +422,12 @@ fn test_hashes_anonymous_splats_in_a_literal_execution() {
         "{key: :min, scope: \"errors\", count: 2}\n{key: :max, scope: \"errors\"}\n{a: 1, last: true}\n[:first, 1, 2]\n"
     );
 }
+
+#[test]
+fn test_hashes_symbol_keys_from_strings_execution() {
+    let output = run_example("hashes/symbol_keys_from_strings.rb");
+    assert_eq!(
+        output,
+        "[2000, 1999, 7, false]\n[#<Encoding:US-ASCII>, true]\n[5, false, 6, #<Encoding:US-ASCII>]\n[1, 2, [#<Encoding:ISO-8859-1>, #<Encoding:US-ASCII>]]\n"
+    );
+}

@@ -2176,6 +2176,12 @@ class Date
 
   def strftime(template = "%F")
     template = template.to_s
+    seconds = self.clock_seconds
+    whole = seconds.floor
+    calendar = self.fields + [whole / 3600, whole / 60 % 60, whole % 60]
+    quick = Time.__plain_format__(template, calendar, ((seconds - whole) * 1_000_000_000).floor,
+                                  (self.zone_offset * 86400).to_i)
+    return quick unless quick.nil?
     built = ""
     index = 0
     while index < template.length
@@ -2233,6 +2239,7 @@ class Date
     end
     filler = self.padding_character(directive, flags)
     wanted = width.empty? ? self.directive_width(directive) : width.to_i
+    wanted += 1 if width.empty? && directive == "Y" && body.start_with?("-")
     return body if body.length >= wanted
     if filler == "0" && (body.start_with?("-") || body.start_with?("+"))
       return body[0] + body[1..-1].rjust(wanted - 1, "0")

@@ -297,7 +297,9 @@ impl VirtualMachine {
         if dict_rc.borrow().contains_key(rendered.as_str()) {
             return Ok((slot.to_string(), Some(rendered.to_string())));
         }
-        if crate::vm::utils::is_primitive_key(wanted) {
+        // The slot a Symbol takes comes from the Symbol alone, so one that is
+        // not in its slot is in no other.
+        if crate::vm::utils::is_primitive_key(wanted) || matches!(wanted.view(), View::Symbol(_)) {
             return Ok((slot.to_string(), None));
         }
         // Every key that is not a primitive was placed by its `#hash`, so

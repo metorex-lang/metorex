@@ -289,3 +289,30 @@ fn with_index_over_an_array_walk_yields_without_calling_a_programs_proc_call() {
         "[\"a\", \"bb\"]\n[\"a\", \"b\"]\n[\"aa\", \"bbb\"]\n"
     );
 }
+
+#[test]
+fn test_enumerable_float_sum_compensation_execution() {
+    let output = run_example("enumerable/float_sum_compensation.rb");
+    assert_eq!(
+        output,
+        "50.0\n1.0\n6.5\n3.0\nInfinity\ntrue\n3.0\n1.0\n1.3\n1.3\n1.6\n1.8446744073709552e+19\n1.8446744073709552e+19\ntrue\nInfinity\ntrue\n65\n3\n8.0\n0.6000000000000001\n[1, 2, 3]\n\"ab\"\n13\n9223372036854775809\n\"wrong number of arguments (given 2, expected 0..1)\"\n\"String can't be coerced into Integer\"\n\"String can't be coerced into Float\"\n(0.9999999999999999+1i)\ntrue\n1.1805916207174113e+21\n1.1805916207174113e+21\n18446744073709551619\n1.3\n"
+    );
+}
+
+#[test]
+fn test_enumerable_sum_with_float_plus_replaced_execution() {
+    let output = run_example("enumerable/sum_with_float_plus_replaced.rb");
+    assert_eq!(output, "7.5\n3.5\n");
+}
+
+#[test]
+fn test_enumerable_sum_with_integer_plus_replaced_execution() {
+    let output = run_example("enumerable/sum_with_integer_plus_replaced.rb");
+    assert_eq!(output, "6\n");
+}
+
+#[test]
+fn test_enumerable_sum_block_in_a_loop_execution() {
+    let output = run_example("enumerable/sum_block_in_a_loop.rb");
+    assert_eq!(output, "[4016000.0, 8000]\n");
+}

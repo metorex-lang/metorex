@@ -44,19 +44,7 @@ class CGI
     # encoding it is tagged with are carried through as they stand.
     def escapeHTML(text)
       held = CGI.coerced text
-      written = []
-      held.bytes.each do |byte|
-        case byte
-        when 38 then written.concat "&amp;".bytes
-        when 60 then written.concat "&lt;".bytes
-        when 62 then written.concat "&gt;".bytes
-        when 34 then written.concat "&quot;".bytes
-        when 39 then written.concat "&#39;".bytes
-        else written.push byte
-        end
-      end
-      made = written.pack "C*"
-      made.force_encoding held.encoding
+      held.__escaped_html_bytes__.force_encoding held.encoding
     end
 
     # The same five read back, along with a character named by its number.

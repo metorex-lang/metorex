@@ -313,9 +313,13 @@ where `String::from` is called, and the key is hashed with SipHash.
 | `free` and `malloc` | 7.8% |
 
 The same comparison of every handed-out string buffer as in liquid-c takes
-about 40% of the samples. The most frequent call paths are `Date#strftime ->
+about 40% of the samples. The most frequent call paths were `Date#strftime ->
 String#length (native)`, 2,820,000 calls, and `Date#directive_width ->
 Array#include? (native)`, 1,500,000 calls with 30,180,000 heap allocations.
+`DateTime#strftime` made 404 million of the run's 491 million heap
+allocations. `Date#strftime` now hands plain templates, the ISO 8601 ones
+`DateTime#iso8601` writes among them, to the same Rust formatter as
+`Time#strftime`, and erubi-rails runs in 9.64s, from 19.24s.
 
 ### railsbench
 
@@ -350,7 +354,12 @@ are written before a triggered job runs and when C asks for them.
 Collections take 7.4% of the samples, 4,163 of their 4,291 in
 collections a statement started on finding one due. The most frequent call path is
 `HexaPDF::Font::Encoding::GlyphList#load_file -> Symbol#eql? (native)`,
-7,831,228 calls with one heap allocation each.
+7,831,228 calls with one heap allocation each. `load_file` reads its file in
+binary, so each name becomes a US-ASCII Symbol, and a Hash looked for such a
+key by asking every key it held. It now looks only in the Symbol's own slot.
+`Enumerable#sum`, written in Ruby, made 140 million of the 442 million heap
+allocations in one run through `TextFragment#width`. Array#sum is now native,
+and hexapdf runs in 20.92s, from 27.44s.
 
 ### send_bmethod
 

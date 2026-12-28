@@ -378,6 +378,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] A call made while a refinement is in force looks for a refined method only when a refinement in force defines the name
     - Acceptance: the refinement specs pass, and `find_refinement` makes no key strings for a name no refinement in force defines
     - Measured: hexapdf runs in 27.02s, from 37.30s
+  - [x] Array#sum adds in Rust, Floats with Kahan-Babuska compensation as CRuby does, and a Hash looks for a Symbol key only in that Symbol's slot
+    - Acceptance: `tests/_examples/enumerable/float_sum_compensation.rb` and `tests/_examples/hashes/symbol_keys_from_strings.rb` print what CRuby prints, and the `METOREX_COUNTERS` report for hexapdf has no `GlyphList#load_file -> Symbol#eql?` path
+    - Measured: hexapdf runs in 20.92s, from 27.44s
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
   - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one
@@ -391,6 +394,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] `Time.new` reads a whole date and time written in UTC, as a database stores one, in Rust, `Time.at` of a Time copies its seconds rather than going through a Rational, and C asking for an encoding's index looks it up once
     - Acceptance: `tests/_examples/dates/times_from_written_utc.rb` prints what CRuby prints, and the `METOREX_COUNTERS` report for activerecord has no `#bind_params -> Module#name` path
     - Measured: activerecord runs in 2.39s, from 3.61s, and `benchmarks/workloads/time_parsing.rb` in 402.3ms, from 1.59s
+  - [x] `Date#strftime` fills plain templates, the ISO 8601 ones included, in Rust, and `CGI.escapeHTML` escapes in Rust
+    - Acceptance: `tests/_examples/dates/date_plain_strftime.rb` and `tests/_examples/stdlib/cgi_escape_html_bytes.rb` print what CRuby prints, and the `METOREX_COUNTERS` report for erubi-rails has no `Date#format_directive` path
+    - Measured: erubi-rails runs in 9.64s, from 19.24s
 - [ ] Every row takes no more than CRuby's time
   - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on every row
 - [ ] Every row peaks at no more than CRuby's memory
