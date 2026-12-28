@@ -481,6 +481,8 @@ pub struct CallSite {
     /// call passes is written that way. The last argument's register is
     /// then left empty, and the pairs are in the registers of the shape.
     pub keywords: Option<KeywordArguments>,
+    /// Whether `name` is a Kernel function auto-invoked when named bare.
+    pub names_auto_invoked_native: bool,
 }
 
 /// The `name: value` keywords a call passes, written with a Symbol for each
@@ -527,6 +529,7 @@ impl CallSite {
             cache: Default::default(),
             root_lacks_name: Default::default(),
             keywords: None,
+            names_auto_invoked_native: crate::vm::eval::AUTO_INVOKED_NATIVES.contains(&name),
         }
     }
 

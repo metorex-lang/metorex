@@ -407,7 +407,10 @@ the name of every encoding in `Encoding.list`. An index is now looked up
 once per encoding. Reading a datetime column went through `Time.new` with
 the written text, parsed in Ruby with 782 heap allocations each. A whole
 date and time in UTC is now read in Rust, and activerecord runs in 2.39s,
-from 3.61s.
+from 3.61s. The `WeakMap#pairs` path came from every lookup in a WeakMap
+rebuilding the list of its live entries. A WeakMap now keeps its entries by
+each key's object id, which takes activerecord from 270 million heap
+allocations to 112 million, with no change in its time.
 
 ### tinygql and graphql
 

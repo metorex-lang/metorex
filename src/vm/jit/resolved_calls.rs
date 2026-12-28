@@ -16,7 +16,7 @@ use crate::lexer::Position;
 use crate::object::{Method, View};
 use crate::vm::VirtualMachine;
 use crate::vm::bytecode_runner::KnownCall;
-use crate::vm::eval::{AUTO_INVOKED_NATIVES, binds_a_def_of};
+use crate::vm::eval::binds_a_def_of;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -107,7 +107,7 @@ impl VirtualMachine {
     /// `resolve_bare_call` would decide, without asking it.
     pub(super) fn bare_call_on_self(&self, site: &CallSite) -> bool {
         let name = site.name.as_str();
-        if site.keyword_splat || AUTO_INVOKED_NATIVES.contains(&name) {
+        if site.keyword_splat || site.names_auto_invoked_native {
             return false;
         }
         self.environment()

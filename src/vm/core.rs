@@ -68,6 +68,13 @@ impl<V> FrameEntries<V> {
         }
     }
 
+    /// Keep `value` for `frame`, a frame entered just now, which holds no
+    /// entry yet.
+    pub(crate) fn insert_new(&mut self, frame: u64, value: V) {
+        debug_assert!(self.position(frame).is_none(), "a new frame's entry");
+        self.entries.push((frame, value));
+    }
+
     pub(crate) fn get(&self, frame: &u64) -> Option<&V> {
         self.position(*frame).map(|at| &self.entries[at].1)
     }

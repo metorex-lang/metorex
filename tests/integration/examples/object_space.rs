@@ -153,3 +153,12 @@ fn a_weak_key_map_asks_only_the_key_looked_up_for_its_hash() {
     let output = run_example("object_space/weak_key_map_lookups.rb");
     assert_eq!(output, "300\n1\ntrue\n14\nfalse\n6\nfalse\n");
 }
+
+#[test]
+fn test_object_space_weak_map_entries_execution() {
+    let output = run_example("object_space/weak_map_entries.rb");
+    assert_eq!(
+        output,
+        "500\nvalue 0\nvalue 499\nnil\ntrue\nreplaced\n500\n10\nvalue 20\nnil\nObject\n499\nnil\nreplaced\n"
+    );
+}

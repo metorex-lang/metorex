@@ -82,40 +82,41 @@ module ObjectSpace
   class WeakMap
     include Enumerable
 
+    # Each key's object id, to the weak references to the key and its value.
     def initialize
-      @entries = []
+      @entries = {}
     end
 
     def []=(key, value)
-      place = place_of(key)
-      unless place.nil?
-        __weak_release__(@entries[place][1])
-        @entries[place][1] = __weak_reference__(value)
+      entry = live_entry(key)
+      unless entry.nil?
+        __weak_release__(entry[1])
+        entry[1] = __weak_reference__(value)
         return value
       end
-      @entries.push([__weak_reference__(key), __weak_reference__(value)])
+      @entries[key.__id__] = [__weak_reference__(key), __weak_reference__(value)]
       value
     end
 
     def [](key)
-      place = place_of(key)
-      place.nil? ? nil : __weak_target__(@entries[place][1])
+      entry = live_entry(key)
+      entry.nil? ? nil : __weak_target__(entry[1])
     end
 
     def delete(key)
-      place = place_of(key)
-      if place.nil?
+      entry = live_entry(key)
+      if entry.nil?
         return yield(key) if block_given?
         return nil
       end
-      entry = @entries.delete_at(place)
+      @entries.delete(key.__id__)
       value = __weak_target__(entry[1])
       release(entry)
       value
     end
 
     def key?(key)
-      !place_of(key).nil?
+      !live_entry(key).nil?
     end
 
     def member?(key)
@@ -207,20 +208,24 @@ module ObjectSpace
     # The entries whose key and value are both alive, as key and value. The
     # rest are dropped.
     def pairs
-      kept = []
       found = []
-      @entries.each do |entry|
-        if __weak_alive__(entry[0]) && __weak_alive__(entry[1])
-          kept.push(entry)
+      dead = []
+      @entries.each do |id, entry|
+        if alive?(entry)
           found.push([__weak_target__(entry[0]), __weak_target__(entry[1])])
         else
-          release(entry)
+          dead.push(id)
         end
       end
-      @entries = kept
+      dead.each { |id| release(@entries.delete(id)) }
       found
     end
     private :pairs
+
+    def alive?(entry)
+      __weak_alive__(entry[0]) && __weak_alive__(entry[1])
+    end
+    private :alive?
 
     def release(entry)
       __weak_release__(entry[0])
@@ -228,15 +233,18 @@ module ObjectSpace
     end
     private :release
 
-    # Where a key sits, found by identity rather than by value.
-    def place_of(key)
-      pairs
-      @entries.each_with_index do |entry, place|
-        return place if __weak_target__(entry[0]).equal?(key)
-      end
+    # The entry `key` itself holds, found by identity rather than by value.
+    # An entry whose key or value was freed is dropped, since a new object
+    # can take a freed one's id.
+    def live_entry(key)
+      id = key.__id__
+      entry = @entries[id]
+      return nil if entry.nil?
+      return entry if alive?(entry) && __weak_target__(entry[0]).equal?(key)
+      release(@entries.delete(id))
       nil
     end
-    private :place_of
+    private :live_entry
   end
 
   # Keyed by value, and only by something the collector could free, so a

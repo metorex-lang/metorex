@@ -131,8 +131,9 @@ when an id is first asked for.
 
 A header keeps a weak count beside the strong one, as `Rc` does, and a weak
 reference reads the object only while the strong count is above zero.
-`ObjectSpace::WeakMap` holds its keys and values through weak references and
-drops an entry when either is freed. `WeakKeyMap` holds its keys that way and
+`ObjectSpace::WeakMap` holds its keys and values through weak references,
+keeps each entry by its key's object id, and drops an entry when either is
+freed. `WeakKeyMap` holds its keys that way and
 drops an entry when its key is freed. `WeakRef` holds a Rust `Weak`. `library/weakref`'s `make_dead_weakref` finds a dead reference on its
 first try, since counting frees the object as soon as the last reference
 goes.

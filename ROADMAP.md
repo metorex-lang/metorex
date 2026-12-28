@@ -361,6 +361,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: `make_call`, `call`, `kept_respond_to_at`, and `respond_to_answer` are absent, and `run_unit_in` holds under 5% of the samples, below the block handed to `times` in respond_to's profile
     - [ ] Machine code reads a closed-over local from the cell it found when the block was entered, without asking the environment for the block's captures on each read
       - Acceptance: `read_closed_over_local` and `Environment::read_captured` are absent below the block handed to `times` in respond_to's profile
+    - [x] A call site knows once whether its name is a Kernel function auto-invoked when named bare, and opening a method frame keeps its definee without searching the entries of the frames below it
+      - Acceptance: `bare_call_on_self` compares no names, and `open_method_frame` keeps its definee through `FrameEntries::insert_new`, which pushes without a search
+      - Measured: fib runs in 1.47s, from 1.53s, and grape in 7.84-7.88s, from 8.07s
 - [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's
   - [x] A return from Ruby code to C compares only the strings handed to C that changed while Ruby code ran, rather than every buffer handed out over the run
     - Acceptance: a C function keeping a string's pointer across a block that changes the string reads the change, in `tests/_examples/c_extensions/c_strings.rb`, and `carry_changes_in` no longer walks every buffer
@@ -397,6 +400,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] `Date#strftime` fills plain templates, the ISO 8601 ones included, in Rust, and `CGI.escapeHTML` escapes in Rust
     - Acceptance: `tests/_examples/dates/date_plain_strftime.rb` and `tests/_examples/stdlib/cgi_escape_html_bytes.rb` print what CRuby prints, and the `METOREX_COUNTERS` report for erubi-rails has no `Date#format_directive` path
     - Measured: erubi-rails runs in 9.64s, from 19.24s
+  - [x] `ObjectSpace::WeakMap` keeps its entries by each key's object id, so a lookup reads one entry rather than rebuilding the list of live ones
+    - Acceptance: `tests/_examples/object_space/weak_map_entries.rb` prints what CRuby prints, and the `METOREX_COUNTERS` report for activerecord has no `ObjectSpace::WeakMap#pairs -> Array#push` path
+    - Measured: activerecord runs in 2.42s, from 2.45s, and makes 112 million heap allocations, from 270 million
 - [ ] Every row takes no more than CRuby's time
   - Acceptance: the Metorex ÷ CRuby column reads 1.00× or less on every row
 - [ ] Every row peaks at no more than CRuby's memory

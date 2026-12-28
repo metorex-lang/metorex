@@ -1827,7 +1827,7 @@ impl VirtualMachine {
         let saved_lexical_home = self.lexical_home_frame.take();
         self.live_frames.push(frame);
         if let Some(definee) = definee {
-            self.method_definees.insert(
+            self.method_definees.insert_new(
                 frame,
                 (
                     self.def_scope_stack.len(),
