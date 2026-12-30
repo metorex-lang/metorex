@@ -244,7 +244,8 @@ pub struct VirtualMachine {
     pub(crate) next_object_id: u64,
     /// The id each object asked for one was given, by its address, with a
     /// weak hold on it that keeps the address from going to another object.
-    pub(crate) object_ids: HashMap<usize, (super::object_ids::HeldWeakly, u64)>,
+    pub(crate) object_ids:
+        crate::fast_hash::AddressMap<usize, (super::object_ids::HeldWeakly, u64)>,
     /// How many ids the table holds before it next drops those of objects
     /// that are gone.
     pub(crate) object_ids_prune_at: usize,
@@ -644,7 +645,7 @@ pub struct VirtualMachine {
     /// An Array, Hash, or Set has nowhere of its own to record the flag. The
     /// value keeps the collection alive, so its address cannot be recycled by
     /// a later one and read back as frozen.
-    pub(crate) frozen_collections: HashMap<usize, Object>,
+    pub(crate) frozen_collections: crate::fast_hash::AddressMap<usize, Object>,
 
     /// Patterns built by `Regexp.new`, which a program may still change. A
     /// pattern written as a literal is frozen where it stands. Each entry
@@ -962,7 +963,7 @@ impl VirtualMachine {
             traced_line: None,
             tracing: false,
             next_object_id: super::object_ids::FIRST_OBJECT_ID,
-            object_ids: HashMap::new(),
+            object_ids: Default::default(),
             object_ids_prune_at: super::object_ids::FIRST_PRUNE_AT,
             hash_comparisons: Vec::new(),
             hash_walk: Vec::new(),
@@ -1079,7 +1080,7 @@ impl VirtualMachine {
             allocation_tracing_depth: 0,
             allocation_sites: HashMap::new(),
             debug_frozen_string_literal: false,
-            frozen_collections: HashMap::new(),
+            frozen_collections: Default::default(),
             built_patterns: HashMap::new(),
             identity_sets: HashMap::new(),
             packed_pointers: HashMap::new(),

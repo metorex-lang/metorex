@@ -401,6 +401,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] A Hash read keyed by an instance whose class has had Kernel answer `#hash` under the current method state hashes the object id without sending `#hash`, a hashed slot's name is held in the slot itself, and a located slot is handed back without being copied into a String
     - Acceptance: `tests/_examples/calls/instance_key_lookups.rb` prints what CRuby prints, and its `Spacing#glue_for` calls make fewer than two heap allocations each, from 7.4
     - Measured: hexapdf runs in 17.11s at 20.3× CRuby, from 20.34s at 23.1×, and makes 250.9M heap allocations, from 264.4M
+  - [x] The collector, the object ids, and the record of frozen collections place an object's address with the address hasher, which spreads aligned addresses over every bucket, rather than with the name hasher or SipHash
+    - Acceptance: the collector and `object_id` tests pass
+    - Measured: hexapdf spends 2.02s in its 35 collections, from 2.59s
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
   - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one

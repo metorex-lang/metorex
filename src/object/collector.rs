@@ -16,7 +16,7 @@ use indexmap::IndexSet;
 
 use super::live;
 use super::{Binding, BlockStatement, Exception, Instance, Method, Object, ObjectHash, View};
-use crate::fast_hash::NameMap;
+use crate::fast_hash::AddressMap;
 
 type Variable = Rc<RefCell<Object>>;
 
@@ -360,7 +360,7 @@ fn listed_nodes(whole: bool) -> Vec<Node> {
 pub fn collect(whole: bool) -> usize {
     let listed = listed_nodes(whole);
     let mut nodes = Vec::with_capacity(listed.len());
-    let mut places: NameMap<usize, u32> = NameMap::default();
+    let mut places: AddressMap<usize, u32> = AddressMap::default();
     places.reserve(listed.len());
     for node in listed {
         places.entry(node.address()).or_insert_with(|| {
