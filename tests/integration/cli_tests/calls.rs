@@ -50,6 +50,15 @@ fn a_call_with_self_on_a_plain_instance_makes_at_most_two_heap_allocations() {
 }
 
 #[test]
+fn a_call_of_a_native_alias_makes_fewer_than_seven_heap_allocations() {
+    let (printed, report) = run_counted("native_alias_calls");
+    assert_eq!(printed, "1000\ntrue\n");
+    let (calls, allocations) = calls_and_allocations(&report, "Shelf#vacant_call -> Array#vacant?");
+    assert_eq!(calls, 1001);
+    assert!(allocations < 7 * calls, "{allocations} allocations");
+}
+
+#[test]
 fn calls_leave_the_method_state_where_it_was() {
     let (printed, _) = run_counted("method_state_across_calls");
     assert_eq!(printed, "0\n");

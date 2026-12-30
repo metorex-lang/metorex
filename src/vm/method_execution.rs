@@ -232,16 +232,11 @@ impl VirtualMachine {
         // A stub standing in for a native method dispatches under the name it
         // was cut from, even when the alias has been put back under that same
         // name. There is no body to run either way.
-        if let Some(target) = method.provenance.native_alias.clone() {
+        if let Some(target) = method.provenance.native_alias.as_deref() {
             for owner in [Rc::clone(&class), self.builtins().class_of(receiver)] {
                 self.through_native_alias = true;
-                let answered = self.call_native_method(
-                    owner.as_ref(),
-                    receiver,
-                    &target,
-                    &arguments,
-                    position,
-                );
+                let answered =
+                    self.call_native_method(owner.as_ref(), receiver, target, &arguments, position);
                 self.through_native_alias = false;
                 if let Some(result) = answered? {
                     return Ok(Ok(result));
@@ -252,7 +247,7 @@ impl VirtualMachine {
             // the operator this stub was cut from.
             if arguments.len() == 1
                 && let Some(result) = self.builtin_number_operator(
-                    &target,
+                    target,
                     receiver.clone(),
                     arguments[0].clone(),
                     position,
@@ -264,7 +259,7 @@ impl VirtualMachine {
             // answered by the exception's dispatch.
             if matches!(receiver.view(), View::Exception(_))
                 && let Some(result) =
-                    self.call_exception_method(receiver, &target, &arguments, position)?
+                    self.call_exception_method(receiver, target, &arguments, position)?
             {
                 return Ok(Ok(result));
             }
@@ -276,16 +271,14 @@ impl VirtualMachine {
                 let constructed = Rc::clone(constructed);
                 return self.invoke_class(constructed, arguments, position).map(Ok);
             }
-            if let Some(result) =
-                self.call_object_method(receiver, &target, &arguments, position)?
-            {
+            if let Some(result) = self.call_object_method(receiver, target, &arguments, position)? {
                 return Ok(Ok(result));
             }
             // A Kernel function is reached without a receiver rather than
             // through any class's table, so the stub goes there for it.
-            if crate::vm::native_methods::is_kernel_private_function(&target) {
+            if crate::vm::native_methods::is_kernel_private_function(target) {
                 return self
-                    .call_native_function(&target, arguments, position)
+                    .call_native_function(target, arguments, position)
                     .map(Ok);
             }
         }
