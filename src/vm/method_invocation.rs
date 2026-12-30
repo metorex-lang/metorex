@@ -126,6 +126,11 @@ impl VirtualMachine {
             return Ok(result);
         }
         if let Some(result) = self.call_object_method(&receiver, name, &arguments, position)? {
+            if name == "hash"
+                && let View::Instance(instance) = receiver.view()
+            {
+                instance.borrow().class.note_kernel_answered_hash();
+            }
             return Ok(result);
         }
         if self.class_line_reaches_object(&receiver)

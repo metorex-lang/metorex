@@ -10,6 +10,14 @@ pub(crate) type CachedLookup = (Option<Rc<Method>>, u32);
 /// The mark on the walk count of a lookup found under an earlier state.
 pub(crate) const STALE_LOOKUP: u32 = 1 << 31;
 
+/// The mark on the walk count of the lookup of `hash` when the class has
+/// none and Kernel answered `#hash` for an instance of it under the state
+/// the lookup holds for.
+pub(crate) const KERNEL_ANSWERED: u32 = 1 << 30;
+
+/// The walk count a lookup's count holds, without its marks.
+pub(crate) const WALKS: u32 = KERNEL_ANSWERED - 1;
+
 /// What each name's lookup found, keyed by the name as every class's cache
 /// shares it, and the method state the entries not marked stale hold under.
 /// `answers` holds what `respond_to?` answered an instance of the class,

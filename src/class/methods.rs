@@ -374,7 +374,7 @@ impl Class {
         let mut cache = self.method_cache.borrow_mut();
         cache.move_to(state);
         match cache.entries.get_mut(name) {
-            Some(held) => *held = (found.clone(), (held.1 & !STALE_LOOKUP) + 1),
+            Some(held) => *held = (found.clone(), (held.1 & WALKS) + 1),
             None => {
                 cache
                     .entries
@@ -404,6 +404,30 @@ impl Class {
             .insert(key, answer);
     }
 
+    /// Whether Kernel answered `#hash` for an instance of this class while no
+    /// method table or mixin chain has changed since.
+    pub(crate) fn kernel_answered_hash(&self) -> bool {
+        let cache = self.method_cache.borrow();
+        cache.state == method_state()
+            && cache.entries.get("hash").is_some_and(|(found, walks)| {
+                found.is_none() && walks & (STALE_LOOKUP | KERNEL_ANSWERED) == KERNEL_ANSWERED
+            })
+    }
+
+    /// Record that Kernel answered `#hash` for an instance of this class, on
+    /// the lookup of `hash` that found the class has none.
+    pub(crate) fn note_kernel_answered_hash(&self) {
+        let mut cache = self.method_cache.borrow_mut();
+        if cache.state != method_state() {
+            return;
+        }
+        if let Some((None, walks)) = cache.entries.get_mut("hash")
+            && *walks & STALE_LOOKUP == 0
+        {
+            *walks |= KERNEL_ANSWERED;
+        }
+    }
+
     /// How many times `find_method` walked the ancestry for `name` rather than
     /// answering from the cache.
     pub fn method_lookup_walks(&self, name: &str) -> u64 {
@@ -411,7 +435,7 @@ impl Class {
             .borrow()
             .entries
             .get(name)
-            .map_or(0, |held| u64::from(held.1 & !STALE_LOOKUP))
+            .map_or(0, |held| u64::from(held.1 & WALKS))
     }
 
     fn walk_for_method(&self, name: &str) -> Option<Rc<Method>> {

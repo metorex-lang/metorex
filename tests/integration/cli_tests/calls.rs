@@ -72,6 +72,18 @@ fn a_regexp_match_predicate_makes_fewer_than_three_heap_allocations_in_the_nativ
 }
 
 #[test]
+fn a_hash_read_keyed_by_a_plain_instance_makes_fewer_than_two_heap_allocations() {
+    let (printed, report) = run_counted("instance_key_lookups");
+    assert_eq!(
+        printed,
+        "1500\nnil\n:one\n:pair\nnil\n:shared\n:listing\n:lone\n:before\nnil\n:before\n"
+    );
+    let (calls, allocations) = calls_and_allocations(&report, "<main> -> Spacing#glue_for");
+    assert_eq!(calls, 1001);
+    assert!(allocations < 2 * calls, "{allocations} allocations");
+}
+
+#[test]
 fn a_method_written_under_using_takes_the_plain_entry_with_its_refinements_in_force() {
     let (printed, report) = run_counted("refined_method_calls");
     assert_eq!(printed, "144000\n36.0\n432\nLABEL\n");

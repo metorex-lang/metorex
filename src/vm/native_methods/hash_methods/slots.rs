@@ -48,7 +48,10 @@ impl VirtualMachine {
         position: Position,
         stored_at: impl Fn(&str) -> Option<Object>,
     ) -> Result<crate::object::Slot, MetorexError> {
-        let answered = self.send_to_object(key.clone(), "hash", vec![], position)?;
+        let answered = match self.kernel_hash_of_instance(key) {
+            Some(hashed) => Object::Int(hashed),
+            None => self.send_to_object(key.clone(), "hash", vec![], position)?,
+        };
         let hashed = match answered.view() {
             View::Int(number) => number,
             // Anything else is taken as an Integer through `to_int`, and one
@@ -71,23 +74,46 @@ impl VirtualMachine {
         };
         let mut slot = 0usize;
         loop {
-            let candidate = format!("{HASHED_SLOT_PREFIX}h{hashed}#{slot}");
+            let candidate = hashed_slot_name(hashed, slot);
             let Some(stored) = stored_at(&candidate) else {
-                return Ok(candidate.into());
+                return Ok(candidate);
             };
             // A key looks itself up without being asked, so a class whose
             // `#eql?` refuses its own object still finds its entry.
             if crate::vm::native_methods::object_methods::same_object(&stored, key) {
-                return Ok(candidate.into());
+                return Ok(candidate);
             }
             let same = self
                 .send_to_object(key.clone(), "eql?", vec![stored], position)?
                 .is_truthy();
             if same {
-                return Ok(candidate.into());
+                return Ok(candidate);
             }
             slot += 1;
         }
+    }
+
+    /// What Kernel's `#hash` answers for an instance whose class has had
+    /// Kernel answer `#hash` under the current method state, which is the
+    /// hash of its object id, or None for any other key.
+    fn kernel_hash_of_instance(&mut self, key: &Object) -> Option<i64> {
+        let View::Instance(instance) = key.view() else {
+            return None;
+        };
+        let class = Rc::clone(&instance.borrow().class);
+        if !class.kernel_answered_hash()
+            || self.any_refinement_defines("hash")
+            || self.lookup_method(key, "hash").is_some()
+            || crate::vm::native_methods::array_subclass_value(key).is_some()
+            || crate::vm::native_methods::hash_subclass_value(key).is_some()
+        {
+            return None;
+        }
+        Some(
+            crate::vm::native_methods::object_methods::hashing::seeded_hash(
+                self.counted_object_id(instance) as i64,
+            ),
+        )
     }
 
     /// The slot an object occupies in a live hash, reading the hash's own
@@ -238,7 +264,7 @@ impl VirtualMachine {
         // A key already held is written where it is held, which for a hash
         // rebuilt by a method such as `transform_values` is its rendering.
         let (placed, held_at) = self.hash_locate_key(dict_rc, key, position)?;
-        let rendered: crate::object::Slot = held_at.unwrap_or(placed).into();
+        let rendered = held_at.unwrap_or(placed);
         let mut dict = dict_rc.borrow_mut();
         let already_held = dict.contains_key(rendered.as_str());
         if !already_held {
@@ -268,7 +294,7 @@ impl VirtualMachine {
         dict_rc: &Rc<RefCell<crate::object::HashEntries>>,
         wanted: &Object,
         position: Position,
-    ) -> Result<Option<String>, MetorexError> {
+    ) -> Result<Option<crate::object::Slot>, MetorexError> {
         Ok(self.hash_locate_key(dict_rc, wanted, position)?.1)
     }
 
@@ -280,14 +306,14 @@ impl VirtualMachine {
         dict_rc: &Rc<RefCell<crate::object::HashEntries>>,
         wanted: &Object,
         position: Position,
-    ) -> Result<(String, Option<String>), MetorexError> {
+    ) -> Result<(crate::object::Slot, Option<crate::object::Slot>), MetorexError> {
         let slot = self.dict_slot_for(dict_rc, wanted, position)?;
         if dict_rc.borrow().contains_key(slot.as_str()) {
-            return Ok((slot.clone().to_string(), Some(slot.to_string())));
+            return Ok((slot.clone(), Some(slot)));
         }
         // A hash comparing by identity places every key by its object id.
         if dict_rc.borrow().contains_key(BY_IDENTITY_KEY) {
-            return Ok((slot.to_string(), None));
+            return Ok((slot, None));
         }
         // A hash built outside the program, such as the environment, holds
         // keys placed by how they render rather than by `#hash`, and the
@@ -295,17 +321,17 @@ impl VirtualMachine {
         // walking the keys the hash recorded.
         let rendered = crate::vm::utils::object_to_dict_key(wanted).unwrap_or_default();
         if dict_rc.borrow().contains_key(rendered.as_str()) {
-            return Ok((slot.to_string(), Some(rendered.to_string())));
+            return Ok((slot, Some(rendered.as_str().into())));
         }
         // The slot a Symbol takes comes from the Symbol alone, so one that is
         // not in its slot is in no other.
         if crate::vm::utils::is_primitive_key(wanted) || matches!(wanted.view(), View::Symbol(_)) {
-            return Ok((slot.to_string(), None));
+            return Ok((slot, None));
         }
         // Every key that is not a primitive was placed by its `#hash`, so
         // the slots under that hash were the only places it could be.
         if !dict_rc.borrow().contains_key(RENDERED_OBJECTS_KEY) {
-            return Ok((slot.to_string(), None));
+            return Ok((slot, None));
         }
         let stored: Vec<(crate::object::Slot, Object)> = {
             let dict = dict_rc.borrow();
@@ -316,7 +342,7 @@ impl VirtualMachine {
         };
         for (held, candidate) in stored {
             if crate::vm::native_methods::object_methods::same_object(&candidate, wanted) {
-                return Ok((slot.clone().to_string(), Some(held.to_string())));
+                return Ok((slot.clone(), Some(held)));
             }
             if crate::vm::utils::is_primitive_key(&candidate) {
                 continue;
@@ -325,10 +351,10 @@ impl VirtualMachine {
                 .send_to_object(wanted.clone(), "eql?", vec![candidate], position)?
                 .is_truthy();
             if same {
-                return Ok((slot.clone().to_string(), Some(held.to_string())));
+                return Ok((slot.clone(), Some(held)));
             }
         }
-        Ok((slot.to_string(), None))
+        Ok((slot, None))
     }
 }
 
@@ -388,6 +414,31 @@ pub(crate) fn stored_key_object(key: &Object) -> Object {
 /// The prefix on every slot name a key's own `#hash` produced, chosen from
 /// the control range so no rendered key can collide with one.
 const HASHED_SLOT_PREFIX: char = '\u{1}';
+
+/// The characters a hash number is spelled in, six bits to a character.
+const HASHED_SLOT_DIGITS: &[u8; 64] =
+    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/";
+
+/// The name of the slot at place `place` among those under hash number
+/// `hashed`. The number takes eleven characters and a place before the
+/// sixty-fourth one more, so the name is held in the slot itself.
+fn hashed_slot_name(hashed: i64, place: usize) -> crate::object::Slot {
+    let mut name = [0u8; 14];
+    name[0] = HASHED_SLOT_PREFIX as u8;
+    name[1] = b'h';
+    let bits = hashed as u64;
+    for (digit, at) in name[2..13].iter_mut().zip((0..11).rev()) {
+        *digit = HASHED_SLOT_DIGITS[((bits >> (at * 6)) & 63) as usize];
+    }
+    let Some(digit) = HASHED_SLOT_DIGITS.get(place) else {
+        let spelled = std::str::from_utf8(&name[..13]).expect("the digits are ASCII");
+        return format!("{spelled}#{place}").into();
+    };
+    name[13] = *digit;
+    std::str::from_utf8(&name)
+        .expect("the digits are ASCII")
+        .into()
+}
 
 /// A hash key that is not a primitive is recorded in the sentinel sub-map, so
 /// the original object comes back when the hash is walked.
