@@ -676,7 +676,7 @@ impl VirtualMachine {
         &mut self,
         run: &mut UnitRun,
         at: usize,
-        reached: impl FnOnce(&Self, &str, Position) -> Option<KnownCall>,
+        reached: impl FnOnce(&Self, &str) -> Option<KnownCall>,
     ) -> Result<Next, MetorexError> {
         let Instruction::CallResolved { base, site } = run.unit.instructions[at] else {
             return self.step_instruction(run, at);
@@ -684,7 +684,7 @@ impl VirtualMachine {
         let position = run.unit.positions.at(at);
         let known = match run.state.routes.last() {
             Some((CallRoute::OnSelf, _)) => {
-                reached(self, &run.unit.call_sites[usize::from(site)].name, position)
+                reached(self, &run.unit.call_sites[usize::from(site)].name)
             }
             _ => None,
         };
@@ -732,7 +732,7 @@ impl VirtualMachine {
         run: &mut UnitRun,
         at: usize,
         on_self: impl FnOnce(&Self, &CallSite) -> bool,
-        reached: impl FnOnce(&Self, &str, Position) -> Option<KnownCall>,
+        reached: impl FnOnce(&Self, &str) -> Option<KnownCall>,
     ) -> Result<Next, MetorexError> {
         let unit = run.unit;
         let (base, site) = unit.instructions[at]
@@ -754,7 +754,7 @@ impl VirtualMachine {
             );
             return self.step_call_resolved(run, at);
         }
-        let Some(known) = reached(self, &site.name, position) else {
+        let Some(known) = reached(self, &site.name) else {
             run.state.routes.push((CallRoute::OnSelf, true));
             return self.step_call_resolved(run, at);
         };
@@ -949,7 +949,7 @@ impl VirtualMachine {
             Instruction::LoadNil { to } => registers[register(to)] = Object::Nil,
             Instruction::LoadTrue { to } => registers[register(to)] = Object::Bool(true),
             Instruction::LoadFalse { to } => registers[register(to)] = Object::Bool(false),
-            Instruction::LoadSelf { to } => registers[register(to)] = self.eval_self(position)?,
+            Instruction::LoadSelf { to } => registers[register(to)] = self.current_self(),
             Instruction::LoadSymbol { to, name } => {
                 let cache = &unit.symbol_caches[index(name)];
                 let kept = cache
@@ -1308,7 +1308,7 @@ impl VirtualMachine {
                 let name = &unit.names[at].text;
                 registers[register(to)] = match self.read_slot(name, &unit.slot_caches[at]) {
                     Some(value) => value,
-                    None => self.eval_instance_var_read(name, position)?,
+                    None => self.read_instance_variable(name),
                 };
             }
             Instruction::SetInstanceVariable { from, name } => {

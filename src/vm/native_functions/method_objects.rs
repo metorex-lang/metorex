@@ -44,7 +44,7 @@ impl VirtualMachine {
         // At the top level the program runs against `main`, which
         // is where a bare `method(:name)` looks when the scope binds
         // no `self` of its own.
-        let here = self.eval_self(position).ok();
+        let here = Some(self.current_self());
         // Look up the method in the current environment
         if let Some(obj) = self.environment().get(&method_name) {
             if let View::Method(held) = obj.view() {

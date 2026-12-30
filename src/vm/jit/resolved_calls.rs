@@ -12,7 +12,6 @@
 
 use crate::bytecode::unit::CallSite;
 use crate::class::{Class, method_state};
-use crate::lexer::Position;
 use crate::object::{Method, View};
 use crate::vm::VirtualMachine;
 use crate::vm::bytecode_runner::KnownCall;
@@ -44,9 +43,8 @@ impl VirtualMachine {
         &self,
         site: &ResolvedCallSite,
         name: &str,
-        position: Position,
     ) -> Option<KnownCall> {
-        let receiver = self.eval_self(position).ok()?;
+        let receiver = self.current_self();
         let View::Instance(instance) = receiver.view() else {
             return None;
         };
@@ -109,6 +107,9 @@ impl VirtualMachine {
         let name = site.name.as_str();
         if site.keyword_splat || site.names_auto_invoked_native {
             return false;
+        }
+        if crate::scope::never_bound_noting(name, &site.name_unbound) {
+            return true;
         }
         self.environment()
             .get_through(name, &site.root_lacks_name)

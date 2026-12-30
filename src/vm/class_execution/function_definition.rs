@@ -66,13 +66,11 @@ impl VirtualMachine {
             // `def @obj.name` reads the instance variable off the current
             // self; `def $stream.name` reads the global.
             let resolved = if let Some(variable) = receiver_name.strip_prefix('@') {
-                self.eval_instance_var_read(variable, position).ok()
+                Some(self.read_instance_variable(variable))
             } else if let Some(variable) = receiver_name.strip_prefix('$') {
                 self.globals().get(variable)
             } else if receiver_name == "self" {
-                // At the top level `self` is `main`, which is bound nowhere
-                // in the environment and has to be asked for.
-                self.eval_self(position).ok()
+                Some(self.current_self())
             } else {
                 // A constant receiver is found the way the constant is read
                 // anywhere, from the class body the `def` sits in outwards.
@@ -87,7 +85,7 @@ impl VirtualMachine {
                 None if receiver_name
                     .starts_with(|first: char| first.is_ascii_lowercase() || first == '_') =>
                 {
-                    let receiver = self.eval_self(position)?;
+                    let receiver = self.current_self();
                     Some(self.send_to_object(receiver, receiver_name, Vec::new(), position)?)
                 }
                 found => found,

@@ -135,6 +135,10 @@ pub(crate) struct NativeFrame {
 
 pub struct VirtualMachine {
     pub(crate) environment: Environment,
+    /// `main`, the object a program runs against at the top level.
+    pub(crate) main_object: Object,
+    /// `Object`, the class `main` and `Object.new` instances are made from.
+    pub(crate) object_class: Rc<Class>,
     pub(crate) call_stack: Vec<CallFrame>,
     /// The native methods and functions running, innermost last.
     pub(crate) native_frames: Vec<NativeFrame>,
@@ -833,7 +837,7 @@ impl VirtualMachine {
         register_builtin_modules(&mut globals, &builtins);
         // After the singletons, which create the canonical Object that every
         // exception class descends from.
-        register_singletons(&mut globals);
+        let (object_class, main_object) = register_singletons(&mut globals);
         register_exception_classes(&mut globals);
         register_special_globals(&mut globals);
         register_native_functions(&mut globals);
@@ -861,6 +865,8 @@ impl VirtualMachine {
             .map(|(alias, original)| (alias.to_string(), original.to_string()))
             .collect(),
             environment,
+            main_object,
+            object_class,
             call_stack: Vec::new(),
             native_frames: Vec::new(),
             native_frame_names: Default::default(),

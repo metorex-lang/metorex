@@ -1349,11 +1349,9 @@ impl VirtualMachine {
     ) -> Result<Object, MetorexError> {
         // A method written at the top level is a method of Object, so its
         // body runs with the caller's `self`, `main` at the top level.
-        let caller_self = self.eval_self(Position::default()).ok();
+        let caller_self = self.current_self();
         self.environment_mut().push_isolated_scope();
-        if let Some(receiver) = caller_self {
-            self.environment_mut().define_named("self", receiver);
-        }
+        self.environment_mut().define_named("self", caller_self);
 
         // Take the pending block now so nested calls don't see it.
         let block = self.pending_block.take();

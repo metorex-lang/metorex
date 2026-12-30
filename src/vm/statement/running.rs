@@ -135,7 +135,7 @@ impl VirtualMachine {
                 // A `def self.name` run where `self` is an object rather than
                 // a class defines the method on that object alone.
                 if *is_class_method && from_method_body.is_some() {
-                    let running_on = self.eval_self(*position)?;
+                    let running_on = self.current_self();
                     if !matches!(running_on.view(), View::Class(_) | View::Module(_)) {
                         return self.execute_function_def(
                             name,

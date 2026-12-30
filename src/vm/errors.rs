@@ -132,14 +132,6 @@ pub(crate) fn module_object(module: &Rc<Class>) -> Object {
     }
 }
 
-/// Produce a runtime error when accessing `self` outside of a method context.
-pub(super) fn undefined_self_error(position: Position) -> MetorexError {
-    MetorexError::runtime_error(
-        "Undefined self in current context",
-        position_to_location(position),
-    )
-}
-
 // ============================================================================
 // Method and Callable Errors
 // ============================================================================

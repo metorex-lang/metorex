@@ -86,9 +86,10 @@ fn block_body_enters_plainly(method: &Method, unit: &Unit) -> bool {
 /// Whether `receiver` is an object made by `Object.new`, `main` among them,
 /// for which a method the program wrote runs its own body ahead of any the
 /// native methods answer.
-fn stands_on_a_plain_object(receiver: &Object) -> bool {
+fn stands_on_a_plain_object(receiver: &Object, object_class: &Rc<Class>) -> bool {
     matches!(receiver.view(), View::Instance(held)
-        if held.borrow().class.ruby_name_is("Object"))
+        if { let class = &held.borrow().class;
+            Rc::ptr_eq(class, object_class) || class.ruby_name_is("Object") })
 }
 
 impl VirtualMachine {
@@ -128,7 +129,7 @@ impl VirtualMachine {
                 .plain_entry(|| self.plain_entry_of(method))
                 .is_some()
             && !self.any_refinement_active()
-            && (stands_on_a_plain_object(receiver)
+            && (stands_on_a_plain_object(receiver, &self.object_class)
                 || known_native_miss(
                     class,
                     method,

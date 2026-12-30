@@ -53,7 +53,7 @@ impl VirtualMachine {
             return error;
         }
         let locals = self.local_variable_names(Vec::new(), position).ok();
-        let looked_up_on = self.eval_self(position).ok();
+        let looked_up_on = Some(self.current_self());
         if let MetorexError::UncaughtException { exception, .. } = &error
             && let View::Exception(details) = exception.view()
         {
@@ -400,7 +400,7 @@ impl VirtualMachine {
             if let View::Method(method) = val.view()
                 && self.name_is_a_definition(name, &val)
             {
-                let receiver = self.eval_self(position).unwrap_or(Object::Nil);
+                let receiver = self.current_self();
                 let class = self.builtins().class_of(&receiver);
                 let method = Rc::clone(method);
                 return self.invoke_method(class, method, receiver, vec![], position);
@@ -474,7 +474,7 @@ impl VirtualMachine {
             // as mspec's `describe` and `it`, is called on `main`, or on nil
             // where no TOPLEVEL_BINDING names one. A bare name is a call, and
             // one missing arguments raises.
-            let main = self.eval_self(position).unwrap_or(Object::Nil);
+            let main = self.current_self();
             if let Some((owner, method)) = self.lookup_method(&main, name)
                 && !method.is_undefined
             {
@@ -483,7 +483,6 @@ impl VirtualMachine {
             // The Object and Kernel natives (`itself`, `hash`, `frozen?`)
             // answer bare at the top level, as they do inside a method.
             if !name.starts_with(char::is_uppercase)
-                && let Ok(main) = self.eval_self(position)
                 && let Some(result) = self.call_object_method(&main, name, &[], position)?
             {
                 return Ok(result);

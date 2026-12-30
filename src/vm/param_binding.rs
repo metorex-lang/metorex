@@ -24,9 +24,7 @@ pub(crate) const NON_SYMBOL_KEY_MARK: char = '\0';
 /// or a literal is read here, without compiling the expression to run alone.
 fn default_value(vm: &mut VirtualMachine, default: &Expression) -> Result<Object, MetorexError> {
     match default {
-        Expression::InstanceVariable { name, position } => {
-            vm.eval_instance_var_read(name, *position)
-        }
+        Expression::InstanceVariable { name, .. } => Ok(vm.read_instance_variable(name)),
         Expression::NilLiteral { .. } => Ok(Object::Nil),
         Expression::BoolLiteral { value, .. } => Ok(Object::Bool(*value)),
         Expression::IntLiteral { value, .. } => Ok(Object::Int(*value)),

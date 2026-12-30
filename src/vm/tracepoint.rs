@@ -307,10 +307,7 @@ impl VirtualMachine {
         entries.insert("event".into(), Object::symbol(event.to_string()));
         entries.insert("lineno".into(), Object::Int(position.line as i64));
         entries.insert("path".into(), Object::string(self.traced_path()));
-        entries.insert(
-            "self".into(),
-            self.eval_self(position).unwrap_or(Object::Nil),
-        );
+        entries.insert("self".into(), self.current_self());
         for (name, value) in extra {
             entries.insert(((*name).to_string()).into(), value.clone());
         }

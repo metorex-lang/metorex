@@ -31,6 +31,7 @@ pub(super) struct BareCallSite {
     defined: RefCell<Option<(Weak<Method>, u64)>>,
     refused_under: Cell<Option<(u64, u64)>>,
     read_otherwise: Cell<u8>,
+    name_unbound: crate::scope::UnboundNameNote,
 }
 
 /// How many times a site finds a name read otherwise before it leaves every
@@ -109,13 +110,18 @@ impl VirtualMachine {
         };
         let name = &unit.names[usize::from(name)].text;
         let position = unit.positions.at(at);
-        let (called_on, method, receiver) = match self.environment().get(name) {
+        let held = if crate::scope::never_bound_noting(name, &site.name_unbound) {
+            None
+        } else {
+            self.environment().get(name)
+        };
+        let (called_on, method, receiver) = match held {
             Some(held) => {
                 let Some(method) = self.definition_bound(site, name, &held) else {
                     site.note_read_otherwise();
                     return None;
                 };
-                let receiver = self.eval_self(position).unwrap_or(Object::Nil);
+                let receiver = self.current_self();
                 (self.builtins().class_of(&receiver), method, receiver)
             }
             None => {
@@ -318,16 +324,14 @@ impl VirtualMachine {
         if let Some(receiver) = environment.bare_receiver() {
             let receiver = match receiver {
                 Some(receiver) => receiver,
-                None => self.eval_self(crate::lexer::Position::default()).ok()?,
+                None => self.current_self(),
             };
             return Some((receiver, Rc::clone(environment.root_scope())));
         }
         let scope = environment.current_scope_ref().borrow();
         let receiver = match scope.own_value("self") {
             Some(receiver) => receiver,
-            None if !scope.holds_own("self") => {
-                self.eval_self(crate::lexer::Position::default()).ok()?
-            }
+            None if !scope.holds_own("self") => self.current_self(),
             None => return None,
         };
         Some((receiver, Rc::clone(environment.root_scope())))

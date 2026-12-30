@@ -207,7 +207,7 @@ registers than on the stack, since its literals each take an instruction.
 - An instruction that needs the interpreter calls a function of
   `VirtualMachine`: `operate_on_values` for an operator, `call_evaluated_method`
   for a call, `read_identifier` for a constant or a name the unit does not
-  assign, `eval_instance_var_read` for an instance variable,
+  assign, `read_instance_variable` for an instance variable,
   `read_global_variable` for a global, and `assign_value` for a write.
 - A unit numbers the locals its body assigns and keeps their names. Each
   local is held in the cell the scope holds it in, the same cell a block

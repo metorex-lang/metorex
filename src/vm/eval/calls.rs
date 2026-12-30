@@ -50,9 +50,7 @@ impl VirtualMachine {
     /// Whether `self` answers a method of this name that the program wrote,
     /// which stands in place of the Kernel function of the same name.
     fn self_defines_method(&mut self, name: &str) -> bool {
-        let Ok(current_self) = self.eval_self(crate::lexer::Position::default()) else {
-            return false;
-        };
+        let current_self = self.current_self();
         self.lookup_method(&current_self, name)
             .is_some_and(|(_, method)| !method.is_undefined)
     }
@@ -60,9 +58,7 @@ impl VirtualMachine {
     /// Whether `self` answers unknown names with a `method_missing` the
     /// program wrote, as an RSpec matcher does to reach its example's helpers.
     fn self_writes_method_missing(&mut self) -> bool {
-        let Ok(current_self) = self.eval_self(crate::lexer::Position::default()) else {
-            return false;
-        };
+        let current_self = self.current_self();
         self.lookup_method(&current_self, "method_missing")
             .is_some_and(|(_, method)| !method.is_undefined && method.source_location.is_some())
     }
@@ -111,17 +107,20 @@ impl VirtualMachine {
         // A call written with parentheses names a method, so a local of the
         // same name that holds no callable does not stand in the way of
         // `foobar()` reaching `foobar`, or raising NoMethodError without one.
-        let local = self.environment().get_through(name, &site.root_lacks_name);
+        let local = if crate::scope::never_bound_noting(name, &site.name_unbound) {
+            None
+        } else {
+            self.environment().get_through(name, &site.root_lacks_name)
+        };
         if let Some(held) = &local
             && !matches!(
                 held.view(),
                 View::Method(_) | View::Block(_) | View::NativeFunction(_)
             )
         {
-            let receiver_defines = self.eval_self(position).ok().is_some_and(|receiver| {
-                self.lookup_method(&receiver, name)
-                    .is_some_and(|(_, found)| !found.is_undefined)
-            });
+            let receiver_defines = self
+                .lookup_method(&self.current_self(), name)
+                .is_some_and(|(_, found)| !found.is_undefined);
             if !receiver_defines
                 && let Some(View::NativeFunction(native)) = self.globals().get(name).view()
             {
@@ -339,7 +338,7 @@ impl VirtualMachine {
         // shares one with the URI module. A call form reaches the method
         // rather than trying to call what the constant holds.
         if let Ok(View::Class(_) | View::Module(_)) = callable.as_ref().map(Object::view) {
-            let current = self.eval_self(position)?;
+            let current = self.current_self();
             if matches!(
                 self.lookup_method(&current, name),
                 Some((_, found)) if !found.is_undefined
@@ -368,7 +367,7 @@ impl VirtualMachine {
         let has_block = block.is_some();
         match route {
             CallRoute::OnSelf => {
-                let receiver = self.eval_self(position)?;
+                let receiver = self.current_self();
                 let written = crate::vm::method_lookup::WrittenReceiver::SelfKeyword;
                 self.call_with_block_through(
                     receiver, name, arguments, block, written, position, cache,

@@ -51,6 +51,27 @@ fn never_bound(name: &str) -> bool {
         && NAMES_EVER_BOUND.with(|names| !names.borrow().contains(&Spelled(name)))
 }
 
+/// How many names scopes on this thread had held when a call site last
+/// found its name held by none. Names are only ever added to those held, so
+/// while their count stays the same the name is still held by none.
+#[derive(Debug, Default, Clone)]
+pub struct UnboundNameNote(std::cell::Cell<usize>);
+
+/// `never_bound`, answered from `note` while no scope has come to hold a
+/// name it had not held before, and noted there when `name` is held by
+/// none.
+pub fn never_bound_noting(name: &str, note: &UnboundNameNote) -> bool {
+    let held = NAMES_EVER_BOUND.with(|names| names.borrow().len()) + 1;
+    if note.0.get() == held {
+        return true;
+    }
+    let unbound = never_bound(name);
+    if unbound {
+        note.0.set(held);
+    }
+    unbound
+}
+
 /// How many times a scope on this thread has come to hold a local whose
 /// name could also name a constant. While it stays the same, a constant
 /// read that found no such local finds none again.

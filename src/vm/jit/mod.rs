@@ -1584,9 +1584,7 @@ fn make_resolved_call(
     at: usize,
 ) -> Result<Next, MetorexError> {
     let site = &code.resolved_calls[code.site(at)];
-    vm.step_call_resolved_reaching(run, at, |vm, name, position| {
-        vm.self_call_reaching(site, name, position)
-    })
+    vm.step_call_resolved_reaching(run, at, |vm, name| vm.self_call_reaching(site, name))
 }
 
 extern "C" fn call_on_self(context: *mut Context, at: u32) -> u64 {
@@ -1607,7 +1605,7 @@ fn make_call_on_self(
         run,
         at,
         |vm, site| vm.bare_call_on_self(site),
-        |vm, name, position| vm.self_call_reaching(site, name, position),
+        |vm, name| vm.self_call_reaching(site, name),
     )
 }
 

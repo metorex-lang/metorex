@@ -6,52 +6,21 @@ use crate::object::Object;
 use crate::object::{OptionView, View};
 
 use crate::vm::core::VirtualMachine;
-use crate::vm::errors::undefined_self_error;
 use crate::vm::utils::position_to_location;
 
 impl VirtualMachine {
-    /// Evaluate a bare `self` expression.
-    pub(crate) fn eval_self(&self, position: Position) -> Result<Object, MetorexError> {
-        if let Some(receiver) = self.environment().get("self") {
-            return Ok(receiver);
-        }
-        // At the top level `self` is `main`, which is what TOPLEVEL_BINDING
-        // was built around.
-        match self.globals().get("TOPLEVEL_BINDING").view() {
-            Some(View::Binding(binding)) => binding
-                .receiver
-                .clone()
-                .ok_or_else(|| undefined_self_error(position)),
-            _ => Err(undefined_self_error(position)),
-        }
+    /// What `self` is where execution stands, `main` at the top level.
+    pub(crate) fn current_self(&self) -> Object {
+        self.environment()
+            .get("self")
+            .unwrap_or_else(|| self.main_object.clone())
     }
 
     /// Evaluate an instance variable read (`@name`). Falls back to nil for
     /// undefined ivars on instances; reads class-level ivars when self is a
     /// Class or Module.
-    pub(crate) fn eval_instance_var_read(
-        &self,
-        name: &str,
-        position: Position,
-    ) -> Result<Object, MetorexError> {
-        // At the top level `self` is `main`, which carries the program's own
-        // instance variables the way any other object does.
-        let held = self.environment().get("self").or_else(|| {
-            match self.globals().get("TOPLEVEL_BINDING").view() {
-                Some(View::Binding(binding)) => binding.receiver.clone(),
-                _ => None,
-            }
-        });
-        match held {
-            Some(held) => Ok(self.instance_variable_of(&held, name)),
-            None => Err(MetorexError::runtime_error(
-                format!(
-                    "Instance variable @{} can only be used within a method",
-                    name
-                ),
-                position_to_location(position),
-            )),
-        }
+    pub(crate) fn read_instance_variable(&self, name: &str) -> Object {
+        self.instance_variable_of(&self.current_self(), name)
     }
 
     /// The instance variable `@name` of `held`, nil when it has none.

@@ -225,13 +225,7 @@ impl VirtualMachine {
     /// Whether `self` answers `name`, private methods included, as a call
     /// written without a receiver may reach them.
     fn self_answers(&mut self, name: &str) -> bool {
-        let receiver = match self.environment().get("self") {
-            Some(receiver) => receiver,
-            None => match self.eval_self(crate::lexer::Position::new(0, 0, 0)) {
-                Ok(receiver) => receiver,
-                Err(_) => return self.globals().contains(name),
-            },
-        };
+        let receiver = self.current_self();
         if let Some((_, method)) = self.lookup_method(&receiver, name) {
             return !method.is_undefined;
         }

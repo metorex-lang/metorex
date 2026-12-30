@@ -37,8 +37,9 @@ pub(crate) fn register_builtin_classes(globals: &mut GlobalRegistry, builtins: &
     builtins.array_class.set_method_private("initialize");
 }
 
-/// Register singleton values (nil, true, false) in the global registry.
-pub(crate) fn register_singletons(globals: &mut GlobalRegistry) {
+/// Register singleton values (nil, true, false) in the global registry,
+/// giving back the `Object` class registered and `main`, made from it.
+pub(crate) fn register_singletons(globals: &mut GlobalRegistry) -> (Rc<Class>, Object) {
     globals.set("nil", Object::Nil);
     globals.set("true", Object::Bool(true));
     globals.set("false", Object::Bool(false));
@@ -147,7 +148,7 @@ pub(crate) fn register_singletons(globals: &mut GlobalRegistry) {
     globals.set("__main__", main.clone());
     // Code run through TOPLEVEL_BINDING runs at the top level, wherever the
     // eval is written.
-    let top_level = Binding::with_receiver(HashMap::new(), main);
+    let top_level = Binding::with_receiver(HashMap::new(), main.clone());
     *top_level.home_frame.borrow_mut() = Some(Some(crate::vm::core::TOP_LEVEL_FRAME));
     globals.set("TOPLEVEL_BINDING", Object::Binding(Rc::new(top_level)));
 
@@ -202,4 +203,5 @@ pub(crate) fn register_singletons(globals: &mut GlobalRegistry) {
     // which is what `obj.class == Method` compares against. A stub of the
     // same name here would stand in front of the real one and answer a
     // different object.
+    (object, main)
 }
