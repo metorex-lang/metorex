@@ -155,7 +155,9 @@ impl VirtualMachine {
             } else {
                 text.encoding_name().to_string()
             }),
-            View::Regex(pattern, flags) => Some(self.pattern_encoding_name(pattern, flags)),
+            View::Regex(pattern, flags) => {
+                Some(self.pattern_encoding_name(pattern, flags).to_string())
+            }
             View::Class(class_rc)
                 if class_rc
                     .superclass()
@@ -170,7 +172,7 @@ impl VirtualMachine {
     /// The encoding a pattern is read in: the modifier it was written with,
     /// else the encoding of the string it was built from, else the encoding a
     /// literal is read in.
-    pub(crate) fn pattern_encoding_name(&self, pattern: &Rc<String>, flags: &str) -> String {
+    pub(crate) fn pattern_encoding_name(&self, pattern: &Rc<String>, flags: &str) -> &'static str {
         if let Some((held, named)) = self
             .forced_pattern_encodings
             .get(&(Rc::as_ptr(pattern) as usize))
@@ -178,25 +180,25 @@ impl VirtualMachine {
                 .upgrade()
                 .is_some_and(|alive| Rc::ptr_eq(&alive, pattern))
         {
-            return named.clone();
+            return crate::object::string_value::held_encoding_name(named);
         }
         // A pattern built to match in one encoding, or from text in an
         // encoding that spells ASCII another way, keeps the one it was built
         // in.
         let recorded = self.recorded_pattern_encoding(pattern);
-        if let Some(named) = &recorded
+        if let Some(named) = recorded
             && (flags.contains('u') || !encoding_reads_alongside_ascii(named))
         {
-            return named.clone();
+            return crate::object::string_value::held_encoding_name(named);
         }
         if flags.contains('u') {
-            return "UTF-8".to_string();
+            return "UTF-8";
         }
         if flags.contains('s') {
-            return "Windows-31J".to_string();
+            return "Windows-31J";
         }
         if flags.contains('e') {
-            return "EUC-JP".to_string();
+            return "EUC-JP";
         }
         let beyond_ascii = pattern_reaches_beyond_ascii(pattern);
         if flags.contains('n') {
@@ -204,13 +206,12 @@ impl VirtualMachine {
                 "ASCII-8BIT"
             } else {
                 "US-ASCII"
-            }
-            .to_string();
+            };
         }
         if !beyond_ascii {
-            return "US-ASCII".to_string();
+            return "US-ASCII";
         }
-        recorded.unwrap_or_else(|| "UTF-8".to_string())
+        recorded.map_or("UTF-8", crate::object::string_value::held_encoding_name)
     }
 }
 
@@ -263,12 +264,12 @@ impl VirtualMachine {
 
     /// The encoding recorded for a pattern, if it is the pattern the entry
     /// was made for rather than one built later at the same address.
-    pub(crate) fn recorded_pattern_encoding(&self, pattern: &Rc<String>) -> Option<String> {
+    fn recorded_pattern_encoding(&self, pattern: &Rc<String>) -> Option<&str> {
         let (held, named) = self
             .pattern_encodings
             .get(&(Rc::as_ptr(pattern) as usize))?;
         let alive = held.upgrade()?;
-        Rc::ptr_eq(&alive, pattern).then(|| named.clone())
+        Rc::ptr_eq(&alive, pattern).then_some(named.as_str())
     }
 
     /// Whether a pattern matches in one encoding whatever the text it is

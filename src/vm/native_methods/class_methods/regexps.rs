@@ -432,10 +432,10 @@ impl VirtualMachine {
             let (source, standing) = match self.union_pattern_argument(part, position)?.view() {
                 Some(View::Regex(pattern, flags)) => {
                     let named = self.pattern_encoding_name(pattern, flags);
-                    let standing = if !encoding_reads_alongside_ascii(&named) {
-                        UnionEncoding::AsciiIncompatible(named)
+                    let standing = if !encoding_reads_alongside_ascii(named) {
+                        UnionEncoding::AsciiIncompatible(named.to_string())
                     } else if self.pattern_fixes_encoding(pattern, flags) {
-                        UnionEncoding::Fixed(named)
+                        UnionEncoding::Fixed(named.to_string())
                     } else {
                         UnionEncoding::AsciiOnly
                     };

@@ -78,8 +78,8 @@ pub(crate) fn pattern_reaches_beyond_ascii(source: &str) -> bool {
                 // A `\u` escape names a codepoint, which reaches past ASCII
                 // only when the codepoint itself does.
                 b'u' => {
-                    let (points, next) = unicode_escape_points(letters, at + 2);
-                    if points.iter().any(|held| *held >= 0x80) {
+                    let (reaches, next) = unicode_escape_reaches_beyond_ascii(letters, at + 2);
+                    if reaches {
                         return true;
                     }
                     at = next;
@@ -265,24 +265,21 @@ fn group_name_opener(letters: &[char], at: usize) -> Option<char> {
     }
 }
 
-/// The codepoints a `\u` escape names, and where the pattern carries on.
-fn unicode_escape_points(letters: &[u8], at: usize) -> (Vec<u32>, usize) {
+/// Whether a codepoint a `\u` escape names reaches past ASCII, and where
+/// the pattern carries on.
+fn unicode_escape_reaches_beyond_ascii(letters: &[u8], at: usize) -> (bool, usize) {
+    let beyond_ascii =
+        |digits: &str| u32::from_str_radix(digits, 16).is_ok_and(|point| point >= 0x80);
     if letters.get(at) == Some(&b'{') {
         let Some(closing) = letters[at + 1..].iter().position(|held| *held == b'}') else {
-            return (Vec::new(), at + 1);
+            return (false, at + 1);
         };
         let inside = String::from_utf8_lossy(&letters[at + 1..at + 1 + closing]);
-        let points = inside
-            .split_whitespace()
-            .filter_map(|held| u32::from_str_radix(held, 16).ok())
-            .collect();
-        return (points, at + closing + 2);
+        let reaches = inside.split_whitespace().any(beyond_ascii);
+        return (reaches, at + closing + 2);
     }
     let digits = hex_digits(letters, at, 4);
-    (
-        u32::from_str_radix(digits, 16).ok().into_iter().collect(),
-        at + digits.len(),
-    )
+    (beyond_ascii(digits), at + digits.len())
 }
 
 /// The hex digits that start at `at`, at most `most` of them.

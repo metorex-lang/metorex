@@ -111,10 +111,13 @@ pub struct Matcher<'a> {
     search_start: usize,
     slots: Vec<Slot>,
     /// What each group took at each call level it matched at, so a reference
-    /// written with a level reads the one belonging to its own turn.
+    /// written with a level reads the one belonging to its own turn. It is
+    /// empty until a group first closes.
     levelled: Vec<Vec<(u32, (usize, usize))>>,
     /// The body of each group by number, so `\g<name>` can match it again.
+    /// It is empty until a call first reads it.
     bodies: Vec<Option<&'a Node>>,
+    root: &'a Node,
     names: &'a [Option<String>],
     /// Where `\K` said the reported match begins.
     keep: Option<usize>,
@@ -142,18 +145,13 @@ pub struct Matcher<'a> {
 
 impl<'a> Matcher<'a> {
     pub fn new(letters: &'a [char], names: &'a [Option<String>], root: &'a Node) -> Self {
-        let mut bodies = vec![None; names.len()];
-        collect_bodies(root, &mut bodies);
-        // `\g<0>` calls the whole pattern.
-        if let Some(whole) = bodies.first_mut() {
-            *whole = Some(root);
-        }
         Self {
             letters,
             search_start: 0,
             slots: vec![None; names.len()],
-            levelled: vec![Vec::new(); names.len()],
-            bodies,
+            levelled: Vec::new(),
+            bodies: Vec::new(),
+            root,
             names,
             keep: None,
             steps: 0,
@@ -483,6 +481,9 @@ impl<'a> Matcher<'a> {
             } => self.backreference(target, *folded, *level, at, rest),
             Node::Call(target) => {
                 let index = self.slot_index(target)?;
+                if self.bodies.is_empty() {
+                    self.bodies = group_bodies(self.root, self.names.len());
+                }
                 let body = self.bodies.get(index).copied().flatten()?;
                 if self.depth > 48 {
                     return None;
@@ -630,6 +631,10 @@ impl<'a> Matcher<'a> {
                 self.slots[*index] = Some((*from, at));
                 // What the group took at this call level, which a reference
                 // written with a level reads back.
+                if self.levelled.len() <= *index {
+                    self.levelled
+                        .resize(self.names.len().max(*index + 1), Vec::new());
+                }
                 self.levelled[*index].push((self.depth, (*from, at)));
                 match self.carry_on(next, at) {
                     Some(end) => Some(end),
@@ -1236,6 +1241,17 @@ fn same_folded(held: char, wanted: char) -> bool {
 }
 
 /// The body of each numbered group, so a call can match it again.
+/// The body of each of a pattern's `count` groups by number, the whole
+/// pattern standing as group zero, which `\g<0>` calls.
+fn group_bodies(root: &Node, count: usize) -> Vec<Option<&Node>> {
+    let mut bodies = vec![None; count];
+    collect_bodies(root, &mut bodies);
+    if let Some(whole) = bodies.first_mut() {
+        *whole = Some(root);
+    }
+    bodies
+}
+
 fn collect_bodies<'a>(node: &'a Node, bodies: &mut Vec<Option<&'a Node>>) {
     match node {
         Node::Capture { index, node } => {

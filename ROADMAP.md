@@ -392,6 +392,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] Array#sum adds in Rust, Floats with Kahan-Babuska compensation as CRuby does, and a Hash looks for a Symbol key only in that Symbol's slot
     - Acceptance: `tests/_examples/enumerable/float_sum_compensation.rb` and `tests/_examples/hashes/symbol_keys_from_strings.rb` print what CRuby prints, and the `METOREX_COUNTERS` report for hexapdf has no `GlyphList#load_file -> Symbol#eql?` path
     - Measured: hexapdf runs in 20.92s, from 27.44s
+  - [x] `Regexp#match?` borrows the subject's text, finds a compiled pattern without making a key, reads the pattern's encoding as a held name, and matches without reading offsets or building captures
+    - Acceptance: `tests/_examples/calls/match_predicate_calls.rb` prints what CRuby prints, and its native `match?` calls make fewer than three heap allocations each, from 15
+    - Measured: hexapdf makes 300.0M heap allocations, from 308.9M
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
   - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one

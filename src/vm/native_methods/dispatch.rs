@@ -633,11 +633,11 @@ impl VirtualMachine {
             let named = self.pattern_encoding_name(pattern, flags);
             // A pattern in an encoding other than UTF-8 holds a character
             // to each of its bytes, which the source holds as those bytes.
-            if !matches!(named.as_str(), "UTF-8" | "US-ASCII")
+            if !matches!(named, "UTF-8" | "US-ASCII")
                 && pattern.chars().all(|held| (held as u32) < 0x100)
             {
                 let made = crate::object::StringValue::from_bytes(pattern.to_string());
-                made.set_encoding(&named);
+                made.set_encoding(named);
                 return Ok(Some(Object::String(Rc::new(made))));
             }
             let made = crate::object::StringValue::with_encoding(pattern.to_string(), named);
@@ -662,7 +662,7 @@ impl VirtualMachine {
                 ));
             }
             let named = self.pattern_encoding_name(pattern, flags);
-            return Ok(Some(self.encoding_object(&named)));
+            return Ok(Some(self.encoding_object(named)));
         }
         // A Regexp is a primitive rather than an instance, so its methods are
         // dispatched before the class-name table below.

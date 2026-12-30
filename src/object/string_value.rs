@@ -98,6 +98,12 @@ fn encoding_place(name: &str) -> u16 {
     })
 }
 
+/// The copy of the encoding name `name` the encoding names hold for the
+/// life of the process.
+pub fn held_encoding_name(name: &str) -> &'static str {
+    encoding_at(encoding_place(name))
+}
+
 /// The name of the encoding at `place` among the encoding names.
 fn encoding_at(place: u16) -> &'static str {
     ENCODING_NAMES.with(|names| names.borrow()[usize::from(place)])

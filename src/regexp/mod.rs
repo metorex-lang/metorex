@@ -261,7 +261,13 @@ impl Pattern {
 
     /// Whether the subject holds a match at or after `start`.
     pub fn is_match_at(&self, subject: &str, start: usize) -> bool {
-        self.captures_at(subject, start).is_some()
+        if !subject.is_char_boundary(start) {
+            return false;
+        }
+        let letters: Vec<char> = subject.chars().collect();
+        let from = subject[..start].chars().count();
+        let mut matcher = Matcher::new(&letters, &self.names, &self.root);
+        matcher.search(&self.root, from).is_some()
     }
 
     /// Whether the subject holds a match anywhere.

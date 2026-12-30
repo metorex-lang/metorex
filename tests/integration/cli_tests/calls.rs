@@ -59,6 +59,19 @@ fn a_call_of_a_native_alias_makes_fewer_than_seven_heap_allocations() {
 }
 
 #[test]
+fn a_regexp_match_predicate_makes_fewer_than_three_heap_allocations_in_the_native_method() {
+    let (printed, report) = run_counted("match_predicate_calls");
+    assert_eq!(
+        printed,
+        "500\nfalse\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\n"
+    );
+    let (calls, allocations) =
+        calls_and_allocations(&report, "Segmenter#breaks? -> Regexp#match? (native)");
+    assert_eq!(calls, 1001);
+    assert!(allocations < 3 * calls, "{allocations} allocations");
+}
+
+#[test]
 fn calls_leave_the_method_state_where_it_was() {
     let (printed, _) = run_counted("method_state_across_calls");
     assert_eq!(printed, "0\n");

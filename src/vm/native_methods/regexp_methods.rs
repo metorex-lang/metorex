@@ -78,13 +78,21 @@ pub(crate) fn read_pattern(pattern: &str, flags: &str) -> Result<crate::regexp::
 
 /// Compile a pattern, applying the flags the literal carried.
 pub(crate) fn compile(pattern: &str, flags: &str) -> Option<Rc<crate::regexp::Pattern>> {
+    type ByPattern = std::collections::HashMap<String, Rc<crate::regexp::Pattern>>;
     thread_local! {
-        static COMPILED: RefCell<std::collections::HashMap<(String, String), Rc<crate::regexp::Pattern>>> =
+        /// The compiled patterns by their flags and then by their source, so
+        /// one already compiled is found without making a key.
+        static COMPILED: RefCell<std::collections::HashMap<String, ByPattern>> =
             RefCell::new(std::collections::HashMap::new());
     }
-    let key = (pattern.to_string(), flags.to_string());
-    if let Some(held) = COMPILED.with(|compiled| compiled.borrow().get(&key).cloned()) {
-        return Some(held);
+    let held = COMPILED.with(|compiled| {
+        compiled
+            .borrow()
+            .get(flags)
+            .and_then(|by_pattern| by_pattern.get(pattern).cloned())
+    });
+    if held.is_some() {
+        return held;
     }
     let written = crate::regexp::Flags {
         folded: flags.contains('i'),
@@ -98,10 +106,13 @@ pub(crate) fn compile(pattern: &str, flags: &str) -> Option<Rc<crate::regexp::Pa
         let mut compiled = compiled.borrow_mut();
         // A program that builds patterns from data could make any number of
         // them, so the cache starts over rather than growing without end.
-        if compiled.len() >= COMPILED_PATTERNS_KEPT {
+        if compiled.values().map(ByPattern::len).sum::<usize>() >= COMPILED_PATTERNS_KEPT {
             compiled.clear();
         }
-        compiled.insert(key, Rc::clone(&made));
+        compiled
+            .entry(flags.to_string())
+            .or_default()
+            .insert(pattern.to_string(), Rc::clone(&made));
     });
     Some(made)
 }
@@ -124,16 +135,20 @@ pub(crate) fn subject_text(object: &Object) -> Option<String> {
     }
 }
 
+/// Whether the text a pattern searches in a string is the text it holds.
+fn match_text_is_as_spelled(string_value: &crate::object::StringValue) -> bool {
+    let named = string_value.encoding_name();
+    !(named == "EUC-JP"
+        || super::double_byte::double_byte(named).is_some()
+        || super::string_methods::spells_shift_jis(named))
+        || string_value.holds_bytes()
+}
+
 /// The text a pattern searches in a string. A string in EUC-JP or the
 /// Shift_JIS family is searched through its bytes, one character to each,
 /// which is how a match reads the runs its characters take.
 pub(crate) fn match_text(string_value: &crate::object::StringValue) -> String {
-    let named = string_value.encoding_name();
-    if (named == "EUC-JP"
-        || super::double_byte::double_byte(named).is_some()
-        || super::string_methods::spells_shift_jis(named))
-        && !string_value.holds_bytes()
-    {
+    if !match_text_is_as_spelled(string_value) {
         return super::string_methods::binary_bytes(string_value)
             .iter()
             .map(|byte| *byte as char)
@@ -221,7 +236,7 @@ impl VirtualMachine {
             return Err(incompatible());
         }
         if self.pattern_fixes_encoding(pattern, flags) {
-            if !super::class_methods::encoding_reads_alongside_ascii(&pattern_encoding)
+            if !super::class_methods::encoding_reads_alongside_ascii(pattern_encoding)
                 || !only_ascii
             {
                 return Err(incompatible());
@@ -647,18 +662,32 @@ impl VirtualMachine {
                         "match?", 1, 0, position,
                     ));
                 }
-                let Some(text) = subject_text(&arguments[0]) else {
-                    return Ok(Some(Object::Bool(false)));
+                let subject = &arguments[0];
+                let spelled_as_held = match subject.view() {
+                    View::String(held) if match_text_is_as_spelled(held) => Some(Rc::clone(held)),
+                    _ => None,
                 };
-                self.prepare_match_subject(pattern, flags, &arguments[0], position)?;
+                let copied = match spelled_as_held {
+                    Some(_) => None,
+                    None => match subject_text(subject) {
+                        Some(text) => Some(text),
+                        None => return Ok(Some(Object::Bool(false))),
+                    },
+                };
+                self.prepare_match_subject(pattern, flags, subject, position)?;
+                let spelled = spelled_as_held.as_ref().map(|held| held.as_str());
+                let text: &str = spelled.as_deref().or(copied.as_deref()).unwrap_or_default();
                 let pattern_encoding = self.pattern_encoding_name(pattern, flags);
-                let (pattern, text) = match super::string_methods::wide_encoding(&pattern_encoding)
-                {
-                    Some(shape) => (Rc::new(read_wide(pattern, shape)), read_wide(&text, shape)),
+                let widened;
+                let (pattern, text) = match super::string_methods::wide_encoding(pattern_encoding) {
+                    Some(shape) => {
+                        widened = read_wide(text, shape);
+                        (Rc::new(read_wide(pattern, shape)), widened.as_str())
+                    }
                     None => (Rc::clone(pattern), text),
                 };
                 let start = match arguments.get(1).view() {
-                    Some(View::Int(offset)) => resolve_offset(&text, offset),
+                    Some(View::Int(offset)) => resolve_offset(text, offset),
                     _ => Some(0),
                 };
                 let Some(start) = start else {
@@ -728,7 +757,7 @@ impl VirtualMachine {
                 // A pattern in an encoding other than UTF-8 holds a character
                 // to each of its bytes, and a byte past ASCII is written by
                 // its value, a character of several bytes by them together.
-                let bytes: Option<Vec<u8>> = (!matches!(named.as_str(), "UTF-8" | "US-ASCII"))
+                let bytes: Option<Vec<u8>> = (!matches!(named, "UTF-8" | "US-ASCII"))
                     .then(|| pattern.chars().map(|held| held as u32).collect::<Vec<_>>())
                     .filter(|codes| codes.iter().all(|code| *code < 0x100))
                     .map(|codes| codes.into_iter().map(|code| code as u8).collect());
@@ -748,7 +777,7 @@ impl VirtualMachine {
                             continue;
                         }
                         escaped = false;
-                        let width = multibyte_width(&named, &bytes[at..]);
+                        let width = multibyte_width(named, &bytes[at..]);
                         if width > 1 {
                             written.push_str("\\x{");
                             for held in &bytes[at..at + width] {
