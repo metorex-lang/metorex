@@ -386,7 +386,7 @@ pub struct Provenance {
     pub captured_constant_home: Option<Option<Rc<crate::class::Class>>>,
     /// Refinement modules active (lexically) when this method was defined,
     /// each paired with the snapshot of refined-class names at that moment.
-    pub captured_refinements: Vec<(Rc<crate::class::Class>, Vec<String>)>,
+    pub captured_refinements: Vec<crate::vm::core::RefinementEntry>,
     /// For a copy `alias_method` made, the class or module the body was
     /// written in. `super` from the copy starts past that one, whatever
     /// class the copy was installed on.
@@ -587,8 +587,8 @@ impl PartialEq for Method {
                 .captured_refinements
                 .iter()
                 .zip(other_made.captured_refinements.iter())
-                .all(|((a_mod, a_names), (b_mod, b_names))| {
-                    Rc::ptr_eq(a_mod, b_mod) && a_names == b_names
+                .all(|(held, other)| {
+                    Rc::ptr_eq(&held.module, &other.module) && held.classes == other.classes
                 });
         // An alias and the method it was made from are the same definition,
         // so they compare by the name each was defined under.

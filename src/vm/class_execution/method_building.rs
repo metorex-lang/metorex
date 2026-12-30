@@ -11,7 +11,7 @@ pub(crate) fn build_method_from_params(
     name: String,
     parameters: &[crate::ast::Parameter],
     body: impl Into<crate::ast::Body>,
-    refinements: Vec<(Rc<Class>, Vec<String>)>,
+    refinements: Vec<crate::vm::core::RefinementEntry>,
     nesting: crate::object::Nesting,
 ) -> Method {
     let param_names: Vec<String> = parameters

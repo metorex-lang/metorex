@@ -395,6 +395,9 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] `Regexp#match?` borrows the subject's text, finds a compiled pattern without making a key, reads the pattern's encoding as a held name, and matches without reading offsets or building captures
     - Acceptance: `tests/_examples/calls/match_predicate_calls.rb` prints what CRuby prints, and its native `match?` calls make fewer than three heap allocations each, from 15
     - Measured: hexapdf makes 300.0M heap allocations, from 308.9M
+  - [x] A method written under `using`, or called while a refinement is in force, takes the plain entry with its own refinements put in place, the refined class names an entry holds are shared rather than copied, and the operator, `[]`, `===` and interpolation fast paths stay on unless a refinement in force defines the name they stand for
+    - Acceptance: `tests/_examples/calls/refined_method_calls.rb` prints what CRuby prints with `Ruler#width` taking the plain entry, and the refinement specs in `ruby/spec/core/module` and `ruby/spec/core/refinement` pass
+    - Measured: `benchmarks/workloads/refined_calls.rb` runs in 1.17s, from 1.70s, and hexapdf enters 4.3M calls without the plain entry, from 11.4M, and makes 264.4M heap allocations, from 300.0M
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
   - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one

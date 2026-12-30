@@ -475,16 +475,7 @@ impl VirtualMachine {
         // to the string.
         let carried_refinements: Vec<crate::vm::core::RefinementEntry> = binding
             .as_ref()
-            .map(|held| {
-                held.refinements
-                    .borrow()
-                    .iter()
-                    .map(|(module, classes)| crate::vm::core::RefinementEntry {
-                        module: Rc::clone(module),
-                        classes: classes.iter().cloned().collect(),
-                    })
-                    .collect()
-            })
+            .map(|held| held.refinements.borrow().clone())
             .unwrap_or_default();
         self.refinement_scopes.push(carried_refinements);
         let prev_file = self.current_file.clone();

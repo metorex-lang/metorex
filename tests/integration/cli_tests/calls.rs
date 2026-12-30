@@ -72,6 +72,17 @@ fn a_regexp_match_predicate_makes_fewer_than_three_heap_allocations_in_the_nativ
 }
 
 #[test]
+fn a_method_written_under_using_takes_the_plain_entry_with_its_refinements_in_force() {
+    let (printed, report) = run_counted("refined_method_calls");
+    assert_eq!(printed, "144000\n36.0\n432\nLABEL\n");
+    assert!(!report.contains("Ruler#width, "), "{report}");
+    assert!(
+        report.contains("#points, defined in a refinement"),
+        "{report}"
+    );
+}
+
+#[test]
 fn calls_leave_the_method_state_where_it_was() {
     let (printed, _) = run_counted("method_state_across_calls");
     assert_eq!(printed, "0\n");

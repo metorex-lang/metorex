@@ -341,6 +341,62 @@ impl VirtualMachine {
         Ok(Err(arguments))
     }
 
+    /// Put in place the refinement scopes `method`'s body runs under,
+    /// answering the caller's to put back, or None when the body runs under
+    /// the scopes in place because it captured no refinement and none is in
+    /// force. A body sees the refinements in force where it was defined,
+    /// and only those. One defined inside a `refine` block reads its
+    /// module's refinements as they stand when it runs, so a sibling
+    /// refinement declared after it is still in force. Every other method
+    /// sees the snapshot taken where it was defined, so a refinement added
+    /// to an already-activated module does not reach it.
+    pub(crate) fn enter_method_refinements(
+        &mut self,
+        method: &Method,
+    ) -> Option<Vec<Vec<crate::vm::core::RefinementEntry>>> {
+        let captured = &method.provenance.captured_refinements;
+        if captured.is_empty() && !self.any_refinement_active() {
+            return None;
+        }
+        let captured_scope = if defined_in_refinement(method) {
+            captured
+                .iter()
+                .flat_map(|entry| Self::refinement_entries_for(&entry.module))
+                .collect()
+        } else {
+            captured.clone()
+        };
+        let mut method_scopes = self.spare_refinement_scopes.pop().unwrap_or_default();
+        method_scopes.push(captured_scope);
+        Some(std::mem::replace(
+            &mut self.refinement_scopes,
+            method_scopes,
+        ))
+    }
+
+    /// Put back the refinement scopes `enter_method_refinements` set aside,
+    /// or with none set aside, drop what the body left above `caller_depth`.
+    pub(crate) fn leave_method_refinements(
+        &mut self,
+        caller_scopes: Option<Vec<Vec<crate::vm::core::RefinementEntry>>>,
+        caller_depth: usize,
+    ) {
+        match caller_scopes {
+            Some(caller_scopes) => {
+                let mut method_scopes =
+                    std::mem::replace(&mut self.refinement_scopes, caller_scopes);
+                method_scopes.clear();
+                self.spare_refinement_scopes.push(method_scopes);
+            }
+            None => {
+                self.refinement_scopes.truncate(caller_depth);
+                if let Some(innermost) = self.refinement_scopes.last_mut() {
+                    innermost.clear();
+                }
+            }
+        }
+    }
+
     /// What `receiver.send(:name)` answers when `method`, found for `name`
     /// on `class`, is a reader of one instance variable that the native
     /// methods were already found to answer nothing for, while nothing
@@ -572,55 +628,8 @@ impl VirtualMachine {
         let arguments_for_body = arguments;
         let traced_receiver = self_for_body.clone();
         self.user_def_nesting += 1;
-        // Activate the lexically-captured refinements from when this method
-        // was defined, as a fresh scope. Reset the live user_def_nesting to 0
-        // while these refinements are active (method body re-enters top-level
-        // lexical scope semantically for nested defs).
-        // A method body sees the refinements that were active where it was
-        // defined, and only those: the caller's activations are not lexically
-        // in scope for it.
-        // A method defined inside a `refine` block reads its module's
-        // refinements as they stand when it runs, so a sibling refinement
-        // declared after it is still in force. Every other method sees the
-        // snapshot taken where it was defined, so a refinement added to an
-        // already-activated module does not reach it.
-        let defined_in_refinement = !method.provenance.captured_refinements.is_empty()
-            && method.owner_class.as_ref().is_some_and(|owner| {
-                owner
-                    .get_class_var(crate::vm::REFINEMENT_LABEL_KEY)
-                    .is_some()
-            });
-        let captured_scope: Vec<crate::vm::core::RefinementEntry> = if defined_in_refinement {
-            method
-                .provenance
-                .captured_refinements
-                .iter()
-                .flat_map(|(module, _)| Self::refinement_entries_for(module))
-                .collect()
-        } else {
-            method
-                .provenance
-                .captured_refinements
-                .iter()
-                .map(|(module, classes)| crate::vm::core::RefinementEntry {
-                    module: Rc::clone(module),
-                    classes: classes.iter().cloned().collect(),
-                })
-                .collect()
-        };
-        // With no refinements captured and none in force, the body runs
-        // under the scopes in place, which hold none either.
         let caller_depth = self.refinement_scopes.len();
-        let caller_scopes = if captured_scope.is_empty() && !self.any_refinement_active() {
-            None
-        } else {
-            let mut method_scopes = self.spare_refinement_scopes.pop().unwrap_or_default();
-            method_scopes.push(captured_scope);
-            Some(std::mem::replace(
-                &mut self.refinement_scopes,
-                method_scopes,
-            ))
-        };
+        let caller_scopes = self.enter_method_refinements(&method);
         // A bare `super` hands on the parameters as they stand, except for a
         // method with a parameter that takes its argument apart, which
         // hands on the arguments as they were given.
@@ -752,20 +761,7 @@ impl VirtualMachine {
         }
         self.class_var_cref_stack.pop();
         self.running_methods.pop();
-        match caller_scopes {
-            Some(caller_scopes) => {
-                let mut method_scopes =
-                    std::mem::replace(&mut self.refinement_scopes, caller_scopes);
-                method_scopes.clear();
-                self.spare_refinement_scopes.push(method_scopes);
-            }
-            None => {
-                self.refinement_scopes.truncate(caller_depth);
-                if let Some(innermost) = self.refinement_scopes.last_mut() {
-                    innermost.clear();
-                }
-            }
-        }
+        self.leave_method_refinements(caller_scopes, caller_depth);
         self.user_def_nesting = self.user_def_nesting.saturating_sub(1);
 
         let finished = match execution_result {
@@ -1985,4 +1981,14 @@ pub(crate) fn frame_names_for(
         ));
     }
     (callee, frame_name, defined)
+}
+
+/// Whether `method` was defined inside a `refine` block.
+pub(crate) fn defined_in_refinement(method: &Method) -> bool {
+    !method.provenance.captured_refinements.is_empty()
+        && method.owner_class.as_ref().is_some_and(|owner| {
+            owner
+                .get_class_var(crate::vm::REFINEMENT_LABEL_KEY)
+                .is_some()
+        })
 }

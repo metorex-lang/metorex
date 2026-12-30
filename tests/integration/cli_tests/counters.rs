@@ -364,5 +364,5 @@ fn counters_report_each_method_entered_without_the_plain_entry_by_reason() {
 fn counters_report_calls_kept_from_the_plain_entry_by_a_trace_or_a_refinement() {
     let report = general_entries_report();
     assert!(counted(&report, "  trace or coverage")[0] >= 1);
-    assert!(counted(&report, "  refinement active")[0] >= 1);
+    assert!(counted(&report, "  defined in a refinement")[0] >= 1);
 }

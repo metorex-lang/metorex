@@ -28,7 +28,7 @@ impl VirtualMachine {
     ) -> Result<String, MetorexError> {
         // A refinement in force says how a value writes itself, whatever kind
         // it is, so it is asked before the kind's own rendering is used.
-        let asked = self.any_refinement_active()
+        let asked = self.any_refinement_defines("to_s")
             && crate::vm::method_lookup::refinement_target_name(value, self)
                 .and_then(|target| self.find_refined_method(&target, "to_s"))
                 .is_some();

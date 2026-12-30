@@ -66,4 +66,5 @@ end
 
 using Cents
 account.label({})
+3.cents
 puts account.balance

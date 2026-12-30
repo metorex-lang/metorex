@@ -815,11 +815,74 @@ pub struct VirtualMachine {
 }
 
 /// A single activated refinement: the refinement module and the set of target
-/// class names that were refined by it at activation time.
+/// class names that were refined by it at activation time. The set is shared
+/// by every scope and method that holds the entry.
 #[derive(Debug, Clone)]
 pub struct RefinementEntry {
     pub module: Rc<crate::class::Class>,
-    pub classes: std::collections::HashSet<String>,
+    pub classes: Rc<std::collections::HashSet<String>>,
+    /// Whether the refinements define each method name asked about, kept
+    /// while the method state stays where it was.
+    pub defines: Rc<RefCell<RefinedNames>>,
+}
+
+/// What `RefinementEntry::defines` holds: the method state the answers were
+/// found under and the answer for each name.
+#[derive(Debug, Default)]
+pub struct RefinedNames {
+    state: u64,
+    answers: crate::fast_hash::NameMap<String, bool>,
+    defines_an_operator: Option<bool>,
+}
+
+impl RefinementEntry {
+    /// Whether a refinement this entry holds defines `method_name` for any
+    /// class.
+    fn defines(&self, method_name: &str) -> bool {
+        let mut held = self.current_answers();
+        if let Some(answer) = held.answers.get(method_name) {
+            return *answer;
+        }
+        let answer = self.finds(method_name);
+        held.answers.insert(method_name.to_string(), answer);
+        answer
+    }
+
+    /// Whether a refinement this entry holds defines one of the operators
+    /// the arithmetic and comparison instructions apply.
+    fn defines_an_operator(&self) -> bool {
+        let mut held = self.current_answers();
+        *held.defines_an_operator.get_or_insert_with(|| {
+            crate::vm::specialized::OPERATOR_NAMES
+                .iter()
+                .any(|name| self.finds(name))
+        })
+    }
+
+    /// The answers kept, emptied first when the method state has moved on
+    /// since they were found.
+    fn current_answers(&self) -> std::cell::RefMut<'_, RefinedNames> {
+        let state = crate::class::method_state();
+        let mut held = self.defines.borrow_mut();
+        if held.state != state {
+            *held = RefinedNames {
+                state,
+                ..RefinedNames::default()
+            };
+        }
+        held
+    }
+
+    /// Whether a refinement this entry holds answers `method_name`.
+    fn finds(&self, method_name: &str) -> bool {
+        self.classes.iter().any(|target_key| {
+            matches!(
+                self.module.get_class_var(target_key).view(),
+                Some(View::Class(holder) | View::Module(holder))
+                    if holder.find_method(method_name).is_some()
+            )
+        })
+    }
 }
 
 impl VirtualMachine {
@@ -1253,8 +1316,12 @@ impl VirtualMachine {
 
     /// Activate a refinement module in the innermost scope.
     pub(crate) fn activate_refinement(&mut self, module: Rc<crate::class::Class>) {
-        crate::vm::jit::refinement_activated();
         let entries = Self::refinement_entries_for(&module);
+        if entries.iter().any(RefinementEntry::defines_an_operator) {
+            crate::vm::jit::refinement_activated();
+        } else {
+            crate::vm::jit::assumptions_changed();
+        }
         if let Some(top) = self.refinement_scopes.last_mut() {
             top.extend(entries);
         }
@@ -1280,7 +1347,8 @@ impl VirtualMachine {
             if !classes.is_empty() {
                 entries.push(RefinementEntry {
                     module: source,
-                    classes,
+                    classes: Rc::new(classes),
+                    defines: Rc::default(),
                 });
             }
         }
@@ -1295,7 +1363,7 @@ impl VirtualMachine {
             return refinements;
         };
         for entry in scope {
-            for key in &entry.classes {
+            for key in entry.classes.iter() {
                 if let Some(View::Class(holder) | View::Module(holder)) =
                     entry.module.get_class_var(key).view()
                 {
@@ -1312,18 +1380,22 @@ impl VirtualMachine {
         self.refinement_scopes.iter().any(|scope| !scope.is_empty())
     }
 
+    /// Whether a refinement in force defines one of the operators the
+    /// arithmetic and comparison instructions apply, for any class.
+    pub(crate) fn a_refinement_defines_an_operator(&self) -> bool {
+        self.refinement_scopes
+            .iter()
+            .flatten()
+            .any(RefinementEntry::defines_an_operator)
+    }
+
     /// Whether a refinement in force defines a method named `method_name`
     /// for any class, which no other name can be answered by.
     pub(crate) fn any_refinement_defines(&self, method_name: &str) -> bool {
-        self.refinement_scopes.iter().flatten().any(|entry| {
-            entry.classes.iter().any(|target_key| {
-                matches!(
-                    entry.module.get_class_var(target_key).view(),
-                    Some(View::Class(holder) | View::Module(holder))
-                        if holder.find_method(method_name).is_some()
-                )
-            })
-        })
+        self.refinement_scopes
+            .iter()
+            .flatten()
+            .any(|entry| entry.defines(method_name))
     }
 
     /// Look up a refined method for the given target class (keyed by pointer
@@ -1392,19 +1464,8 @@ impl VirtualMachine {
         Rc::clone(&last)
     }
 
-    pub(crate) fn snapshot_active_refinements(
-        &self,
-    ) -> Vec<(Rc<crate::class::Class>, Vec<String>)> {
-        let mut out = Vec::new();
-        for scope in &self.refinement_scopes {
-            for entry in scope {
-                out.push((
-                    Rc::clone(&entry.module),
-                    entry.classes.iter().cloned().collect(),
-                ));
-            }
-        }
-        out
+    pub(crate) fn snapshot_active_refinements(&self) -> Vec<RefinementEntry> {
+        self.refinement_scopes.iter().flatten().cloned().collect()
     }
 
     pub(crate) fn push_refinement_scope(&mut self) {

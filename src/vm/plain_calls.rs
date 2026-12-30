@@ -48,7 +48,10 @@ fn plain_refusal(method: &Method) -> Option<&'static str> {
                     || !provenance.captured_def_scope.is_empty()),
             "captures",
         ),
-        (!provenance.captured_refinements.is_empty(), "refinements"),
+        (
+            crate::vm::method_execution::defined_in_refinement(method),
+            "defined in a refinement",
+        ),
         (provenance.captured_constant_home.is_some(), "constant home"),
         (method.receiver().is_some(), "receiver"),
         (
@@ -199,9 +202,6 @@ impl VirtualMachine {
         if !self.tracepoints.is_empty() || self.coverage.is_some() {
             return Some("trace or coverage");
         }
-        if self.any_refinement_active() {
-            return Some("refinement active");
-        }
         if !stands_on_a_plain_object(receiver, &self.object_class)
             && !known_native_miss(
                 class,
@@ -266,8 +266,10 @@ impl VirtualMachine {
         passed: Option<PassedKeywords>,
         position: Position,
     ) -> Result<Object, MetorexError> {
+        let caller_depth = self.refinement_scopes.len();
+        let caller_scopes = self.enter_method_refinements(&method);
         let entry = method.body_facts.known_plain_entry();
-        if entry.lean
+        let answered = if entry.lean
             && passed
                 .as_ref()
                 .is_none_or(|held| held.sources.iter().all(Option::is_some))
@@ -275,7 +277,11 @@ impl VirtualMachine {
             self.enter_lean_method(class, method, receiver, arguments, passed, position, entry)
         } else {
             self.enter_plain_method(class, method, receiver, arguments, passed, position)
+        };
+        if caller_scopes.is_some() {
+            self.leave_method_refinements(caller_scopes, caller_depth);
         }
+        answered
     }
 
     /// Run the body of a method whose entry is lean: it holds its locals

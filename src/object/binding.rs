@@ -27,7 +27,7 @@ pub struct Binding {
     /// The refinements in force where the binding was captured, as the module
     /// carrying each with the classes it refines. Code run through the
     /// binding sees them, the way Ruby's does.
-    pub refinements: RefCell<Vec<(Rc<crate::class::Class>, Vec<String>)>>,
+    pub refinements: RefCell<Vec<crate::vm::core::RefinementEntry>>,
     /// The classes and modules open where the binding was captured, innermost
     /// first. A class opened by code run through the binding is nested there.
     pub nesting: RefCell<Vec<Rc<crate::class::Class>>>,

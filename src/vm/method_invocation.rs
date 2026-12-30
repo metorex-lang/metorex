@@ -286,17 +286,8 @@ impl VirtualMachine {
                 self.user_def_nesting += 1;
                 let has_captured = !method.provenance.captured_refinements.is_empty();
                 if has_captured {
-                    self.refinement_scopes.push(
-                        method
-                            .provenance
-                            .captured_refinements
-                            .iter()
-                            .map(|(module, classes)| crate::vm::core::RefinementEntry {
-                                module: Rc::clone(module),
-                                classes: classes.iter().cloned().collect(),
-                            })
-                            .collect(),
-                    );
+                    self.refinement_scopes
+                        .push(method.provenance.captured_refinements.clone());
                 }
                 // A top-level function is still a method activation, so
                 // `__method__` and `__callee__` inside it name it.

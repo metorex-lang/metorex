@@ -69,7 +69,7 @@ impl VirtualMachine {
         guard: &'static std::thread::LocalKey<MethodGuard>,
         sample: &Object,
     ) -> bool {
-        !self.any_refinement_active()
+        !self.a_refinement_defines_an_operator()
             && guard.with(|guard| {
                 guard.holds(|| {
                     OPERATOR_NAMES
@@ -95,7 +95,7 @@ impl VirtualMachine {
             LiteralKind::Symbol => &SYMBOL_CASE_EQUAL,
             LiteralKind::String => &STRING_CASE_EQUAL,
         };
-        !self.any_refinement_active()
+        !self.any_refinement_defines("===")
             && guard.with(|guard| {
                 guard.holds(|| {
                     let sample = match kind {
@@ -139,7 +139,7 @@ impl VirtualMachine {
         receiver: &Object,
         name: &str,
     ) -> bool {
-        !self.any_refinement_active()
+        !self.any_refinement_defines(name)
             && guard.with(|guard| {
                 guard.holds(|| {
                     let class = self.builtins().class_of(receiver);
