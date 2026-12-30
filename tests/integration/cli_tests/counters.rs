@@ -326,3 +326,43 @@ fn an_empty_program_builds_no_block_with_gems_loaded() {
 fn an_empty_program_builds_no_block_with_gems_disabled() {
     assert_eq!(blocks_an_empty_program_built(&["--disable-gems"]), 0);
 }
+
+/// The report `cli_flags/general_entries.rb` makes with counters on.
+fn general_entries_report() -> String {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .env("METOREX_COUNTERS", "1")
+        .arg(format!(
+            "{manifest_dir}/tests/_examples/cli_flags/general_entries.rb"
+        ))
+        .output()
+        .expect("failed to execute");
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "25\n");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn counters_report_each_method_entered_without_the_plain_entry_by_reason() {
+    let report = general_entries_report();
+    let expected = [
+        "Account#deposit, optional parameters",
+        "Account#fee, keywords in a Hash",
+        "Account#label, argument count",
+        "Account#label, keywords to a method declaring none",
+        "Account#label, native method may answer: found on another class or a singleton",
+        "NilClass#missing_value, native method may answer: not an instance",
+        "Ledger#total, native method may answer: no miss recorded",
+    ];
+    for label in expected {
+        assert_eq!(counted(&report, label)[0], 3, "{label}");
+    }
+}
+
+#[test]
+fn counters_report_calls_kept_from_the_plain_entry_by_a_trace_or_a_refinement() {
+    let report = general_entries_report();
+    assert!(counted(&report, "  trace or coverage")[0] >= 1);
+    assert!(counted(&report, "  refinement active")[0] >= 1);
+}

@@ -28,6 +28,8 @@ const CALL_PATHS_REPORTED: usize = 100;
 #[derive(Default)]
 struct Counts {
     instructions: HashMap<&'static str, u64>,
+    general_entries: HashMap<&'static str, u64>,
+    general_entry_methods: HashMap<String, HashMap<&'static str, u64>>,
     calls: HashMap<String, CallCount>,
     libraries_parsed: Vec<String>,
 }
@@ -178,6 +180,22 @@ pub fn count_library_parsed(name: &str) {
     with_counts(|counts| counts.libraries_parsed.push(name.to_string()));
 }
 
+/// Count a call of `callee`, a method written in Ruby, that took the
+/// general entry, under what kept it from entering plainly.
+pub fn count_general_entry(reason: &'static str, callee: &str) {
+    with_counts(|counts| {
+        *counts.general_entries.entry(reason).or_default() += 1;
+        let reasons = match counts.general_entry_methods.get_mut(callee) {
+            Some(reasons) => reasons,
+            None => counts
+                .general_entry_methods
+                .entry(callee.to_string())
+                .or_default(),
+        };
+        *reasons.entry(reason).or_default() += 1;
+    });
+}
+
 /// How many heap allocations this run has made so far.
 pub fn allocations_so_far() -> u64 {
     ALLOCATIONS.load(Ordering::Relaxed)
@@ -253,6 +271,31 @@ pub fn report(out: &mut dyn Write) {
     rows.sort_by(|left, right| right.1.cmp(left.1).then(left.0.cmp(right.0)));
     for (kind, count) in rows {
         text.push_str(&format!("{count:>14}  {kind}\n"));
+    }
+    let total: u64 = counts.general_entries.values().sum();
+    text.push_str(&format!(
+        "\ncalls entered without the plain entry: {total}, by what kept them from it\n"
+    ));
+    let mut rows: Vec<_> = counts.general_entries.iter().collect();
+    rows.sort_by(|left, right| right.1.cmp(left.1).then(left.0.cmp(right.0)));
+    for (reason, count) in rows {
+        text.push_str(&format!("{count:>14}  {reason}\n"));
+    }
+    text.push_str(&format!(
+        "\nthe {CALL_PATHS_REPORTED} methods most often entered without it\n"
+    ));
+    let mut rows: Vec<_> = counts
+        .general_entry_methods
+        .iter()
+        .flat_map(|(method, reasons)| {
+            reasons
+                .iter()
+                .map(move |(reason, count)| (format!("{method}, {reason}"), *count))
+        })
+        .collect();
+    rows.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    for (method, count) in rows.into_iter().take(CALL_PATHS_REPORTED) {
+        text.push_str(&format!("{count:>14}  {method}\n"));
     }
     let total: u64 = counts.calls.values().map(|held| held.calls).sum();
     text.push_str(&format!(

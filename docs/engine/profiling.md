@@ -47,6 +47,11 @@ standard error at exit:
   the libraries a default start loads are parsed when Metorex is built, and
   the binary holds what the parse produced, so a default start lists none
 - each kind of instruction executed, with its count
+- the calls of methods written in Ruby that took the general entry rather
+  than the plain one, counted by the first thing that kept them from it
+  (`optional parameters`, `rest parameter`, `no body` for a stub standing
+  for a native method, `native method may answer`, and the others), then
+  the 100 methods most often entered that way, each with its reason
 - the 100 most frequent call paths, each written `caller -> callee`, with the
   number of calls and the heap allocations made while those calls ran. A
   method of a class or module itself is written `Name.method`, and a method

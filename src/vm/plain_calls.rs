@@ -27,32 +27,81 @@ use std::rc::Rc;
 /// taking only required positional and keyword parameters, and carrying
 /// nothing a block, an alias, or a bound `Method` gives it.
 fn plain(method: &Method) -> bool {
+    plain_refusal(method).is_none()
+}
+
+/// What keeps every call of `method` from entering plainly, by the name the
+/// counters report it under, or None when nothing does.
+fn plain_refusal(method: &Method) -> Option<&'static str> {
     let provenance = &method.provenance;
     let signature = &method.signature;
-    !method.is_undefined
-        && !method.body.is_empty()
-        && provenance.c_function.is_none()
-        && provenance.native_alias.is_none()
-        && provenance.bound_self.is_none()
-        && (made_from_a_block(method)
-            || (provenance.captured_vars.is_none()
-                && provenance.block_label.is_none()
-                && provenance.captured_def_scope.is_empty()))
-        && provenance.captured_refinements.is_empty()
-        && provenance.captured_constant_home.is_none()
-        && method.receiver().is_none()
-        && signature.default_parameters.is_empty()
-        && signature.variadic_param.is_none()
-        && signature.block_parameter.is_none()
-        && signature.keyword_rest_parameter.is_none()
-        && method
-            .parameters
-            .iter()
-            .all(|name| !name.starts_with(crate::object::DESTRUCTURED_GROUP_PREFIX))
-        && !crate::vm::tracepoint::reported_as_c(method)
-        && !of_the_core_library(method)
-        && crate::vm::jit::attributes::plain_reader(method).is_none()
+    let refusals = [
+        (method.is_undefined, "undefined"),
+        (provenance.c_function.is_some(), "C function"),
+        (provenance.native_alias.is_some(), "native alias"),
+        (provenance.bound_self.is_some(), "bound self"),
+        (method.body.is_empty(), "no body"),
+        (
+            !made_from_a_block(method)
+                && (provenance.captured_vars.is_some()
+                    || provenance.block_label.is_some()
+                    || !provenance.captured_def_scope.is_empty()),
+            "captures",
+        ),
+        (!provenance.captured_refinements.is_empty(), "refinements"),
+        (provenance.captured_constant_home.is_some(), "constant home"),
+        (method.receiver().is_some(), "receiver"),
+        (
+            !signature.default_parameters.is_empty(),
+            "optional parameters",
+        ),
+        (signature.variadic_param.is_some(), "rest parameter"),
+        (signature.block_parameter.is_some(), "block parameter"),
+        (
+            signature.keyword_rest_parameter.is_some(),
+            "keyword rest parameter",
+        ),
+        (
+            method
+                .parameters
+                .iter()
+                .any(|name| name.starts_with(crate::object::DESTRUCTURED_GROUP_PREFIX)),
+            "destructured parameter",
+        ),
+        (
+            crate::vm::tracepoint::reported_as_c(method),
+            "reported as C",
+        ),
+        (of_the_core_library(method), "core library"),
+        (
+            crate::vm::jit::attributes::plain_reader(method).is_some(),
+            "attribute reader",
+        ),
+    ];
+    refusals
+        .into_iter()
+        .find_map(|(refused, reason)| refused.then_some(reason))
 }
+
+/// The refusal `plain_entry_refusal` answers when what the method is keeps
+/// it from entering plainly, which `general_entry_reason` names in full.
+const NOT_PLAIN: &str = "not plain";
+
+/// Why the native methods were not known to leave a call on `receiver`,
+/// found on `class`, unanswered.
+fn native_answer_refusal(class: &Rc<Class>, receiver: &Object) -> &'static str {
+    if !matches!(receiver.view(), View::Instance(_)) {
+        return "native method may answer: not an instance";
+    }
+    if !native_answer_follows_class(class, receiver) {
+        return "native method may answer: found on another class or a singleton";
+    }
+    "native method may answer: no miss recorded"
+}
+
+/// The refusal `plain_entry_refusal` answers when a native method may
+/// answer the call, which `general_entry_reason` names in full.
+const NATIVE_MAY_ANSWER: &str = "native method may answer";
 
 /// Whether `method` is one `define_method` made from a block.
 fn made_from_a_block(method: &Method) -> bool {
@@ -105,38 +154,84 @@ impl VirtualMachine {
         arguments: &[Object],
         passed: Option<&PassedKeywords>,
     ) -> bool {
+        self.plain_entry_refusal(class, method, receiver, arguments, passed)
+            .is_none()
+    }
+
+    /// What keeps this call from entering plainly, by the name the counters
+    /// report it under, or None when nothing does.
+    pub(super) fn plain_entry_refusal(
+        &self,
+        class: &Rc<Class>,
+        method: &Method,
+        receiver: &Object,
+        arguments: &[Object],
+        passed: Option<&PassedKeywords>,
+    ) -> Option<&'static str> {
+        if method
+            .body_facts
+            .plain_entry(|| self.plain_entry_of(method))
+            .is_none()
+        {
+            return Some(NOT_PLAIN);
+        }
         // A call site hands its keywords on as values only to a method
         // declaring keyword parameters, each of which they fill.
         let positional = match passed {
             Some(passed) => arguments.len() - passed.count,
-            None if !method.signature.keyword_parameters.is_empty() => return false,
+            None if !method.signature.keyword_parameters.is_empty() => {
+                return Some("keywords in a Hash");
+            }
             None => {
                 // Keywords handed to a method declaring none arrive as a
                 // Hash the general path unmarks.
                 if matches!(arguments.last().view(), Some(View::Dict(entries))
                     if entries.borrow().contains_key(crate::vm::param_binding::KWARGS_MARKER))
                 {
-                    return false;
+                    return Some("keywords to a method declaring none");
                 }
                 arguments.len()
             }
         };
-        positional == method.parameters.len()
-            && self.tracepoints.is_empty()
-            && self.coverage.is_none()
-            && method
-                .body_facts
-                .plain_entry(|| self.plain_entry_of(method))
-                .is_some()
-            && !self.any_refinement_active()
-            && (stands_on_a_plain_object(receiver, &self.object_class)
-                || known_native_miss(
-                    class,
-                    method,
-                    None,
-                    crate::class::method_state(),
-                    native_answer_follows_class(class, receiver),
-                ))
+        if positional != method.parameters.len() {
+            return Some("argument count");
+        }
+        if !self.tracepoints.is_empty() || self.coverage.is_some() {
+            return Some("trace or coverage");
+        }
+        if self.any_refinement_active() {
+            return Some("refinement active");
+        }
+        if !stands_on_a_plain_object(receiver, &self.object_class)
+            && !known_native_miss(
+                class,
+                method,
+                None,
+                crate::class::method_state(),
+                native_answer_follows_class(class, receiver),
+            )
+        {
+            return Some(NATIVE_MAY_ANSWER);
+        }
+        None
+    }
+
+    /// What keeps a call that does not enter plainly from it, by the name
+    /// the counters report it under.
+    pub(super) fn general_entry_reason(
+        &self,
+        class: &Rc<Class>,
+        method: &Method,
+        receiver: &Object,
+        arguments: &[Object],
+        passed: Option<&PassedKeywords>,
+    ) -> &'static str {
+        let refusal = self.plain_entry_refusal(class, method, receiver, arguments, passed);
+        match refusal.expect("a call taking the general entry was refused the plain one") {
+            NOT_PLAIN => plain_refusal(method).unwrap_or("block body"),
+            NATIVE_MAY_ANSWER => native_answer_refusal(class, receiver),
+            reason => reason,
+        }
     }
 
     /// What a plain call of `method` leaves out, or None when what the

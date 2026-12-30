@@ -363,10 +363,13 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
       - Acceptance: `read_closed_over_local` and `Environment::read_captured` are absent below the block handed to `times` in respond_to's profile
     - [x] A call site knows once whether its name is a Kernel function auto-invoked when named bare, and opening a method frame keeps its definee without searching the entries of the frames below it
       - Acceptance: `bare_call_on_self` compares no names, and `open_method_frame` keeps its definee through `FrameEntries::insert_new`, which pushes without a search
+      - Measured: fib runs in 1.47s, from 1.53s, and grape in 7.84-7.88s, from 8.07s
     - [x] Reading `self` at the top level takes `main` from the virtual machine rather than from `TOPLEVEL_BINDING` in the globals, a call site keeps a name no scope holds as unbound until a scope holds a name it had not held before, and a plain-object check compares `Object` by pointer before by name
       - Acceptance: `eval_self` and `undefined_self_error` are gone, `step_bare_call`, `bare_call_on_self` and `resolve_bare_call` skip the scope chain through `never_bound_noting`, and the full suite passes
       - Measured: send_bmethod runs in 1.01s and keyword_args in 722ms, grape in 7.66s from 7.84-7.88s, and fib in 1.45s from 1.47s
-      - Measured: fib runs in 1.47s, from 1.53s, and grape in 7.84-7.88s, from 8.07s
+    - [x] `METOREX_COUNTERS` counts the calls of methods written in Ruby that take the general entry by what kept each from the plain one, a reader of one instance variable answers without the general entry once the native methods are known to answer nothing for it, and a method keeps the native misses of four classes rather than one
+      - Acceptance: `tests/_examples/cli_flags/general_entries.rb` reports each reason it reaches in the counters tests, and grape's calls taking the general entry fall to 4.0 million from 5.3 million
+      - Measured: grape runs at 24.9-25.4× CRuby, from 25.3×, so moving those calls to the plain entry did not shorten it
 - [ ] C extensions: liquid-c, graphql-native, psych-load, sequel, and fluentd take no more than CRuby's time, and graphql-native, liquid-c, and sequel peak at no more than CRuby's
   - [x] A return from Ruby code to C compares only the strings handed to C that changed while Ruby code ran, rather than every buffer handed out over the run
     - Acceptance: a C function keeping a string's pointer across a block that changes the string reads the change, in `tests/_examples/c_extensions/c_strings.rb`, and `carry_changes_in` no longer walks every buffer

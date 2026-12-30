@@ -215,13 +215,22 @@ impl Clone for FrameNames {
     }
 }
 
-/// The class of the last receiver whose native methods were found to have
-/// none by a method's name, with the method state that held then. While the
-/// state holds, the native methods of that class are not looked through
-/// again before the method's body runs. A copy starts empty, as
+/// The classes of the last receivers whose native methods were found to
+/// have none by a method's name, each with the method state that held then.
+/// While the state holds, the native methods of such a class are not looked
+/// through again before the method's body runs. A copy starts empty, as
 /// `FrameNames` does.
 #[derive(Debug, Default)]
-pub struct NativeMiss(RefCell<Option<(std::rc::Weak<crate::class::Class>, u64)>>);
+pub struct NativeMiss(RefCell<Option<Box<[Option<KeptMiss>; NATIVE_MISSES_KEPT]>>>);
+
+/// A class no native method answered a name for, and the method state
+/// that answer was found under.
+type KeptMiss = (std::rc::Weak<crate::class::Class>, u64);
+
+/// How many classes a method keeps a native miss for, so a method a
+/// superclass writes keeps one for each of the subclasses calling it in
+/// turn.
+const NATIVE_MISSES_KEPT: usize = 4;
 
 impl NativeMiss {
     /// Added to the method state a miss is kept under when the call was
@@ -232,15 +241,27 @@ impl NativeMiss {
     /// Whether no native method answered this name for `class` under the
     /// method state `state`.
     pub fn recorded(&self, class: &Rc<crate::class::Class>, state: u64) -> bool {
-        self.0.borrow().as_ref().is_some_and(|(missed, under)| {
-            *under == state && std::ptr::eq(missed.as_ptr(), Rc::as_ptr(class))
-        })
+        self.0
+            .borrow()
+            .iter()
+            .flat_map(|kept| kept.iter().flatten())
+            .any(|(missed, under)| {
+                *under == state && std::ptr::eq(missed.as_ptr(), Rc::as_ptr(class))
+            })
     }
 
     /// Record that no native method answered this name for `class` under
-    /// the method state `state`.
+    /// the method state `state`, in place of the oldest record or one kept
+    /// under another state.
     pub fn record(&self, class: &Rc<crate::class::Class>, state: u64) {
-        *self.0.borrow_mut() = Some((Rc::downgrade(class), state));
+        let mut held = self.0.borrow_mut();
+        let kept = held.get_or_insert_with(Default::default);
+        let place = kept
+            .iter()
+            .position(|held| held.as_ref().is_none_or(|(_, under)| *under != state))
+            .unwrap_or(NATIVE_MISSES_KEPT - 1);
+        kept[..=place].rotate_right(1);
+        kept[0] = Some((Rc::downgrade(class), state));
     }
 }
 

@@ -60,7 +60,22 @@ impl VirtualMachine {
         } else if self.enters_plainly(&class, &method, &receiver, &arguments, passed.as_ref()) {
             self.program_call_pending = false;
             self.enter_plain(class, method, receiver, arguments, passed, position)
+        } else if arguments.is_empty()
+            && passed.is_none()
+            && let Some(value) = self.sent_reader_answer(&class, &method, &receiver)
+        {
+            Ok(value)
         } else {
+            if let Some((_, callee, _)) = &counted {
+                let reason = self.general_entry_reason(
+                    &class,
+                    &method,
+                    &receiver,
+                    &arguments,
+                    passed.as_ref(),
+                );
+                crate::vm::counters::count_general_entry(reason, callee);
+            }
             self.invoke_method_unguarded(class, method, receiver, arguments, passed, position)
         };
         crate::vm::program::leave_nesting();
