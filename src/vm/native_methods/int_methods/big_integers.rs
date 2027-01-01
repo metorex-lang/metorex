@@ -165,10 +165,10 @@ impl VirtualMachine {
                     quotient -= 1;
                     modulus += &divisor;
                 }
-                Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(vec![
+                Ok(Some(Object::array(vec![
                     Object::integer(quotient),
                     Object::integer(modulus),
-                ])))))
+                ])))
             }
             "zero?" => {
                 no_arguments(0)?;

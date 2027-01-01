@@ -112,7 +112,7 @@ impl VirtualMachine {
         &mut self,
         value: &Object,
         position: Position,
-    ) -> Result<Option<Rc<std::cell::RefCell<Vec<Object>>>>, MetorexError> {
+    ) -> Result<Option<Rc<std::cell::RefCell<crate::object::ArrayItems>>>, MetorexError> {
         if let View::Array(elements) = value.view() {
             return Ok(Some(Rc::clone(elements)));
         }

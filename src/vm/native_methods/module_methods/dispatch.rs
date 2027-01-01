@@ -59,9 +59,7 @@ impl VirtualMachine {
                     _ => None,
                 })
                 .collect();
-            return Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(
-                refinements,
-            )))));
+            return Ok(Some(Object::array(refinements)));
         }
 
         if method_name == "import_methods"
@@ -551,7 +549,7 @@ impl VirtualMachine {
                 crate::vm::native_methods::class_methods::push_module_ancestors(
                     module_rc, &mut chain, &mut seen,
                 );
-                return Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(chain)))));
+                return Ok(Some(Object::array(chain)));
             }
             // `remove_method`, `undef_method`, and `alias_method` are shared
             // with classes: dispatch falls through to `call_class_methods`.

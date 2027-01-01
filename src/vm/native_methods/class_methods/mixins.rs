@@ -164,9 +164,7 @@ impl VirtualMachine {
                 .into_iter()
                 .map(Object::Class)
                 .collect();
-            return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                subs,
-            )))));
+            return Ok(Answered(Object::array(subs)));
         }
         Ok(Unclaimed)
     }

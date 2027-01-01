@@ -48,12 +48,12 @@ pub(crate) fn keyword_init(class_rc: &Rc<Class>) -> Object {
 }
 
 pub(crate) fn symbols(names: &[String]) -> Object {
-    Object::Array(Rc::new(RefCell::new(
+    Object::array(
         names
             .iter()
             .map(|name| Object::symbol(name.clone()))
             .collect(),
-    )))
+    )
 }
 
 pub(crate) fn argument_error(message: String, position: Position) -> MetorexError {

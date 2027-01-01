@@ -175,10 +175,7 @@ impl VirtualMachine {
             // Bind rest elements
             if let MatchPattern::Rest(rest_name) = &patterns[rest_idx] {
                 let rest_elements: Vec<Object> = array[rest_start..rest_end].to_vec();
-                bindings.insert(
-                    rest_name.clone(),
-                    Object::Array(Rc::new(RefCell::new(rest_elements))),
-                );
+                bindings.insert(rest_name.clone(), Object::array(rest_elements));
             }
 
             Ok(true)

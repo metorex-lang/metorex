@@ -30,12 +30,12 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Vec<Object>, MetorexError> {
         if let View::Array(held) = right.view() {
-            return Ok(held.borrow().clone());
+            return Ok(held.borrow().to_vec());
         }
         if let Some(View::Array(held)) =
             crate::vm::native_methods::array_subclass_value(&right).view()
         {
-            return Ok(held.borrow().clone());
+            return Ok(held.borrow().to_vec());
         }
         if !self.responds_to(&right, "to_ary") {
             return Ok(vec![right]);
@@ -44,7 +44,7 @@ impl VirtualMachine {
             .send_to_object(right.clone(), "to_ary", vec![], position)?
             .view()
         {
-            View::Array(held) => Ok(held.borrow().clone()),
+            View::Array(held) => Ok(held.borrow().to_vec()),
             View::Nil => Ok(vec![right]),
             other => Err(type_error(
                 format!(

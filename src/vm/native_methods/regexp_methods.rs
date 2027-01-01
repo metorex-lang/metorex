@@ -398,8 +398,8 @@ impl VirtualMachine {
         let arguments = vec![
             subject,
             Object::Regex(Rc::new(pattern.to_string()), Rc::new(flags.to_string())),
-            Object::Array(Rc::new(RefCell::new(begins))),
-            Object::Array(Rc::new(RefCell::new(ends))),
+            Object::array(begins),
+            Object::array(ends),
             Object::Dict(Rc::new(RefCell::new(names))),
         ];
         let data = self.send_to_object(match_data_class, "new", arguments, position)?;
@@ -584,7 +584,7 @@ impl VirtualMachine {
                     named.push(Object::string(name.clone()));
                     seen.push(name);
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(named)))))
+                Ok(Some(Object::array(named)))
             }
             // Each name answers the numbers of the groups written with it, in
             // the order they appear.
@@ -594,11 +594,7 @@ impl VirtualMachine {
                     let number = Object::Int(slot as i64);
                     match captures.get(&group_name_slot(&name)).view() {
                         Some(View::Array(existing)) => existing.borrow_mut().push(number),
-                        _ => insert_group_name(
-                            &mut captures,
-                            &name,
-                            Object::Array(Rc::new(RefCell::new(vec![number]))),
-                        ),
+                        _ => insert_group_name(&mut captures, &name, Object::array(vec![number])),
                     }
                 }
                 Ok(Some(Object::Dict(Rc::new(RefCell::new(captures)))))

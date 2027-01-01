@@ -75,7 +75,7 @@ fn call_proc(procedure: Value, mut arguments: Vec<Object>, keywords: i32, block:
 /// The elements of the Array `values` as arguments.
 fn array_arguments(values: Value) -> Vec<Object> {
     match to_object(values).view() {
-        View::Array(elements) => elements.borrow().clone(),
+        View::Array(elements) => elements.borrow().to_vec(),
         other => raise(crate::vm::errors::simple_exception(
             "TypeError",
             &format!(

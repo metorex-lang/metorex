@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_joining_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -58,7 +58,7 @@ impl VirtualMachine {
                         position,
                     ));
                 };
-                let source = array_rc.borrow().clone();
+                let source = array_rc.borrow().to_vec();
                 let mut repeated = Vec::with_capacity(source.len() * count);
                 for _ in 0..count {
                     repeated.extend(source.iter().cloned());
@@ -125,7 +125,7 @@ impl VirtualMachine {
                 // the name it is spelled with rather than the leading colon.
                 // An element that is itself an array is joined with the same
                 // separator, however deeply they nest.
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let mut in_flight = vec![Rc::as_ptr(array_rc) as usize];
                 let parts = self.joined_parts(&elements, &mut in_flight, position)?;
                 let writing = self.joined_encoding(&parts, position)?;
@@ -164,7 +164,7 @@ impl VirtualMachine {
                         .try_into()
                         .unwrap_or(-1),
                 };
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let mut flat = Vec::new();
                 let mut in_flight = vec![Rc::as_ptr(array_rc) as usize];
                 self.flatten_into(&elements, depth, &mut in_flight, &mut flat, position)?;
@@ -178,7 +178,7 @@ impl VirtualMachine {
                         || elements
                             .iter()
                             .any(|element| matches!(element.view(), View::Array(_))));
-                *array_rc.borrow_mut() = flat;
+                *array_rc.borrow_mut() = flat.into();
                 Ok(Some(if changed {
                     receiver.clone()
                 } else {
@@ -200,7 +200,7 @@ impl VirtualMachine {
                     .filter(|obj| !matches!(obj.view(), View::Nil))
                     .cloned()
                     .collect();
-                Ok(Some(Object::Array(Rc::new(RefCell::new(compacted)))))
+                Ok(Some(Object::array(compacted)))
             }
             _ => Ok(None),
         }

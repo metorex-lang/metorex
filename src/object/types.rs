@@ -85,7 +85,7 @@ enum Body {
     /// A Float whose exponent is outside the flonum range, or -0.0.
     Float(f64),
     String(Rc<crate::object::StringValue>),
-    Array(Rc<RefCell<Vec<Object>>>),
+    Array(Rc<RefCell<crate::object::ArrayItems>>),
     Dict(Rc<RefCell<crate::object::HashEntries>>),
     Instance(Rc<RefCell<Instance>>),
     Class(Rc<Class>),
@@ -132,7 +132,7 @@ pub enum View<'a> {
     String(&'a Rc<crate::object::StringValue>),
     /// A Symbol carries its name as a String carries its text.
     Symbol(&'a Rc<crate::object::StringValue>),
-    Array(&'a Rc<RefCell<Vec<Object>>>),
+    Array(&'a Rc<RefCell<crate::object::ArrayItems>>),
     /// A Hash, backed by an `IndexMap` so entries iterate in insertion order.
     Dict(&'a Rc<RefCell<crate::object::HashEntries>>),
     Instance(&'a Rc<RefCell<Instance>>),
@@ -263,7 +263,7 @@ impl Object {
         Object::from_bits((symbol_id(name) << SYMBOL_SHIFT) | SYMBOL_FLAG)
     }
 
-    pub fn Array(elements: Rc<RefCell<Vec<Object>>>) -> Object {
+    pub fn Array(elements: Rc<RefCell<crate::object::ArrayItems>>) -> Object {
         list_once(&elements, super::live::record_array);
         Object::on_heap(Body::Array(elements))
     }

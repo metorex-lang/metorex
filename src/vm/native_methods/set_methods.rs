@@ -129,7 +129,7 @@ impl VirtualMachine {
                     .iter()
                     .map(|held| held.value.clone())
                     .collect();
-                Ok(Some(Object::Array(Rc::new(RefCell::new(elements)))))
+                Ok(Some(Object::array(elements)))
             }
             "union" => {
                 if arguments.len() != 1 {
@@ -680,7 +680,7 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Vec<Object>, MetorexError> {
         let walked = match argument.view() {
-            View::Array(elements) => return Ok(elements.borrow().clone()),
+            View::Array(elements) => return Ok(elements.borrow().to_vec()),
             View::Set(elements) => {
                 return Ok(elements
                     .borrow()
@@ -701,7 +701,7 @@ impl VirtualMachine {
             }
         };
         match walked.view() {
-            View::Array(elements) => Ok(elements.borrow().clone()),
+            View::Array(elements) => Ok(elements.borrow().to_vec()),
             _ => Ok(Vec::new()),
         }
     }
@@ -738,7 +738,7 @@ impl VirtualMachine {
         let View::Array(elements) = listed.view() else {
             return Ok(None);
         };
-        let elements = elements.borrow().clone();
+        let elements = elements.borrow().to_vec();
         let collected = self.placed_set(&elements, position)?;
         Ok(Some(collected.borrow().clone()))
     }

@@ -776,7 +776,7 @@ impl VirtualMachine {
         let View::Array(pair) = report.view() else {
             return Ok(None);
         };
-        let pair = pair.borrow().clone();
+        let pair = pair.borrow().to_vec();
         let [class, message] = pair.as_slice() else {
             return Ok(None);
         };

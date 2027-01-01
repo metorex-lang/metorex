@@ -23,8 +23,8 @@ impl VirtualMachine {
             (View::Array(left_items), View::Array(right_items)) => {
                 // Ruby matches on `hash` and `eql?` here, so an object of
                 // the program's own decides for itself.
-                let right_items = right_items.borrow().clone();
-                let left_items = left_items.borrow().clone();
+                let right_items = right_items.borrow().to_vec();
+                let left_items = left_items.borrow().to_vec();
                 let mut intersection: Vec<Object> = Vec::new();
                 if left_items.is_empty() || right_items.is_empty() {
                     return Ok(Object::array(intersection));
@@ -81,7 +81,7 @@ impl VirtualMachine {
             // Array union, keeping first-seen order and dropping
             // duplicates.
             (View::Array(left_items), View::Array(right_items)) => {
-                let mut all = left_items.borrow().clone();
+                let mut all = left_items.borrow().to_vec();
                 let left_length = all.len();
                 all.extend(right_items.borrow().iter().cloned());
                 if all.len() > SMALL_ARRAY_LENGTH {

@@ -36,7 +36,7 @@ impl VirtualMachine {
                 }
                 // A lone array argument names several methods at once.
                 let named: Vec<Object> = match arguments {
-                    [names] if let View::Array(names) = names.view() => names.borrow().clone(),
+                    [names] if let View::Array(names) = names.view() => names.borrow().to_vec(),
                     other => other.to_vec(),
                 };
                 let target_class = Object::Class(Rc::clone(class_rc));
@@ -279,9 +279,7 @@ impl VirtualMachine {
                 names.sort();
                 names.dedup();
                 let syms: Vec<Object> = names.into_iter().map(Object::symbol).collect();
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    syms,
-                )))));
+                return Ok(Answered(Object::array(syms)));
             }
             // Module#singleton_class?: whether this is the class of exactly
             // one object, as `class << obj` opens.
@@ -344,9 +342,7 @@ impl VirtualMachine {
                     let value_class = self.builtins().class_of(&attached);
                     push_class_ancestors(&value_class, &mut chain, &mut seen);
                 }
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    chain,
-                )))));
+                return Ok(Answered(Object::array(chain)));
             }
             // The ancestors that are modules rather than classes, with the
             // receiver itself left out.
@@ -361,9 +357,7 @@ impl VirtualMachine {
                         _ => false,
                     })
                     .collect();
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    modules,
-                )))));
+                return Ok(Answered(Object::array(modules)));
             }
             _ => {}
         }

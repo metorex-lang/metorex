@@ -68,7 +68,7 @@ impl VirtualMachine {
                             let value = self.execute_block_body(block, args)?;
                             results.push(value);
                         }
-                        Ok(Some(Object::Array(Rc::new(RefCell::new(results)))))
+                        Ok(Some(Object::array(results)))
                     }
                     // Any other range maps over the values it walks.
                     _ => {
@@ -77,7 +77,7 @@ impl VirtualMachine {
                         for element in elements {
                             results.push(self.execute_block_body(block, vec![element])?);
                         }
-                        Ok(Some(Object::Array(Rc::new(RefCell::new(results)))))
+                        Ok(Some(Object::array(results)))
                     }
                 }
             }

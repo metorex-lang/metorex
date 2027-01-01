@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_iteration_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -107,7 +107,7 @@ impl VirtualMachine {
                     let value = self.execute_block_callable(block, vec![element], position)?;
                     results.push(value);
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(results)))))
+                Ok(Some(Object::array(results)))
             }
             "select" | "filter" | "reject" => {
                 if !arguments.is_empty() {
@@ -147,7 +147,7 @@ impl VirtualMachine {
                         results.push(element);
                     }
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(results)))))
+                Ok(Some(Object::array(results)))
             }
             // `grep(pattern)` keeps the elements the pattern matches under
             // `===`, passing each through the block when one is given.
@@ -167,7 +167,7 @@ impl VirtualMachine {
                 };
                 let inverted = method_name == "grep_v";
                 let pattern = arguments[0].clone();
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 // Without a block the walk leaves the last match where it
                 // found it, so a `$~` set before the call still reads the
                 // same afterwards.
@@ -197,7 +197,7 @@ impl VirtualMachine {
                     self.globals_mut()
                         .set(crate::vm::native_methods::LAST_MATCH, saved_match);
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(results)))))
+                Ok(Some(Object::array(results)))
             }
             _ => Ok(None),
         }

@@ -9,11 +9,13 @@ impl VirtualMachine {
     fn condition_variable_line(
         &mut self,
         inst: &Rc<std::cell::RefCell<crate::object::Instance>>,
-    ) -> Rc<std::cell::RefCell<Vec<Object>>> {
+    ) -> Rc<std::cell::RefCell<crate::object::ArrayItems>> {
         if let Some(View::Array(line)) = inst.borrow().get_var("__cv_waiters").view() {
             return Rc::clone(line);
         }
-        let line = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let line = Rc::new(std::cell::RefCell::new(crate::object::ArrayItems::from(
+            Vec::new(),
+        )));
         inst.borrow_mut()
             .set_var("__cv_waiters".to_string(), Object::Array(Rc::clone(&line)));
         line

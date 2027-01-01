@@ -54,7 +54,7 @@ fn class_of_symbol() {
 #[test]
 fn class_of_array() {
     let builtins = BuiltinClasses::new();
-    let class = builtins.class_of(&Object::Array(Rc::new(RefCell::new(vec![]))));
+    let class = builtins.class_of(&Object::array(vec![]));
     assert_eq!(class.name(), "Array");
 }
 

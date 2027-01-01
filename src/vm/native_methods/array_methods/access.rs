@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_access_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -27,13 +27,14 @@ impl VirtualMachine {
                 if arguments.len() == 2 {
                     let start = self.machine_index(&arguments[0], total, position)?;
                     let span = self.machine_index(&arguments[1], 0, position)?;
-                    let array = array_rc.borrow();
                     if start < 0 || start > total || span < 0 {
                         return Ok(Some(Object::Nil));
                     }
                     let end = start.saturating_add(span).min(total);
-                    return Ok(Some(Object::array(
-                        array[start as usize..end as usize].to_vec(),
+                    return Ok(Some(Object::array_slice(
+                        array_rc,
+                        start as usize,
+                        end as usize,
                     )));
                 }
                 // An arithmetic sequence names a strided run of the array.
@@ -46,10 +47,11 @@ impl VirtualMachine {
                     if start < 0 || start > total {
                         return Ok(Some(Object::Nil));
                     }
-                    let array = array_rc.borrow();
                     let end = start.saturating_add(span).min(total);
-                    return Ok(Some(Object::array(
-                        array[start as usize..end.max(start) as usize].to_vec(),
+                    return Ok(Some(Object::array_slice(
+                        array_rc,
+                        start as usize,
+                        end.max(start) as usize,
                     )));
                 }
                 let index = self.machine_index(&arguments[0], total, position)?;
@@ -105,7 +107,7 @@ impl VirtualMachine {
                         .build_enumerator(receiver.clone(), method_name, vec![], None, position)
                         .map(Some);
                 };
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 for (index, element) in elements.iter().enumerate() {
                     let args = vec![element.clone(), Object::Int(index as i64)];
                     match self.execute_block_with_control_flow(block, args, position)? {

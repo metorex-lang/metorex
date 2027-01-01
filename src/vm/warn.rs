@@ -423,7 +423,7 @@ fn keyword_value(keywords: &Option<Object>, name: &str) -> Option<Object> {
 /// An Array argument warns with each element on its own line.
 fn flatten_warn_message(message: &Object) -> Vec<Object> {
     match message.view() {
-        View::Array(elements) => elements.borrow().clone(),
+        View::Array(elements) => elements.borrow().to_vec(),
         _ => vec![message.clone()],
     }
 }

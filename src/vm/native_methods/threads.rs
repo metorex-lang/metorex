@@ -698,7 +698,7 @@ impl VirtualMachine {
         running
             .borrow_mut()
             .set_var("__thread_raise".to_string(), Object::Nil);
-        let taken = values.borrow().clone();
+        let taken = values.borrow().to_vec();
         Some(taken)
     }
 

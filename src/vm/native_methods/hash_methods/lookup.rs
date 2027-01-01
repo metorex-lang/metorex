@@ -70,14 +70,9 @@ impl VirtualMachine {
                 let entries: Vec<Object> = dict
                     .iter()
                     .filter(|(k, _)| !is_internal_key(k))
-                    .map(|(k, v)| {
-                        Object::Array(Rc::new(RefCell::new(vec![
-                            reconstruct_key(&dict, k),
-                            v.clone(),
-                        ])))
-                    })
+                    .map(|(k, v)| Object::array(vec![reconstruct_key(&dict, k), v.clone()]))
                     .collect();
-                Ok(Some(Object::Array(Rc::new(RefCell::new(entries)))))
+                Ok(Some(Object::array(entries)))
             }
             "delete" => {
                 if arguments.len() != 1 {

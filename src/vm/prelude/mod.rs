@@ -42,7 +42,7 @@ impl VirtualMachine {
         let arguments = vec![
             receiver,
             Object::symbol(method_name.to_string()),
-            Object::Array(std::rc::Rc::new(std::cell::RefCell::new(arguments))),
+            Object::array(arguments),
             match size {
                 Some(size) => Object::Int(size),
                 None => Object::Nil,
@@ -73,7 +73,7 @@ impl VirtualMachine {
         let arguments = vec![
             receiver,
             Object::symbol(method_name.to_string()),
-            Object::Array(std::rc::Rc::new(std::cell::RefCell::new(arguments))),
+            Object::array(arguments),
             size,
         ];
         self.send_to_object(enumerator_class, "over", arguments, position)

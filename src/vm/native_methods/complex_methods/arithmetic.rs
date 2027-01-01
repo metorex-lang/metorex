@@ -121,7 +121,7 @@ impl VirtualMachine {
                     position,
                 ));
             };
-            let pair = pair.borrow().clone();
+            let pair = pair.borrow().to_vec();
             let [left, right] = pair.as_slice() else {
                 let message = "coerce must return [x, y]".to_string();
                 return Err(crate::vm::errors::simple_exception(

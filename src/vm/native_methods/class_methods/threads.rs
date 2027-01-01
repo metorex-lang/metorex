@@ -45,10 +45,9 @@ impl VirtualMachine {
             use crate::object::Instance;
             let sized = class_named_in_chain(class_rc, "Thread::SizedQueue");
             let inst_rc = Instance::new(Rc::clone(class_rc));
-            inst_rc.borrow_mut().set_var(
-                "__queue_items".to_string(),
-                Object::Array(Rc::new(std::cell::RefCell::new(Vec::new()))),
-            );
+            inst_rc
+                .borrow_mut()
+                .set_var("__queue_items".to_string(), Object::array(Vec::new()));
             // A subclass that writes its own `initialize` is handed the
             // arguments.
             if let Some(initialize) = class_rc.find_method("initialize")

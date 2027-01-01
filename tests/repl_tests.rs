@@ -340,24 +340,20 @@ fn format_object_symbol() {
 
 #[test]
 fn format_object_array() {
-    let array = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(3),
-    ])));
+    let array = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(3)]);
     assert_eq!(ReplCore::format_object(&array), "[1, 2, 3]");
 }
 
 #[test]
 fn format_object_empty_array() {
-    let array = Object::Array(Rc::new(RefCell::new(vec![])));
+    let array = Object::array(vec![]);
     assert_eq!(ReplCore::format_object(&array), "[]");
 }
 
 #[test]
 fn format_object_nested_array() {
-    let inner = Object::Array(Rc::new(RefCell::new(vec![Object::Int(1), Object::Int(2)])));
-    let outer = Object::Array(Rc::new(RefCell::new(vec![inner, Object::Int(3)])));
+    let inner = Object::array(vec![Object::Int(1), Object::Int(2)]);
+    let outer = Object::array(vec![inner, Object::Int(3)]);
     assert_eq!(ReplCore::format_object(&outer), "[[1, 2], 3]");
 }
 

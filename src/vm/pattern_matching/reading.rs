@@ -75,9 +75,9 @@ impl VirtualMachine {
         }
         let held = self.send_pattern_method(value, "deconstruct", Vec::new(), position)?;
         let elements = match crate::vm::native_methods::array_subclass_value(&held).view() {
-            Some(View::Array(elements)) => elements.borrow().clone(),
+            Some(View::Array(elements)) => elements.borrow().to_vec(),
             _ => match held.view() {
-                View::Array(elements) => elements.borrow().clone(),
+                View::Array(elements) => elements.borrow().to_vec(),
                 _ => {
                     return Err(crate::vm::errors::simple_exception(
                         "TypeError",

@@ -366,3 +366,30 @@ fn counters_report_calls_kept_from_the_plain_entry_by_a_trace_or_a_refinement() 
     assert!(counted(&report, "  trace or coverage")[0] >= 1);
     assert!(counted(&report, "  defined in a refinement")[0] >= 1);
 }
+
+#[test]
+fn slicing_the_rest_of_a_long_array_shares_its_elements_rather_than_copying_them() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .env("METOREX_COUNTERS", "1")
+        .arg(format!(
+            "{manifest_dir}/tests/_examples/array_methods/shared_slice_bytes.rb"
+        ))
+        .output()
+        .expect("failed to execute");
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "99500500\n");
+    let report = String::from_utf8(output.stderr).unwrap();
+    let line = report
+        .lines()
+        .find(|line| line.starts_with("heap allocations: "))
+        .unwrap_or_else(|| panic!("no heap allocation line in:\n{report}"));
+    let bytes: u64 = line
+        .split('(')
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(|| panic!("no byte count in {line:?}"));
+    assert!(bytes < 50_000_000, "{bytes} bytes");
+}

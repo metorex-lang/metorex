@@ -9,7 +9,7 @@ use crate::object::{OptionView, View};
 type ArrayMethodStep = fn(
     &mut VirtualMachine,
     &Object,
-    &Rc<RefCell<Vec<Object>>>,
+    &Rc<RefCell<crate::object::ArrayItems>>,
     &str,
     &[Object],
     Position,

@@ -129,7 +129,7 @@ impl VirtualMachine {
             let encoding = self.named_encoding(arguments, position);
             let names =
                 self.directory_names(&path, method_name == "entries", encoding, position)?;
-            return Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(names)))));
+            return Ok(Some(Object::array(names)));
         }
         if class_rc.name() == "Dir" && (method_name == "[]" || method_name == "glob") {
             if arguments.is_empty() {

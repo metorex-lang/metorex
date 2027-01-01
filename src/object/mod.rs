@@ -2,6 +2,7 @@
 // This module defines the core Object type that represents all runtime values
 
 // Declare submodules
+mod array_items;
 mod binding;
 mod block;
 mod constructors;
@@ -23,6 +24,7 @@ mod slot;
 mod types;
 
 // Re-export core types and traits
+pub use array_items::{ArrayItems, Released, SHARED_SLICE_MINIMUM};
 pub use binding::Binding;
 pub use block::{
     BLOCK_LOCAL_PREFIX, BlockFlags, BlockOrigin, BlockStatement, CodePlaces,

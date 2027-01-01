@@ -268,8 +268,8 @@ impl VirtualMachine {
                 else {
                     unreachable!("both operands are arrays")
                 };
-                let left_items = left_items.borrow().clone();
-                let right_items = right_items.borrow().clone();
+                let left_items = left_items.borrow().to_vec();
+                let right_items = right_items.borrow().to_vec();
                 let mut remaining = Vec::new();
                 if left_items.len() > super::bitwise::SMALL_ARRAY_LENGTH
                     && right_items.len() > super::bitwise::SMALL_ARRAY_LENGTH

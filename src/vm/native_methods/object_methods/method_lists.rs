@@ -146,9 +146,7 @@ impl VirtualMachine {
                 names.sort();
                 names.dedup();
                 let symbols: Vec<Object> = names.into_iter().map(Object::symbol).collect();
-                Ok(Some(Object::Array(std::rc::Rc::new(
-                    std::cell::RefCell::new(symbols),
-                ))))
+                Ok(Some(Object::array(symbols)))
             }
             "methods" => {
                 if arguments.len() > 1 {
@@ -341,9 +339,7 @@ impl VirtualMachine {
                 names.sort();
                 names.dedup();
                 let method_symbols: Vec<Object> = names.into_iter().map(Object::symbol).collect();
-                Ok(Some(Object::Array(std::rc::Rc::new(
-                    std::cell::RefCell::new(method_symbols),
-                ))))
+                Ok(Some(Object::array(method_symbols)))
             }
             _ => Ok(None),
         }

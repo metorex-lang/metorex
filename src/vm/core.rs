@@ -1195,7 +1195,7 @@ impl VirtualMachine {
                         .iter()
                         .map(|line| Object::string(line.clone()))
                         .collect();
-                    Object::Array(Rc::new(RefCell::new(entries)))
+                    Object::array(entries)
                 })
                 .unwrap_or(Object::Nil),
             _ => Object::Nil,
@@ -1285,7 +1285,7 @@ impl VirtualMachine {
                         .iter()
                         .map(|line| Object::string(line.clone()))
                         .collect();
-                    Object::Array(Rc::new(RefCell::new(entries)))
+                    Object::array(entries)
                 })
                 .unwrap_or(Object::Nil),
             _ => Object::Nil,
@@ -1532,7 +1532,7 @@ impl VirtualMachine {
                 text
             })
             .collect();
-        let argv = Object::Array(Rc::new(RefCell::new(elements)));
+        let argv = Object::array(elements);
         self.globals.set("ARGV", argv.clone());
         // `$*` is the same list under the name Ruby's own punctuation gives
         // it, which `$ARGV` reads through.
@@ -1852,7 +1852,7 @@ impl Drop for VirtualMachine {
 /// never frees, such as an Integer or a Symbol, is held as it is.
 pub(crate) enum WeakTarget {
     Instance(std::rc::Weak<RefCell<crate::object::Instance>>),
-    Array(std::rc::Weak<RefCell<Vec<Object>>>),
+    Array(std::rc::Weak<RefCell<crate::object::ArrayItems>>),
     Dict(std::rc::Weak<RefCell<crate::object::HashEntries>>),
     String(std::rc::Weak<crate::object::StringValue>),
     Set(std::rc::Weak<RefCell<indexmap::IndexSet<crate::object::ObjectHash>>>),

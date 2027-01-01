@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_aggregate_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -27,7 +27,7 @@ impl VirtualMachine {
                 }
                 if let Some(wanted) = arguments.first() {
                     self.warn_unused_block(position)?;
-                    let elements = array_rc.borrow().clone();
+                    let elements = array_rc.borrow().to_vec();
                     let mut counted = 0;
                     for element in &elements {
                         if self.elements_equal(element, wanted, position)? {
@@ -169,7 +169,7 @@ impl VirtualMachine {
                 // With no arguments each answers a copy, which for `union` and
                 // `intersection` has its duplicates dropped.
                 let mut folded = if arguments.is_empty() && method_name != "difference" {
-                    let elements = array_rc.borrow().clone();
+                    let elements = array_rc.borrow().to_vec();
                     let mut unique = Vec::new();
                     for element in &elements {
                         if !self.contains_eql(&unique, element, position)? {
@@ -178,7 +178,7 @@ impl VirtualMachine {
                     }
                     Object::array(unique)
                 } else {
-                    Object::array(array_rc.borrow().clone())
+                    Object::array(array_rc.borrow().to_vec())
                 };
                 for argument in arguments {
                     folded = self.evaluate_binary_operation(

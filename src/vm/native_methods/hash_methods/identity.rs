@@ -71,7 +71,7 @@ impl VirtualMachine {
                     .filter(|k| !is_internal_key(k))
                     .map(|k| retagged(reconstruct_key(&dict, k), &named))
                     .collect();
-                Ok(Some(Object::Array(Rc::new(RefCell::new(keys)))))
+                Ok(Some(Object::array(keys)))
             }
             "values" => {
                 if !arguments.is_empty() {
@@ -88,7 +88,7 @@ impl VirtualMachine {
                     .filter(|(k, _)| !is_internal_key(k))
                     .map(|(_, v)| v.clone())
                     .collect();
-                Ok(Some(Object::Array(Rc::new(RefCell::new(values)))))
+                Ok(Some(Object::array(values)))
             }
             _ => Ok(None),
         }

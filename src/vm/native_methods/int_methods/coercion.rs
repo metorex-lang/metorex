@@ -86,7 +86,7 @@ impl VirtualMachine {
         let View::Array(parts) = pair.view() else {
             return Ok(None);
         };
-        let parts = parts.borrow().clone();
+        let parts = parts.borrow().to_vec();
         if parts.len() != 2 {
             return Ok(None);
         }

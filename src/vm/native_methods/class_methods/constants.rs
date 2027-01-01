@@ -129,7 +129,7 @@ impl VirtualMachine {
                         }
                         None => Vec::new(),
                     };
-                    Object::Array(Rc::new(std::cell::RefCell::new(items)))
+                    Object::array(items)
                 };
                 for (i, seg) in segments.iter().enumerate() {
                     if i + 1 == segments.len() {

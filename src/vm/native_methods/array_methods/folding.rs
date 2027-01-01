@@ -10,7 +10,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_folding_method(
         &mut self,
         _receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -55,10 +55,10 @@ impl VirtualMachine {
                         falsy.push(element.clone());
                     }
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(vec![
-                    Object::Array(Rc::new(RefCell::new(truthy))),
-                    Object::Array(Rc::new(RefCell::new(falsy))),
-                ])))))
+                Ok(Some(Object::array(vec![
+                    Object::array(truthy),
+                    Object::array(falsy),
+                ])))
             }
             "inject" | "reduce" => {
                 if arguments.len() > 2 {
@@ -127,7 +127,7 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let held = array_rc.borrow().clone();
+                let held = array_rc.borrow().to_vec();
                 let wanted = held.len();
                 // Each argument is put through `to_ary`, and one that answers
                 // none is walked with `each`, taking only as many values as
@@ -142,7 +142,7 @@ impl VirtualMachine {
                     for column in &columns {
                         tuple.push(column.get(index).cloned().unwrap_or(Object::Nil));
                     }
-                    results.push(Object::Array(Rc::new(RefCell::new(tuple))));
+                    results.push(Object::array(tuple));
                 }
                 // With a block the rows are handed over one at a time and
                 // nothing is answered.
@@ -152,7 +152,7 @@ impl VirtualMachine {
                     }
                     return Ok(Some(Object::Nil));
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(results)))))
+                Ok(Some(Object::array(results)))
             }
             "transpose" => {
                 if !arguments.is_empty() {
@@ -166,10 +166,10 @@ impl VirtualMachine {
                 let array = array_rc.borrow();
 
                 if array.is_empty() {
-                    return Ok(Some(Object::Array(Rc::new(RefCell::new(Vec::new())))));
+                    return Ok(Some(Object::array(Vec::new())));
                 }
 
-                let elements = array.clone();
+                let elements = array.to_vec();
                 drop(array);
                 // Each row goes through `to_ary`, so an object standing for an
                 // array transposes the way one does.
@@ -204,10 +204,10 @@ impl VirtualMachine {
                             new_row.push(Object::Nil);
                         }
                     }
-                    transposed.push(Object::Array(Rc::new(RefCell::new(new_row))));
+                    transposed.push(Object::array(new_row));
                 }
 
-                Ok(Some(Object::Array(Rc::new(RefCell::new(transposed)))))
+                Ok(Some(Object::array(transposed)))
             }
             _ => Ok(None),
         }

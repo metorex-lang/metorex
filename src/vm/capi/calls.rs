@@ -66,7 +66,7 @@ pub extern "C-unwind" fn rb_apply(receiver: Value, name: Value, arguments: Value
             super::called_from(),
         ));
     };
-    let handed = elements.borrow().clone();
+    let handed = elements.borrow().to_vec();
     to_value(&call(to_object(receiver), &symbol_name(name), handed))
 }
 

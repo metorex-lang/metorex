@@ -679,7 +679,7 @@ impl VirtualMachine {
         let Some(View::Array(expecteds)) = viewed.view() else {
             return Ok(None);
         };
-        let expecteds = expecteds.borrow().clone();
+        let expecteds = expecteds.borrow().to_vec();
         match actual.view() {
             View::Array(_) => {}
             View::String(_)

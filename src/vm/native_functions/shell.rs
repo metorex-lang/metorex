@@ -168,14 +168,14 @@ impl VirtualMachine {
         // `[program, argv0]` names the program and what it is told it is
         // called, and an object answering `to_ary` stands for one.
         let pair = match command.view() {
-            View::Array(pair) => Some(pair.borrow().clone()),
+            View::Array(pair) => Some(pair.borrow().to_vec()),
             View::String(_) => None,
             _ if self.responds_to(command, "to_ary") => {
                 match self
                     .send_to_object(command.clone(), "to_ary", vec![], position)?
                     .view()
                 {
-                    View::Array(pair) => Some(pair.borrow().clone()),
+                    View::Array(pair) => Some(pair.borrow().to_vec()),
                     _ => None,
                 }
             }
@@ -558,7 +558,7 @@ impl VirtualMachine {
         // name its `$0` answers.
         let (program, named_as) = match command.view() {
             View::Array(pair) if pair.borrow().len() == 2 => {
-                let pair = pair.borrow().clone();
+                let pair = pair.borrow().to_vec();
                 (
                     self.get_string_representation(&pair[0], position)?,
                     Some(self.get_string_representation(&pair[1], position)?),
@@ -1060,7 +1060,7 @@ impl VirtualMachine {
                         };
                         let (current, maximum) = match value.view() {
                             View::Array(pair) => {
-                                let pair = pair.borrow().clone();
+                                let pair = pair.borrow().to_vec();
                                 let current = self.implicit_integer(
                                     pair.first().unwrap_or(&Object::Nil),
                                     position,
@@ -1082,7 +1082,7 @@ impl VirtualMachine {
                 },
                 View::Int(number) => vec![number as libc::c_int],
                 View::Array(named) => {
-                    let named = named.borrow().clone();
+                    let named = named.borrow().to_vec();
                     let mut targets = Vec::new();
                     for one in &named {
                         targets.push(self.redirect_target(one, position)?);
@@ -1166,7 +1166,7 @@ impl VirtualMachine {
                 Ok(RedirectSource::Descriptor(number))
             }
             View::Array(parts) => {
-                let parts = parts.borrow().clone();
+                let parts = parts.borrow().to_vec();
                 match parts.first().view() {
                     Some(View::Symbol(child)) if &*child.as_str() == "child" => {
                         let Some(other) = parts.get(1) else {

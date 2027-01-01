@@ -70,7 +70,7 @@ pub extern "C-unwind" fn rb_set_foreach(
     let View::Array(elements) = viewed.view() else {
         return;
     };
-    let elements = elements.borrow().clone();
+    let elements = elements.borrow().to_vec();
     for element in elements {
         match function(to_value(&element), data) {
             ST_STOP => return,

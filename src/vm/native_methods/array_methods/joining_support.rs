@@ -55,7 +55,7 @@ impl VirtualMachine {
                 ));
             }
             in_flight.push(address);
-            let inner = held.borrow().clone();
+            let inner = held.borrow().to_vec();
             let joined = self.joined_parts(&inner, in_flight, position);
             in_flight.pop();
             written.extend(joined?);

@@ -207,13 +207,13 @@ impl VirtualMachine {
         position: crate::lexer::Position,
     ) -> Result<Vec<Object>, MetorexError> {
         match value.view() {
-            View::Array(items) => Ok(items.borrow().clone()),
+            View::Array(items) => Ok(items.borrow().to_vec()),
             View::Nil => Ok(Vec::new()),
             held => {
                 match crate::vm::native_methods::subclasses::array_subclass_value(&held.to_object())
                     .view()
                 {
-                    Some(View::Array(items)) => Ok(items.borrow().clone()),
+                    Some(View::Array(items)) => Ok(items.borrow().to_vec()),
                     // Anything else that answers `to_a` spreads into what that
                     // gives, which is what `[*"a".."z"]` names.
                     _ => Ok(match self.splat_through_to_a(held.to_object(), position)? {
@@ -242,7 +242,7 @@ impl VirtualMachine {
             .send_to_object(value.clone(), "to_a", vec![], position)?
             .view()
         {
-            View::Array(items) => Ok(Ok(items.borrow().clone())),
+            View::Array(items) => Ok(Ok(items.borrow().to_vec())),
             View::Nil => Ok(Err(value)),
             answered => {
                 let named = self.builtins().class_of(&value).ruby_name();
@@ -449,9 +449,8 @@ impl VirtualMachine {
                         return Ok(Object::Nil);
                     }
                     to = to.clamp(from, length);
-                    let slice = elements[from as usize..to as usize].to_vec();
                     drop(elements);
-                    Ok(Object::Array(Rc::new(RefCell::new(slice))))
+                    Ok(Object::array_slice(elements_rc, from as usize, to as usize))
                 }
                 // Anything else an array reads as a subscript — an object
                 // answering `to_int`, an arithmetic sequence, a Range

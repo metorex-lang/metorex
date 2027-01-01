@@ -117,7 +117,7 @@ pub extern "C-unwind" fn rb_get_kwargs(
     }
     if !rest && has_hash {
         let left = match call(hash.clone(), "keys", Vec::new()).view() {
-            View::Array(keys) => keys.borrow().clone(),
+            View::Array(keys) => keys.borrow().to_vec(),
             _ => Vec::new(),
         };
         let allowed = if values.is_null() {

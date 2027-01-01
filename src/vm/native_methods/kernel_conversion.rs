@@ -653,7 +653,7 @@ impl VirtualMachine {
         let value = &arguments[0];
         match value.view() {
             View::Array(_) => return Ok(value.clone()),
-            View::Nil => return Ok(Object::Array(Rc::new(RefCell::new(Vec::new())))),
+            View::Nil => return Ok(Object::array(Vec::new())),
             _ => {}
         }
         for conversion in ["to_ary", "to_a"] {
@@ -680,7 +680,7 @@ impl VirtualMachine {
                 }
             }
         }
-        Ok(Object::Array(Rc::new(RefCell::new(vec![value.clone()]))))
+        Ok(Object::array(vec![value.clone()]))
     }
 
     /// `Float(arg)` — a Float is answered unchanged, an Integer converts

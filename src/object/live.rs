@@ -123,7 +123,7 @@ pub(crate) struct Lists {
     pub(crate) instances: Registry<RefCell<Instance>>,
     pub(crate) classes: Registry<Class>,
     pub(crate) strings: Registry<StringValue>,
-    pub(crate) arrays: Registry<RefCell<Vec<Object>>>,
+    pub(crate) arrays: Registry<RefCell<crate::object::ArrayItems>>,
     pub(crate) hashes: Registry<RefCell<crate::object::HashEntries>>,
     pub(crate) sets: Registry<RefCell<IndexSet<ObjectHash>>>,
     pub(crate) exceptions: Registry<RefCell<Exception>>,
@@ -253,7 +253,8 @@ fn walk_for_memory_report() {
             let capacity = held.try_borrow().map_or(0, |items| items.capacity());
             count(
                 "Array",
-                listed_bytes::<RefCell<Vec<Object>>>() + capacity * std::mem::size_of::<Object>(),
+                listed_bytes::<RefCell<crate::object::ArrayItems>>()
+                    + capacity * std::mem::size_of::<Object>(),
             );
         }
         for held in lists.hashes.alive() {
@@ -325,7 +326,7 @@ macro_rules! recorder {
 recorder!(record_instance, instances, RefCell<Instance>);
 recorder!(record_class, classes, Class);
 recorder!(record_string, strings, StringValue);
-recorder!(record_array, arrays, RefCell<Vec<Object>>);
+recorder!(record_array, arrays, RefCell<crate::object::ArrayItems>);
 recorder!(record_hash, hashes, RefCell<crate::object::HashEntries>);
 recorder!(record_set, sets, RefCell<IndexSet<ObjectHash>>);
 recorder!(record_exception, exceptions, RefCell<Exception>);

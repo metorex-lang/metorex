@@ -102,9 +102,7 @@ impl VirtualMachine {
                 for added in &newly_defined_names {
                     self.invoke_class_hook(class_rc, hook_name, added, position)?;
                 }
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    defined,
-                )))));
+                return Ok(Answered(Object::array(defined)));
             }
             // Module#method_defined?(name) — true when `name` resolves to a
             // public or protected instance method on the receiver, including

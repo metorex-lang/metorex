@@ -53,17 +53,9 @@ fn test_equals_string() {
 
 #[test]
 fn test_equals_array_simple() {
-    let arr1 = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(3),
-    ])));
-    let arr2 = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(3),
-    ])));
-    let arr3 = Object::Array(Rc::new(RefCell::new(vec![Object::Int(1), Object::Int(2)])));
+    let arr1 = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(3)]);
+    let arr2 = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(3)]);
+    let arr3 = Object::array(vec![Object::Int(1), Object::Int(2)]);
 
     assert!(arr1.equals(&arr2));
     assert!(!arr1.equals(&arr3));
@@ -71,18 +63,18 @@ fn test_equals_array_simple() {
 
 #[test]
 fn test_equals_array_nested() {
-    let arr1 = Object::Array(Rc::new(RefCell::new(vec![
+    let arr1 = Object::array(vec![
         Object::Int(1),
-        Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), Object::Int(3)]))),
-    ])));
-    let arr2 = Object::Array(Rc::new(RefCell::new(vec![
+        Object::array(vec![Object::Int(2), Object::Int(3)]),
+    ]);
+    let arr2 = Object::array(vec![
         Object::Int(1),
-        Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), Object::Int(3)]))),
-    ])));
-    let arr3 = Object::Array(Rc::new(RefCell::new(vec![
+        Object::array(vec![Object::Int(2), Object::Int(3)]),
+    ]);
+    let arr3 = Object::array(vec![
         Object::Int(1),
-        Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), Object::Int(4)]))),
-    ])));
+        Object::array(vec![Object::Int(2), Object::Int(4)]),
+    ]);
 
     assert!(arr1.equals(&arr2));
     assert!(!arr1.equals(&arr3));

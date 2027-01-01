@@ -166,7 +166,7 @@ count
 fn int_times_no_block_walks_the_counts_through_an_enumerator() {
     let result = run("[5.times.class.name, 5.times.to_a]");
     let pair = match result.view() {
-        Some(View::Array(held)) => held.borrow().clone(),
+        Some(View::Array(held)) => held.borrow().to_vec(),
         other => panic!("expected an array, got {other:?}"),
     };
     let counts: Vec<Object> = (0..5).map(Object::Int).collect();

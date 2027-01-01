@@ -224,3 +224,21 @@ fn yielding_to_a_literal_handed_unmade_builds_no_block() {
     assert_eq!(printed, "1000 499500\n");
     assert_eq!(reported_count(&report, "blocks built: "), 0);
 }
+
+#[test]
+fn array_sum_with_a_block_adds_what_the_block_answers() {
+    let (printed, _) = run_counted("sum_block_calls");
+    assert_eq!(printed, "30000\n7.0\n0\n\"AB\"\n13\n");
+}
+
+#[test]
+fn a_native_alias_on_array_and_hash_answers_what_the_aliased_method_answers() {
+    let (printed, _) = run_counted("native_alias_predicates");
+    assert_eq!(printed, "0\nfalse\ntrue\n");
+}
+
+#[test]
+fn a_hash_subclass_reads_and_writes_through_super_with_its_keys_downcased() {
+    let (printed, _) = run_counted("hash_subclass_super_reads");
+    assert_eq!(printed, "1000\n{\"x-trace\" => \"abc\"}\n\"abc\"\nnil\n");
+}

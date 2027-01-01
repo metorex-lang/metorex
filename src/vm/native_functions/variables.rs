@@ -39,9 +39,7 @@ impl VirtualMachine {
             .into_iter()
             .map(|name| Object::symbol(format!("${}", name)))
             .collect();
-        Ok(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-            names,
-        ))))
+        Ok(Object::array(names))
     }
 
     /// Kernel#local_variables — the names bound in the current scope
@@ -67,9 +65,7 @@ impl VirtualMachine {
             .into_iter()
             .map(Object::symbol)
             .collect();
-        Ok(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-            names,
-        ))))
+        Ok(Object::array(names))
     }
 
     /// The locals the code running now sees, each once, in the order they

@@ -53,7 +53,7 @@ impl fmt::Display for Object {
             View::String(s) => write!(f, "{}", s),
             View::Symbol(s) => write!(f, ":{}", s),
             View::Array(arr) => {
-                let elements = arr.borrow().clone();
+                let elements = arr.borrow().to_vec();
                 let rendered = render_guarded(Rc::as_ptr(arr) as usize, || {
                     let mut body = String::new();
                     for (index, element) in elements.iter().enumerate() {

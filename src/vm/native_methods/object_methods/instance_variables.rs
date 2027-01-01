@@ -66,9 +66,7 @@ impl VirtualMachine {
                 } else {
                     vec![]
                 };
-                Ok(Some(Object::Array(std::rc::Rc::new(
-                    std::cell::RefCell::new(vars),
-                ))))
+                Ok(Some(Object::array(vars)))
             }
             // `instance_variable_defined?(name)` — whether the receiver holds
             // that variable. Nothing but an instance, class, or module can.

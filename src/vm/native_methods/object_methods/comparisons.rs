@@ -151,7 +151,7 @@ impl VirtualMachine {
         names.sort();
         names.dedup();
         let symbols: Vec<Object> = names.into_iter().map(Object::symbol).collect();
-        Object::Array(std::rc::Rc::new(std::cell::RefCell::new(symbols)))
+        Object::array(symbols)
     }
 }
 

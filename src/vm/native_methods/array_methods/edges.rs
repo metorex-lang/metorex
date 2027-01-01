@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_edge_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -36,7 +36,7 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let Some(argument) = arguments.first() else {
                     let element = match method_name {
                         "first" => elements.first(),
@@ -99,14 +99,14 @@ impl VirtualMachine {
                 } else {
                     borrowed[count..].to_vec()
                 };
-                Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(taken)))))
+                Ok(Some(Object::array(taken)))
             }
             // `rindex` scans from the end, answering the last position that
             // matches rather than the first.
             "rindex" => {
                 if arguments.len() == 1 {
                     self.warn_unused_block(position)?;
-                    let elements = array_rc.borrow().clone();
+                    let elements = array_rc.borrow().to_vec();
                     for index in (0..elements.len()).rev() {
                         if self.elements_equal(&elements[index], &arguments[0], position)? {
                             return Ok(Some(Object::Int(index as i64)));

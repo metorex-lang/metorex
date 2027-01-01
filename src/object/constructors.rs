@@ -51,12 +51,23 @@ impl Object {
 
     /// Create an empty array
     pub fn empty_array() -> Self {
-        Object::Array(Rc::new(RefCell::new(Vec::new())))
+        Object::array(Vec::new())
     }
 
     /// Create an array from a vector of objects
     pub fn array(elements: Vec<Object>) -> Self {
-        Object::Array(Rc::new(RefCell::new(elements)))
+        Object::Array(std::rc::Rc::new(std::cell::RefCell::new(elements.into())))
+    }
+
+    /// The elements of `source` from `start` to `end`, as a new Array that
+    /// shares `source`'s storage when the range is long enough.
+    pub fn array_slice(
+        source: &std::rc::Rc<std::cell::RefCell<crate::object::ArrayItems>>,
+        start: usize,
+        end: usize,
+    ) -> Self {
+        let items = source.borrow_mut().slice(start, end);
+        Object::Array(std::rc::Rc::new(std::cell::RefCell::new(items)))
     }
 
     /// Create an empty dictionary

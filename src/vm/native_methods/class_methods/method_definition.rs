@@ -277,7 +277,7 @@ impl VirtualMachine {
                 }
                 return Ok(Answered(match names.len() {
                     1 => names.remove(0),
-                    _ => Object::Array(Rc::new(std::cell::RefCell::new(names))),
+                    _ => Object::array(names),
                 }));
             }
             _ => {}

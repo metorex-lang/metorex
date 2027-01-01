@@ -59,9 +59,7 @@ impl VirtualMachine {
                     };
                     mapped.push(self.execute_block_callable(block, given, position)?);
                 }
-                Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(
-                    mapped,
-                )))))
+                Ok(Some(Object::array(mapped)))
             }
             "each" | "each_pair" => {
                 if !arguments.is_empty() {

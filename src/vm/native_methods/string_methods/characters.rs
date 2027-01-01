@@ -145,7 +145,7 @@ impl VirtualMachine {
                 if method_name == "codepoints"
                     && !matches!(self.pending_block.view(), Some(View::Block(_)))
                 {
-                    return Ok(Some(Object::Array(Rc::new(RefCell::new(points)))));
+                    return Ok(Some(Object::array(points)));
                 }
                 let viewed = self.pending_block.take();
                 let Some(View::Block(block)) = viewed.view() else {
@@ -183,7 +183,7 @@ impl VirtualMachine {
                     }
                     return Ok(Some(receiver.clone()));
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(chars)))))
+                Ok(Some(Object::array(chars)))
             }
             _ => Ok(None),
         }

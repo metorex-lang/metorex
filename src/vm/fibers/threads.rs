@@ -104,7 +104,7 @@ impl VirtualMachine {
         instance
             .borrow_mut()
             .set_var("__thread_args".to_string(), Object::Nil);
-        values.borrow().clone()
+        values.borrow().to_vec()
     }
 
     /// Give every thread that has not finished one turn, answering whether

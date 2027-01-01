@@ -101,7 +101,7 @@ pub extern "C-unwind" fn rb_const_get_from(module: Value, name: Value) -> Value 
     let module_object = to_object(module);
     let object_class = top_level_module("Object");
     let ancestors = match call(module_object.clone(), "ancestors", Vec::new()).view() {
-        View::Array(found) => found.borrow().clone(),
+        View::Array(found) => found.borrow().to_vec(),
         _ => Vec::new(),
     };
     for ancestor in ancestors {

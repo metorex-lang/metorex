@@ -129,7 +129,7 @@ impl VirtualMachine {
     /// time so an element appended while the walk runs is visited too.
     pub(crate) fn unique_live_elements(
         &mut self,
-        array_rc: &Rc<std::cell::RefCell<Vec<Object>>>,
+        array_rc: &Rc<std::cell::RefCell<crate::object::ArrayItems>>,
         block: Option<Rc<crate::object::BlockStatement>>,
         position: Position,
     ) -> Result<Vec<Object>, MetorexError> {

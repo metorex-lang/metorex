@@ -36,7 +36,7 @@ fn megabytes(report: &str, label: &str) -> Vec<f64> {
 #[test]
 fn memory_report_writes_nothing_unless_asked() {
     let (printed, reported) = run_memory_reported(&[]);
-    assert_eq!(printed, "50000\n");
+    assert_eq!(printed, "50000\n49900\n50000\n");
     assert_eq!(reported, "");
 }
 
@@ -49,7 +49,7 @@ fn memory_report_stays_off_when_set_to_zero() {
 #[test]
 fn memory_report_leaves_what_the_program_prints_alone() {
     let (printed, _) = run_memory_reported(&[("METOREX_MEMORY_REPORT", "1")]);
-    assert_eq!(printed, "50000\n");
+    assert_eq!(printed, "50000\n49900\n50000\n");
 }
 
 #[test]

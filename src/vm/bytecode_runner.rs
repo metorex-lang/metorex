@@ -1230,7 +1230,7 @@ impl VirtualMachine {
             } => {
                 let collection = registers[register(collection)].clone();
                 let subscripts = match registers[register(subscripts)].view() {
-                    View::Array(elements) => elements.borrow().clone(),
+                    View::Array(elements) => elements.borrow().to_vec(),
                     _ => Vec::new(),
                 };
                 registers[register(to)] =
@@ -1375,7 +1375,7 @@ impl VirtualMachine {
             }
             Instruction::DuplicateArray { to, constant } => {
                 let elements = match unit.constants[index(constant)].view() {
-                    View::Array(held) => held.borrow().clone(),
+                    View::Array(held) => held.borrow().to_vec(),
                     _ => Vec::new(),
                 };
                 let made = Object::array(elements);
@@ -1482,7 +1482,7 @@ impl VirtualMachine {
                         .unwrap_or_else(|| vec![value.clone()])
                 } else {
                     match value.view() {
-                        View::Array(elements) => elements.borrow().clone(),
+                        View::Array(elements) => elements.borrow().to_vec(),
                         _ => vec![value.clone()],
                     }
                 };
@@ -1662,7 +1662,7 @@ impl VirtualMachine {
                 let body = self.running_body();
                 let method = ["attr_reader", "attr_writer", "attr_accessor"][usize::from(kind)];
                 let values = match registers[register(names)].view() {
-                    View::Array(held) => held.borrow().clone(),
+                    View::Array(held) => held.borrow().to_vec(),
                     _ => Vec::new(),
                 };
                 if let Some(answer) =
@@ -1707,7 +1707,7 @@ impl VirtualMachine {
             Instruction::BodyBlockAccessors { names } => {
                 let body = self.running_body();
                 let values = match registers[register(names)].view() {
-                    View::Array(held) => held.borrow().clone(),
+                    View::Array(held) => held.borrow().to_vec(),
                     _ => Vec::new(),
                 };
                 let mut names = Vec::with_capacity(values.len());
@@ -1730,7 +1730,7 @@ impl VirtualMachine {
                     | Statement::AttrWriter { .. }
                     | Statement::AttrAccessor { .. } => {
                         let values = match registers[register(names)].view() {
-                            View::Array(held) => held.borrow().clone(),
+                            View::Array(held) => held.borrow().to_vec(),
                             _ => Vec::new(),
                         };
                         let mut names = Vec::with_capacity(values.len());
@@ -2585,7 +2585,7 @@ fn prepared<'a>(target: &'a Target, registers: &[Object]) -> PreparedTarget<'a> 
         } => PreparedTarget::Receiver(ReceiverTarget::Subscript {
             receiver: registers[*receiver].clone(),
             subscripts: match registers[*first].view() {
-                View::Array(elements) if *spread => elements.borrow().clone(),
+                View::Array(elements) if *spread => elements.borrow().to_vec(),
                 _ => registers[*first..*first + *count].to_vec(),
             },
             sends: *sends,

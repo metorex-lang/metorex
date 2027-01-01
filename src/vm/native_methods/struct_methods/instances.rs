@@ -81,9 +81,9 @@ impl VirtualMachine {
         match method_name {
             "members" => Ok(Some(symbols(members))),
             "size" | "length" => Ok(Some(Object::Int(members.len() as i64))),
-            "to_a" | "values" | "deconstruct" => Ok(Some(Object::Array(Rc::new(RefCell::new(
-                member_values(receiver, members),
-            ))))),
+            "to_a" | "values" | "deconstruct" => {
+                Ok(Some(Object::array(member_values(receiver, members))))
+            }
             "to_h" => {
                 let viewed = self.pending_block.take();
                 let block = match viewed.view() {
@@ -198,7 +198,7 @@ impl VirtualMachine {
                         }
                     }
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(picked)))))
+                Ok(Some(Object::array(picked)))
             }
             "select" | "filter" => {
                 let viewed = self.pending_block.take();
@@ -239,7 +239,7 @@ impl VirtualMachine {
                         kept.push(value);
                     }
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(kept)))))
+                Ok(Some(Object::array(kept)))
             }
             "each" | "each_pair" => {
                 let viewed = self.pending_block.take();
@@ -424,7 +424,7 @@ impl VirtualMachine {
                 }
                 return Ok(Object::Dict(Rc::new(RefCell::new(pairs))));
             }
-            View::Array(elements) => elements.borrow().clone(),
+            View::Array(elements) => elements.borrow().to_vec(),
             _ => {
                 let class_name = crate::vm::native_methods::define_method::ruby_class_name(keys);
                 return Err(MetorexError::type_error(

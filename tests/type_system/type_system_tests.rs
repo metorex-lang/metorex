@@ -114,46 +114,34 @@ fn test_cross_type_inequality() {
 #[test]
 fn test_array_deep_equality() {
     // Simple arrays
-    let arr1 = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(3),
-    ])));
-    let arr2 = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(3),
-    ])));
+    let arr1 = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(3)]);
+    let arr2 = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(3)]);
     assert!(arr1.equals(&arr2));
 
     // Different length arrays
-    let arr3 = Object::Array(Rc::new(RefCell::new(vec![Object::Int(1), Object::Int(2)])));
+    let arr3 = Object::array(vec![Object::Int(1), Object::Int(2)]);
     assert!(!arr1.equals(&arr3));
 
     // Different values
-    let arr4 = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(4),
-    ])));
+    let arr4 = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(4)]);
     assert!(!arr1.equals(&arr4));
 
     // Nested arrays
-    let nested1 = Object::Array(Rc::new(RefCell::new(vec![
+    let nested1 = Object::array(vec![
         Object::Int(1),
-        Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), Object::Int(3)]))),
-    ])));
-    let nested2 = Object::Array(Rc::new(RefCell::new(vec![
+        Object::array(vec![Object::Int(2), Object::Int(3)]),
+    ]);
+    let nested2 = Object::array(vec![
         Object::Int(1),
-        Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), Object::Int(3)]))),
-    ])));
+        Object::array(vec![Object::Int(2), Object::Int(3)]),
+    ]);
     assert!(nested1.equals(&nested2));
 
     // Different nested arrays
-    let nested3 = Object::Array(Rc::new(RefCell::new(vec![
+    let nested3 = Object::array(vec![
         Object::Int(1),
-        Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), Object::Int(4)]))),
-    ])));
+        Object::array(vec![Object::Int(2), Object::Int(4)]),
+    ]);
     assert!(!nested1.equals(&nested3));
 }
 
@@ -415,11 +403,7 @@ fn test_to_string_primitives() {
 #[test]
 fn test_to_string_collections() {
     // Array
-    let arr = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(3),
-    ])));
+    let arr = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(3)]);
     assert_eq!(arr.to_string(), "[1, 2, 3]");
 
     // Empty array
@@ -427,10 +411,10 @@ fn test_to_string_collections() {
     assert_eq!(empty_arr.to_string(), "[]");
 
     // Nested array
-    let nested = Object::Array(Rc::new(RefCell::new(vec![
+    let nested = Object::array(vec![
         Object::Int(1),
-        Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), Object::Int(3)]))),
-    ])));
+        Object::array(vec![Object::Int(2), Object::Int(3)]),
+    ]);
     assert_eq!(nested.to_string(), "[1, [2, 3]]");
 }
 
@@ -472,13 +456,13 @@ fn test_to_string_class_and_instance() {
 #[test]
 fn test_mixed_type_collections() {
     // Array with mixed types
-    let mixed_arr = Object::Array(Rc::new(RefCell::new(vec![
+    let mixed_arr = Object::array(vec![
         Object::Nil,
         Object::Bool(true),
         Object::Int(42),
         Object::Float(3.14),
         Object::string("hello"),
-    ])));
+    ]);
 
     let expected = "[nil, true, 42, 3.14, hello]";
     assert_eq!(mixed_arr.to_string(), expected);
@@ -501,16 +485,16 @@ fn test_mixed_type_collections() {
 #[test]
 fn test_deeply_nested_structures() {
     // Create a deeply nested array
-    let level3 = Object::Array(Rc::new(RefCell::new(vec![Object::Int(3)])));
-    let level2 = Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), level3])));
-    let level1 = Object::Array(Rc::new(RefCell::new(vec![Object::Int(1), level2])));
+    let level3 = Object::array(vec![Object::Int(3)]);
+    let level2 = Object::array(vec![Object::Int(2), level3]);
+    let level1 = Object::array(vec![Object::Int(1), level2]);
 
     assert_eq!(level1.to_string(), "[1, [2, [3]]]");
 
     // Deep equality should work
-    let level3_copy = Object::Array(Rc::new(RefCell::new(vec![Object::Int(3)])));
-    let level2_copy = Object::Array(Rc::new(RefCell::new(vec![Object::Int(2), level3_copy])));
-    let level1_copy = Object::Array(Rc::new(RefCell::new(vec![Object::Int(1), level2_copy])));
+    let level3_copy = Object::array(vec![Object::Int(3)]);
+    let level2_copy = Object::array(vec![Object::Int(2), level3_copy]);
+    let level1_copy = Object::array(vec![Object::Int(1), level2_copy]);
 
     assert!(level1.equals(&level1_copy));
 }

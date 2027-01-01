@@ -203,7 +203,7 @@ pub extern "C-unwind" fn rb_hash_foreach(
     let View::Array(pairs) = viewed.view() else {
         return;
     };
-    let pairs = pairs.borrow().clone();
+    let pairs = pairs.borrow().to_vec();
     for pair in pairs {
         let View::Array(pair) = pair.view() else {
             continue;

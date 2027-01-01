@@ -171,7 +171,7 @@ impl VirtualMachine {
                 };
                 let spread = self.evaluate_expression(expression)?;
                 let choices = match spread.view() {
-                    View::Array(held) => held.borrow().clone(),
+                    View::Array(held) => held.borrow().to_vec(),
                     _ => vec![spread.clone()],
                 };
                 for choice in choices {

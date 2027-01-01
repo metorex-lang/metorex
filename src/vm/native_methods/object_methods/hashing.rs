@@ -59,7 +59,7 @@ impl VirtualMachine {
         }
         self.hash_walk.push(address);
         let parts: Vec<Object> = match receiver.view() {
-            View::Array(held) => held.borrow().clone(),
+            View::Array(held) => held.borrow().to_vec(),
             View::Dict(held) => {
                 let mut listed = Vec::new();
                 for (key, value) in self.hash_pairs_for_digest(held) {

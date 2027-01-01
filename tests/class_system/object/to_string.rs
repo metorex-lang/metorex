@@ -16,11 +16,7 @@ fn test_to_string_primitives() {
 
 #[test]
 fn test_to_string_array() {
-    let arr = Object::Array(Rc::new(RefCell::new(vec![
-        Object::Int(1),
-        Object::Int(2),
-        Object::Int(3),
-    ])));
+    let arr = Object::array(vec![Object::Int(1), Object::Int(2), Object::Int(3)]);
     assert_eq!(arr.to_string(), "[1, 2, 3]");
 }
 

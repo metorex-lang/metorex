@@ -10,7 +10,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_basic_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -36,7 +36,7 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let address = Rc::as_ptr(array_rc) as usize;
                 // An array that reaches itself prints `[...]` rather than
                 // recursing forever, which is what Ruby shows.
@@ -138,7 +138,7 @@ impl VirtualMachine {
                     Some(View::Block(block)) => Some(block),
                     _ => None,
                 };
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let mut kept = Vec::new();
                 // The answer is the last element removed, which need only
                 // equal the argument.
@@ -156,7 +156,7 @@ impl VirtualMachine {
                     if self.object_is_frozen(receiver) {
                         return Err(self.frozen_modification_error(receiver, position));
                     }
-                    *array_rc.borrow_mut() = kept;
+                    *array_rc.borrow_mut() = kept.into();
                     return Ok(Some(removed));
                 }
                 match block {

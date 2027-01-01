@@ -83,7 +83,7 @@ impl VirtualMachine {
     /// subscript is not one.
     pub(crate) fn sequence_slice(
         &mut self,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         value: &Object,
         total: i64,
         position: Position,
@@ -125,10 +125,11 @@ impl VirtualMachine {
             if start < 0 || start > total {
                 return Ok(Some(Object::Nil));
             }
-            let held = array_rc.borrow();
             let end = start.saturating_add(width).min(total);
-            return Ok(Some(Object::array(
-                held[start as usize..end.max(start) as usize].to_vec(),
+            return Ok(Some(Object::array_slice(
+                array_rc,
+                start as usize,
+                end.max(start) as usize,
             )));
         }
         let resolved = |vm: &mut Self, held: &Object| -> Result<Option<i64>, MetorexError> {

@@ -86,9 +86,9 @@ impl VirtualMachine {
                 Ok(joined)
             }
             (View::Array(a), View::Array(b)) => {
-                let mut combined = a.borrow().clone();
+                let mut combined = a.borrow().to_vec();
                 combined.extend(b.borrow().iter().cloned());
-                Ok(Object::Array(Rc::new(std::cell::RefCell::new(combined))))
+                Ok(Object::array(combined))
             }
             (lhs, rhs) => Err(binary_type_error(
                 BinaryOp::Add,
@@ -126,7 +126,7 @@ impl VirtualMachine {
                     .filter(|item| !b_items.iter().any(|other| item.equals(other)))
                     .cloned()
                     .collect();
-                Ok(Object::Array(Rc::new(std::cell::RefCell::new(remaining))))
+                Ok(Object::array(remaining))
             }
             (
                 ref left @ (View::Int(_) | View::BigInt(_)),

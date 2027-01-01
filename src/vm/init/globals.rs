@@ -6,7 +6,7 @@ use super::*;
 /// Register Ruby special global variables.
 pub(crate) fn register_special_globals(globals: &mut GlobalRegistry) {
     // $LOAD_PATH / $: — shared array
-    let load_path = Object::Array(Rc::new(RefCell::new(Vec::new())));
+    let load_path = Object::array(Vec::new());
     globals.set_variable(":", load_path.clone());
     globals.set_variable("LOAD_PATH", load_path);
 
@@ -26,7 +26,7 @@ pub(crate) fn register_special_globals(globals: &mut GlobalRegistry) {
     .iter()
     .map(|named| Object::string((*named).to_string()))
     .collect();
-    let loaded_features = Object::Array(Rc::new(RefCell::new(carried)));
+    let loaded_features = Object::array(carried);
     globals.set_variable("\"", loaded_features.clone());
     globals.set_variable("LOADED_FEATURES", loaded_features);
 

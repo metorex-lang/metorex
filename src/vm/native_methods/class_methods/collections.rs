@@ -83,7 +83,7 @@ impl VirtualMachine {
                     entries = self.hash_pairs(source);
                 }
                 [rows] if let View::Array(rows) = rows.view() => {
-                    let held = rows.borrow().clone();
+                    let held = rows.borrow().to_vec();
                     for (at, row) in held.iter().enumerate() {
                         // Every element names a pair, so anything that is not
                         // one, and any pair with the wrong number of parts,
@@ -184,9 +184,7 @@ impl VirtualMachine {
         }
         if method_name == "new" && class_rc.name() == "Array" {
             let elements = self.build_array_elements(arguments, position)?;
-            return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                elements,
-            )))));
+            return Ok(Answered(Object::array(elements)));
         }
         if method_name == "new" && class_rc.name() == "Set" {
             use crate::object::ObjectHash;
@@ -202,7 +200,7 @@ impl VirtualMachine {
                 // An Array is taken as it is, and anything else that walks is
                 // asked for one.
                 let items = match arguments[0].view() {
-                    View::Array(elements) => elements.borrow().clone(),
+                    View::Array(elements) => elements.borrow().to_vec(),
                     View::Nil => Vec::new(),
                     // Ruby walks the seed with `each_entry`, falling back to
                     // `each`, and refuses anything that answers neither.
@@ -225,7 +223,7 @@ impl VirtualMachine {
                             position,
                         )?;
                         match self.send_to_object(walk, "to_a", vec![], position)?.view() {
-                            View::Array(elements) => elements.borrow().clone(),
+                            View::Array(elements) => elements.borrow().to_vec(),
                             _ => Vec::new(),
                         }
                     }

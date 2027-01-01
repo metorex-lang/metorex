@@ -404,6 +404,17 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
   - [x] The collector, the object ids, and the record of frozen collections place an object's address with the address hasher, which spreads aligned addresses over every bucket, rather than with the name hasher or SipHash
     - Acceptance: the collector and `object_id` tests pass
     - Measured: hexapdf spends 2.02s in its 35 collections, from 2.59s
+  - [x] A range slice of an Array, as `items[start..-1]`, shares the source's elements until either array is written, so hexapdf's text layouter does not copy the items left after each page
+    - Acceptance: `tests/_examples/array_methods/shared_slices.rb` prints what CRuby prints, and `tests/_examples/array_methods/shared_slice_bytes.rb`, slicing a 100,000-element array 1,000 times, allocates under 50 MB in all
+    - [x] An Array holds its elements in an `ArrayItems` of its own rather than a bare `Vec`
+      - Acceptance: the full suite passes
+    - [x] `ArrayItems` reads as a slice and changes its elements only through methods of its own
+      - Acceptance: the full suite passes, and no code outside `ArrayItems` takes its `Vec` by `&mut`
+    - [x] A range slice holds the source's elements with its start and end, either array copies its own range before its first write, and the collector walks shared elements once
+      - Acceptance: the parent's acceptance
+    - Measured: hexapdf runs in 14.75s at 17.8× CRuby, from 17.82s at 20.5×, and peaks at 863 MB, from about 5 GB
+  - [ ] An Array method that reads its elements while calling back into Ruby, as `each`, `map`, `first(n)`, and `select` do, reads them through storage shared with the array rather than a copy of every element
+    - Acceptance: an example calling `each`, `map`, `select`, and `first(2)` on a 100,000-element array 300 times each prints what CRuby prints and allocates under 50 MB in all
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
   - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one

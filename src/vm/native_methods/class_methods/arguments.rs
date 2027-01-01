@@ -270,7 +270,7 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Vec<Object>, MetorexError> {
         if let View::Array(elements) = held.view() {
-            return Ok(elements.borrow().clone());
+            return Ok(elements.borrow().to_vec());
         }
         let named = self.builtins().class_of(held).ruby_name().to_string();
         if !self.responds_to(held, "to_a") {
@@ -282,7 +282,7 @@ impl VirtualMachine {
         }
         let answered = self.send_to_object(held.clone(), "to_a", vec![], position)?;
         match answered.view() {
-            View::Array(elements) => Ok(elements.borrow().clone()),
+            View::Array(elements) => Ok(elements.borrow().to_vec()),
             _ => {
                 let gives = self.builtins().class_of(&answered).ruby_name().to_string();
                 Err(crate::vm::errors::simple_exception(

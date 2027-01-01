@@ -67,10 +67,7 @@ pub(crate) fn register_builtin_modules(globals: &mut GlobalRegistry, builtins: &
             listed.push(Object::Class(Rc::clone(found)));
         }
     }
-    globals.set(
-        "__Encoding_list",
-        Object::Array(Rc::new(RefCell::new(listed))),
-    );
+    globals.set("__Encoding_list", Object::array(listed));
     globals.set("Encoding", Object::Class(encoding));
 
     // The open flags `File.open` and `Kernel#open` accept in `flags:`.

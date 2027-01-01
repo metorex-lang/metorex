@@ -45,24 +45,20 @@ impl VirtualMachine {
                             } else {
                                 (quotient, remainder)
                             };
-                        Ok(Some(Object::Array(std::rc::Rc::new(
-                            std::cell::RefCell::new(vec![
-                                Object::Int(quotient),
-                                Object::Int(remainder),
-                            ]),
-                        ))))
+                        Ok(Some(Object::array(vec![
+                            Object::Int(quotient),
+                            Object::Int(remainder),
+                        ])))
                     }
                     // Ruby answers an Integer quotient and a Float modulus
                     // when the divisor is a Float.
                     View::Float(divisor) => {
                         let value = *n as f64;
                         let quotient = (value / divisor).floor();
-                        Ok(Some(Object::Array(std::rc::Rc::new(
-                            std::cell::RefCell::new(vec![
-                                Object::Int(quotient as i64),
-                                Object::Float(value - quotient * divisor),
-                            ]),
-                        ))))
+                        Ok(Some(Object::array(vec![
+                            Object::Int(quotient as i64),
+                            Object::Float(value - quotient * divisor),
+                        ])))
                     }
                     _ => Err(method_argument_type_error(
                         method_name,

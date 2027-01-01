@@ -113,7 +113,7 @@ alive is the memory management decision's.
   variants had, and the functions that make a value have them too, so
   `Object::Int(number)` makes an Integer as it did before.
 - A heap value points at a `Body` held by an `Rc`. The `Body` holds the
-  part's own `Rc`, such as the `Rc<Class>` or `Rc<RefCell<Vec<Object>>>`
+  part's own `Rc`, such as the `Rc<Class>` or `Rc<RefCell<ArrayItems>>`
   that code across `src/` keeps and shares, so a heap value takes two
   allocations. The memory management decision gives each object a header of
   its own, which removes the second.

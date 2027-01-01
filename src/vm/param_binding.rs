@@ -196,7 +196,7 @@ pub(crate) fn bind_params(
                     .saturating_sub(params_after_splat)
                     .max(cursor);
                 let rest: Vec<Object> = positional.get(cursor..upto).unwrap_or(&[]).to_vec();
-                Object::Array(Rc::new(RefCell::new(rest)))
+                Object::array(rest)
             } else {
                 // After the splat, the last values, and where there are too
                 // few they start right after what came before and run out

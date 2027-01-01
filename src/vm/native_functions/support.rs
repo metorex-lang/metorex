@@ -39,7 +39,7 @@ impl VirtualMachine {
         // A single array argument is unpacked.
         let flat: Vec<Object> = if arguments.len() == 1 {
             if let View::Array(arr) = arguments[0].view() {
-                arr.borrow().clone()
+                arr.borrow().to_vec()
             } else {
                 arguments.clone()
             }
@@ -92,9 +92,9 @@ impl VirtualMachine {
         // Return first symbol argument (Ruby returns single sym or array for multi).
         match flat.len() {
             1 => Ok(Object::symbol(names[0].clone())),
-            _ => Ok(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
+            _ => Ok(Object::array(
                 names.into_iter().map(Object::symbol).collect(),
-            )))),
+            )),
         }
     }
 }

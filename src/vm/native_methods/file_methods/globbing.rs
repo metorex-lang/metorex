@@ -163,7 +163,7 @@ impl VirtualMachine {
             }
             return Ok(Object::Nil);
         }
-        Ok(Object::Array(Rc::new(std::cell::RefCell::new(found))))
+        Ok(Object::array(found))
     }
 
     /// The text a glob pattern is written as. A pattern in an encoding that

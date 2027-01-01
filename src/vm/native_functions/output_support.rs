@@ -40,7 +40,7 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<(), MetorexError> {
         if let View::Array(elements) = value.view() {
-            let elements = elements.borrow().clone();
+            let elements = elements.borrow().to_vec();
             // An empty Array still writes a line, as `puts []` does.
             if elements.is_empty() {
                 self.write_to_stdout("\n", position)?;

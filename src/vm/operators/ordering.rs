@@ -229,8 +229,8 @@ impl VirtualMachine {
     /// rather than recursing forever.
     pub(crate) fn order_arrays(
         &mut self,
-        left: &Rc<std::cell::RefCell<Vec<Object>>>,
-        right: &Rc<std::cell::RefCell<Vec<Object>>>,
+        left: &Rc<std::cell::RefCell<crate::object::ArrayItems>>,
+        right: &Rc<std::cell::RefCell<crate::object::ArrayItems>>,
         position: Position,
     ) -> Result<Object, MetorexError> {
         let pair = (Rc::as_ptr(left) as usize, Rc::as_ptr(right) as usize);
@@ -257,12 +257,12 @@ impl VirtualMachine {
 
     pub(crate) fn order_array_elements(
         &mut self,
-        left: &Rc<std::cell::RefCell<Vec<Object>>>,
-        right: &Rc<std::cell::RefCell<Vec<Object>>>,
+        left: &Rc<std::cell::RefCell<crate::object::ArrayItems>>,
+        right: &Rc<std::cell::RefCell<crate::object::ArrayItems>>,
         position: Position,
     ) -> Result<Object, MetorexError> {
-        let left_elements = left.borrow().clone();
-        let right_elements = right.borrow().clone();
+        let left_elements = left.borrow().to_vec();
+        let right_elements = right.borrow().to_vec();
         for (one, other) in left_elements.iter().zip(right_elements.iter()) {
             let order = self.evaluate_binary_operation(
                 &BinaryOp::Spaceship,

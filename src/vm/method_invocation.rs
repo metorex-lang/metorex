@@ -597,7 +597,7 @@ impl VirtualMachine {
                     if let Some(View::Array(storage)) =
                         crate::vm::native_methods::array_subclass_value(&object).view()
                     {
-                        *storage.borrow_mut() = elements;
+                        *storage.borrow_mut() = elements.into();
                     }
                 }
             }

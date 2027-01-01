@@ -31,7 +31,7 @@ impl VirtualMachine {
         // A `coerce` that answers no pair leaves the operator with nothing to
         // apply, which for an ordering means the two have no order at all.
         let parts = match pair.view() {
-            View::Array(parts) if parts.borrow().len() == 2 => parts.borrow().clone(),
+            View::Array(parts) if parts.borrow().len() == 2 => parts.borrow().to_vec(),
             // A `coerce` that answers no pair leaves the operator with
             // nothing to apply. Ruby refuses it for a Float, where the
             // comparison is a relational one, and reports no order at all

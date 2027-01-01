@@ -485,10 +485,10 @@ impl VirtualMachine {
                                 .map(|file| file.display().to_string())
                         })
                         .unwrap_or_default();
-                    return Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(vec![
+                    return Ok(Some(Object::array(vec![
                         Object::string(path),
                         Object::Int(location.line as i64),
-                    ])))));
+                    ])));
                 }
                 "parameters" => {
                     return Ok(Some(method_parameter_list(method_obj)));

@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_ordering_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -50,7 +50,7 @@ impl VirtualMachine {
                     Some(View::Block(block)) => Some(block),
                     _ => None,
                 };
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let sorted = self.sort_elements(elements, block.cloned(), position)?;
                 Ok(Some(Object::array(sorted)))
             }
@@ -89,7 +89,7 @@ impl VirtualMachine {
                     keyed.push((key, element.clone()));
                 }
                 let sorted = self.sort_by_keys(keyed, position)?;
-                Ok(Some(Object::Array(Rc::new(RefCell::new(sorted)))))
+                Ok(Some(Object::array(sorted)))
             }
             "reverse" => {
                 if !arguments.is_empty() {
@@ -100,9 +100,9 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let mut reversed = array_rc.borrow().clone();
+                let mut reversed = array_rc.borrow().to_vec();
                 reversed.reverse();
-                Ok(Some(Object::Array(Rc::new(RefCell::new(reversed)))))
+                Ok(Some(Object::array(reversed)))
             }
             _ => Ok(None),
         }

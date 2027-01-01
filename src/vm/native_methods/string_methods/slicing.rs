@@ -117,7 +117,7 @@ impl VirtualMachine {
                     }
                     return Ok(Some(receiver.clone()));
                 }
-                Ok(Some(Object::Array(Rc::new(RefCell::new(made)))))
+                Ok(Some(Object::array(made)))
             }
             "slice" | "[]" => {
                 // One argument is the same lookup a subscript makes, so an

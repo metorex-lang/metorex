@@ -375,3 +375,15 @@ fn test_array_methods_delete_returns_the_removed_element_execution() {
     let output = run_example("array_methods/delete_returns_the_removed_element.rb");
     assert_eq!(output, "\"in memory\"\n[\"other\"]\nnil\n:not_found\n");
 }
+
+#[test]
+fn a_range_slice_shares_its_source_until_either_array_is_written() {
+    let output = run_example("array_methods/shared_slices.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "150\n51\n200\n50\n151\n61\n:changed\n:written\n51\n151\n51\n:pushed\n150\n",
+            "201\n150\n51\n110\n11\n150\n[1, 2, 3, 4]\n80\ntrue\n80\n100\n0\n15\n40\n961\n"
+        )
+    );
+}

@@ -335,9 +335,7 @@ impl VirtualMachine {
                     })
                     .map(Object::symbol)
                     .collect();
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    undefined,
-                )))));
+                return Ok(Answered(Object::array(undefined)));
             }
             // Module#instance_methods / public_/private_/protected_ variants.
             // The `false` argument restricts to methods defined directly on
@@ -592,9 +590,7 @@ impl VirtualMachine {
                     })
                     .map(Object::symbol)
                     .collect();
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    filtered,
-                )))));
+                return Ok(Answered(Object::array(filtered)));
             }
             _ => {}
         }

@@ -359,9 +359,7 @@ impl VirtualMachine {
         // the current scope.
         if method_name == "used_refinements" && class_rc.name() == "Module" {
             let refinements = self.active_refinements();
-            return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                refinements,
-            )))));
+            return Ok(Answered(Object::array(refinements)));
         }
         if method_name == "nesting" && class_rc.name() == "Module" {
             // Inside a method body the answer is the nesting captured where
@@ -381,9 +379,7 @@ impl VirtualMachine {
                     }
                 })
                 .collect();
-            return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                nesting,
-            )))));
+            return Ok(Answered(Object::array(nesting)));
         }
         Ok(Unclaimed)
     }
@@ -409,7 +405,7 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Object, MetorexError> {
         let parts: Vec<Object> = match arguments {
-            [array] if let View::Array(array) = array.view() => array.borrow().clone(),
+            [array] if let View::Array(array) = array.view() => array.borrow().to_vec(),
             _ => arguments.to_vec(),
         };
         if parts.is_empty() {

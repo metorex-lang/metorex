@@ -15,7 +15,9 @@ use std::rc::Rc;
 use indexmap::IndexSet;
 
 use super::live;
-use super::{Binding, BlockStatement, Exception, Instance, Method, Object, ObjectHash, View};
+use super::{
+    Binding, BlockStatement, Exception, Instance, Method, Object, ObjectHash, Released, View,
+};
 use crate::fast_hash::AddressMap;
 
 type Variable = Rc<RefCell<Object>>;
@@ -25,7 +27,9 @@ type Variable = Rc<RefCell<Object>>;
 enum Node {
     /// The cell a pointer value points at, which its copies share.
     Cell(Object),
-    Array(Rc<RefCell<Vec<Object>>>),
+    Array(Rc<RefCell<crate::object::ArrayItems>>),
+    /// The elements arrays sliced from one source share.
+    SharedItems(Rc<Vec<Object>>),
     Hash(Rc<RefCell<crate::object::HashEntries>>),
     Set(Rc<RefCell<IndexSet<ObjectHash>>>),
     Instance(Rc<RefCell<Instance>>),
@@ -91,6 +95,7 @@ impl Node {
         match self {
             Node::Cell(object) => object.bits() as usize,
             Node::Array(held) => address(held),
+            Node::SharedItems(held) => address(held),
             Node::Hash(held) => address(held),
             Node::Set(held) => address(held),
             Node::Instance(held) => address(held),
@@ -109,6 +114,7 @@ impl Node {
         match self {
             Node::Cell(object) => object.cell_count(),
             Node::Array(held) => Rc::strong_count(held),
+            Node::SharedItems(held) => Rc::strong_count(held),
             Node::Hash(held) => Rc::strong_count(held),
             Node::Set(held) => Rc::strong_count(held),
             Node::Instance(held) => Rc::strong_count(held),
@@ -126,7 +132,11 @@ impl Node {
     fn is_listed(&self) -> bool {
         !matches!(
             self,
-            Node::Cell(_) | Node::Captured(_) | Node::Variable(_) | Node::SingletonClass(_)
+            Node::Cell(_)
+                | Node::SharedItems(_)
+                | Node::Captured(_)
+                | Node::Variable(_)
+                | Node::SingletonClass(_)
         )
     }
 
@@ -139,8 +149,15 @@ impl Node {
                 let Ok(elements) = held.try_borrow() else {
                     return false;
                 };
-                elements.iter().for_each(|one| value(one, found));
+                match elements.shared_elements() {
+                    Some(shared) if Rc::strong_count(shared) > 1 => {
+                        found.push(Node::SharedItems(Rc::clone(shared)));
+                    }
+                    Some(shared) => shared.iter().for_each(|one| value(one, found)),
+                    None => elements.iter().for_each(|one| value(one, found)),
+                }
             }
+            Node::SharedItems(held) => held.iter().for_each(|one| value(one, found)),
             Node::Hash(held) => {
                 let Ok(entries) = held.try_borrow() else {
                     return false;
@@ -242,11 +259,19 @@ impl Node {
     /// Let go of every reference a node nothing reaches holds, which breaks
     /// the cycle it is part of. What it let go of is handed to `dropped`, to
     /// be freed once every node has let go.
-    fn clear(&self, dropped: &mut Vec<Object>, dropped_variables: &mut Vec<Variable>) {
+    fn clear(&self, dropped: &mut Dropped) {
+        let Dropped {
+            objects: dropped,
+            variables: dropped_variables,
+            shared,
+        } = dropped;
         match self {
             Node::Array(held) => {
                 if let Ok(mut elements) = held.try_borrow_mut() {
-                    dropped.append(&mut elements);
+                    match elements.release() {
+                        Released::Own(mut owned) => dropped.append(&mut owned),
+                        Released::Shared(elements) => shared.push(elements),
+                    }
                 }
             }
             Node::Hash(held) => {
@@ -314,9 +339,21 @@ impl Node {
                     dropped.push(Object::Class(singleton));
                 }
             }
-            Node::Cell(_) | Node::Block(_) | Node::Method(_) | Node::Captured(_) => {}
+            Node::Cell(_)
+            | Node::SharedItems(_)
+            | Node::Block(_)
+            | Node::Method(_)
+            | Node::Captured(_) => {}
         }
     }
+}
+
+/// What the nodes nothing reaches let go of, freed once every one has.
+#[derive(Default)]
+struct Dropped {
+    objects: Vec<Object>,
+    variables: Vec<Variable>,
+    shared: Vec<Rc<Vec<Object>>>,
 }
 
 /// The singleton class an instance holds, which is the one reference the
@@ -420,17 +457,15 @@ pub fn collect(whole: bool) -> usize {
             }
         }
     }
-    let mut dropped = Vec::new();
-    let mut dropped_variables = Vec::new();
+    let mut dropped = Dropped::default();
     let mut freed = 0;
     for (node, reached) in nodes.iter().zip(&reached) {
         if !reached {
-            node.clear(&mut dropped, &mut dropped_variables);
+            node.clear(&mut dropped);
             freed += usize::from(node.is_listed());
         }
     }
     drop(nodes);
     drop(dropped);
-    drop(dropped_variables);
     freed
 }

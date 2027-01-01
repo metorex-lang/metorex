@@ -139,9 +139,7 @@ impl VirtualMachine {
                 "to_i" => return Ok(Some(Object::Int(0))),
                 "to_f" => return Ok(Some(Object::Float(0.0))),
                 "to_a" => {
-                    return Ok(Some(Object::Array(std::rc::Rc::new(
-                        std::cell::RefCell::new(Vec::new()),
-                    ))));
+                    return Ok(Some(Object::array(Vec::new())));
                 }
                 "to_h" => {
                     return Ok(Some(Object::Dict(std::rc::Rc::new(

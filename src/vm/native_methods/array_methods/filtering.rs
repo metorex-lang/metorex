@@ -10,7 +10,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_filtering_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -87,7 +87,7 @@ impl VirtualMachine {
                 Ok(Some(receiver.clone()))
             }
             "reverse_each" => {
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let viewed = self.pending_block.take();
                 let Some(View::Block(block)) = viewed.view() else {
                     return self
@@ -114,7 +114,7 @@ impl VirtualMachine {
             // `values_at` takes indexes and Ranges, answering nil for a
             // position the array has no element at.
             "values_at" => {
-                let array = array_rc.borrow().clone();
+                let array = array_rc.borrow().to_vec();
                 let length = array.len() as i64;
                 let mut picked = Vec::new();
                 for argument in arguments {
@@ -170,7 +170,7 @@ impl VirtualMachine {
                 let other = self.coerce_to_array(&arguments[0], position)?;
                 // Ruby matches on `hash` and `eql?`, so an object that
                 // answers `eql?` decides for itself.
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let mut shared = false;
                 'outer: for element in &elements {
                     for candidate in &other {

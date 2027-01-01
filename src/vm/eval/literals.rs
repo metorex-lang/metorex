@@ -413,7 +413,7 @@ impl VirtualMachine {
                 )));
             }
             let spread = match key.view() {
-                View::Array(gathered) => gathered.borrow().clone(),
+                View::Array(gathered) => gathered.borrow().to_vec(),
                 _ => vec![key.clone()],
             };
             return self.send_to_object(collection, "[]", spread, position);

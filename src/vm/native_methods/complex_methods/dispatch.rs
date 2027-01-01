@@ -141,7 +141,7 @@ impl VirtualMachine {
                             position,
                         )?;
                         if let View::Array(parts) = pair.view() {
-                            let parts = parts.borrow().clone();
+                            let parts = parts.borrow().to_vec();
                             if parts.len() == 2 {
                                 let joined = self.send_to_object(
                                     parts[0].clone(),
@@ -162,7 +162,7 @@ impl VirtualMachine {
                             position,
                         )?;
                         if let View::Array(parts) = pair.view() {
-                            let parts = parts.borrow().clone();
+                            let parts = parts.borrow().to_vec();
                             if parts.len() == 2 {
                                 return self
                                     .send_to_object(
@@ -190,7 +190,7 @@ impl VirtualMachine {
                         position,
                     )?;
                     if let View::Array(parts) = pair.view() {
-                        let parts = parts.borrow().clone();
+                        let parts = parts.borrow().to_vec();
                         if parts.len() == 2 {
                             return self
                                 .send_to_object(

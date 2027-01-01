@@ -73,9 +73,7 @@ impl VirtualMachine {
             View::String(text) => Object::String(std::rc::Rc::clone(text)),
             _ => Object::string(self.coerce_load_path(format, position)?),
         };
-        let values = Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-            rest[1..].to_vec(),
-        )));
+        let values = Object::array(rest[1..].to_vec());
         let rendered = self.evaluate_string_format(format, values, position)?;
         let text = match rendered.view() {
             View::String(text) => text.as_str().to_string(),
@@ -122,9 +120,7 @@ impl VirtualMachine {
         match arguments.len() {
             0 => Ok(Object::Nil),
             1 => Ok(arguments.into_iter().next().unwrap()),
-            _ => Ok(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-                arguments,
-            )))),
+            _ => Ok(Object::array(arguments)),
         }
     }
 }

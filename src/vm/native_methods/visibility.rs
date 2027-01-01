@@ -22,7 +22,7 @@ impl VirtualMachine {
         }
         let flat: Vec<Object> = if arguments.len() == 1 {
             if let View::Array(arr) = arguments[0].view() {
-                arr.borrow().clone()
+                arr.borrow().to_vec()
             } else {
                 arguments.to_vec()
             }
@@ -142,9 +142,9 @@ impl VirtualMachine {
         }
         match flat.len() {
             1 => Ok(Object::symbol(names[0].clone())),
-            _ => Ok(Object::Array(Rc::new(std::cell::RefCell::new(
+            _ => Ok(Object::array(
                 names.into_iter().map(Object::symbol).collect(),
-            )))),
+            )),
         }
     }
 }

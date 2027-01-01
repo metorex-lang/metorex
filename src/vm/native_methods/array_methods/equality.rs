@@ -92,8 +92,8 @@ impl VirtualMachine {
             if pair.0 == pair.1 || in_flight.contains(&pair) {
                 return Ok(true);
             }
-            let left_elements = left_elements.borrow().clone();
-            let right_elements = right_elements.borrow().clone();
+            let left_elements = left_elements.borrow().to_vec();
+            let right_elements = right_elements.borrow().to_vec();
             if left_elements.len() != right_elements.len() {
                 return Ok(false);
             }
@@ -162,8 +162,8 @@ impl VirtualMachine {
         if pair.0 == pair.1 || in_flight.contains(&pair) {
             return Ok(true);
         }
-        let held = one.borrow().clone();
-        let against = other.borrow().clone();
+        let held = one.borrow().to_vec();
+        let against = other.borrow().to_vec();
         if held.len() != against.len() {
             return Ok(false);
         }

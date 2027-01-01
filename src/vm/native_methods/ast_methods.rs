@@ -17,7 +17,7 @@ fn make_dict(entries: Vec<(&str, Object)>) -> Object {
 }
 
 fn make_array(items: Vec<Object>) -> Object {
-    Object::Array(Rc::new(RefCell::new(items)))
+    Object::array(items)
 }
 
 fn str_obj(s: impl Into<String>) -> Object {

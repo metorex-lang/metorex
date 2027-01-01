@@ -631,9 +631,7 @@ fn array_replace_swaps_contents() {
     let result = run("a = [1, 2, 3]\na.replace([4, 5])\na");
     assert_eq!(
         result,
-        Some(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-            vec![Object::Int(4), Object::Int(5)]
-        ))))
+        Some(Object::array(vec![Object::Int(4), Object::Int(5)]))
     );
 }
 

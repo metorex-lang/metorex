@@ -27,7 +27,7 @@ impl VirtualMachine {
                             position,
                         ));
                     }
-                    let inner = nested.borrow().clone();
+                    let inner = nested.borrow().to_vec();
                     in_flight.push(address);
                     self.flatten_into(&inner, depth - 1, in_flight, flat, position)?;
                     in_flight.pop();
@@ -57,7 +57,7 @@ impl VirtualMachine {
         }
         if let Some(held) = crate::vm::native_methods::array_subclass_value(element) {
             if let View::Array(items) = held.view() {
-                return Ok(Some(items.borrow().clone()));
+                return Ok(Some(items.borrow().to_vec()));
             }
             return Ok(None);
         }
@@ -112,12 +112,12 @@ impl VirtualMachine {
             }
         };
         if let View::Array(items) = answered.view() {
-            return Ok(Some(items.borrow().clone()));
+            return Ok(Some(items.borrow().to_vec()));
         }
         if let Some(View::Array(items)) =
             crate::vm::native_methods::array_subclass_value(&answered).view()
         {
-            return Ok(Some(items.borrow().clone()));
+            return Ok(Some(items.borrow().to_vec()));
         }
         if matches!(answered.view(), View::Nil) {
             return Ok(None);

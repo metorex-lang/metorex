@@ -164,9 +164,7 @@ impl VirtualMachine {
                     .into_iter()
                     .map(|n| Object::symbol(format!("@@{}", n)))
                     .collect();
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    symbols,
-                )))));
+                return Ok(Answered(Object::array(symbols)));
             }
             // Module methods we treat as no-ops (Metorex doesn't track these
             // concepts, but class bodies that use them still need to load).

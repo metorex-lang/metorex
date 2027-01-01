@@ -415,7 +415,7 @@ impl VirtualMachine {
                     let View::Array(storage) = elements.view() else {
                         return Ok(None);
                     };
-                    let copied = storage.borrow().clone();
+                    let copied = storage.borrow().to_vec();
                     return Ok(Some(Object::array(copied)));
                 }
                 "to_ary" => return Ok(Some(receiver.clone())),

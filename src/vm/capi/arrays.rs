@@ -72,7 +72,7 @@ pub(super) fn carry_element_writes_back() {
 
 /// The elements of an Array, or of the one an instance of an Array
 /// subclass holds, or None for any other object.
-fn held_elements(object: &Object) -> Option<Rc<RefCell<Vec<Object>>>> {
+fn held_elements(object: &Object) -> Option<Rc<RefCell<crate::object::ArrayItems>>> {
     if let View::Array(elements) = object.view() {
         return Some(elements.clone());
     }
@@ -112,13 +112,13 @@ fn with_elements<T>(array: Value, with: impl FnOnce(&[Object]) -> T) -> T {
 /// finds it, or None for an object that has no `to_ary`.
 pub(super) fn array_of(object: Object) -> Option<Vec<Object>> {
     if let Some(elements) = held_elements(&object) {
-        return Some(elements.borrow().clone());
+        return Some(elements.borrow().to_vec());
     }
     if !super::calls::answers(&object, "to_ary") {
         return None;
     }
     match super::calls::call(object.clone(), "to_ary", Vec::new()).view() {
-        View::Array(elements) => Some(elements.borrow().clone()),
+        View::Array(elements) => Some(elements.borrow().to_vec()),
         View::Nil => None,
         converted => {
             let class_name = class_name_of(object);
@@ -193,7 +193,7 @@ pub extern "C-unwind" fn rb_ary_new() -> Value {
 /// The elements of `array` when it is an Array that is not frozen, which C
 /// changes in place without a method call, as MRI's functions do. C's own
 /// writes to the elements are carried in first.
-fn changeable_elements(array: Value) -> Option<Rc<RefCell<Vec<Object>>>> {
+fn changeable_elements(array: Value) -> Option<Rc<RefCell<crate::object::ArrayItems>>> {
     carry_element_writes_back();
     let object = to_object(array);
     let View::Array(elements) = object.view() else {

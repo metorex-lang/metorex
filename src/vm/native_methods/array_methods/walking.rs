@@ -10,7 +10,7 @@ impl VirtualMachine {
     /// leaves behind. Answers how many elements survived.
     pub(crate) fn filter_in_place(
         &mut self,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         block: &Rc<crate::object::BlockStatement>,
         rejecting: bool,
         position: Position,
@@ -27,7 +27,7 @@ impl VirtualMachine {
                     remaining.push(element);
                     let tail = array_rc.borrow()[index..].to_vec();
                     remaining.extend(tail);
-                    *array_rc.borrow_mut() = remaining;
+                    *array_rc.borrow_mut() = remaining.into();
                     return Err(error);
                 }
             };
@@ -36,7 +36,7 @@ impl VirtualMachine {
             }
         }
         let survived = kept.len();
-        *array_rc.borrow_mut() = kept;
+        *array_rc.borrow_mut() = kept.into();
         Ok(survived)
     }
 
@@ -69,7 +69,10 @@ pub(crate) fn refused_the_call(problem: &MetorexError) -> bool {
 
 /// One element of an array, read without holding a borrow, so the block a
 /// walk is running may modify the array it is walking.
-pub(crate) fn element_at(array_rc: &Rc<RefCell<Vec<Object>>>, index: usize) -> Option<Object> {
+pub(crate) fn element_at(
+    array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
+    index: usize,
+) -> Option<Object> {
     array_rc.borrow().get(index).cloned()
 }
 

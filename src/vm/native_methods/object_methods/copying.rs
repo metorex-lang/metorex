@@ -81,7 +81,7 @@ impl VirtualMachine {
                             (
                                 crate::vm::native_methods::ARRAY_SUBCLASS_VAR,
                                 View::Array(elements),
-                            ) => Object::array(elements.borrow().clone()),
+                            ) => Object::array(elements.borrow().to_vec()),
                             (crate::vm::native_methods::HASH_SUBCLASS_VAR, View::Dict(pairs)) => {
                                 Object::Dict(std::rc::Rc::new(std::cell::RefCell::new(
                                     pairs.borrow().clone(),
@@ -156,8 +156,8 @@ impl VirtualMachine {
                 Ok(Some(Object::String(std::rc::Rc::new(made))))
             }
             View::Array(arr_rc) => {
-                let arr = arr_rc.borrow().clone();
-                let copy = Object::Array(std::rc::Rc::new(std::cell::RefCell::new(arr)));
+                let arr = arr_rc.borrow().to_vec();
+                let copy = Object::array(arr);
                 self.carry_collection_variables(receiver, &copy);
                 Ok(Some(copy))
             }

@@ -85,9 +85,7 @@ impl VirtualMachine {
                 })
             })
             .collect();
-        Ok(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-            entries,
-        ))))
+        Ok(Object::array(entries))
     }
 
     /// `caller_locations(start = 1, length = nil)` — walk the VM call
@@ -101,9 +99,7 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Object, MetorexError> {
         match self.sliced_caller_locations(&arguments, position)? {
-            Some(locations) => Ok(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-                locations,
-            )))),
+            Some(locations) => Ok(Object::array(locations)),
             None => Ok(Object::Nil),
         }
     }

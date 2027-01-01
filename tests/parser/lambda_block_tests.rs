@@ -167,9 +167,7 @@ fn lambda_param_with_default_value() {
     let result = run("f = lambda do |x = 99, y|\n  [x, y]\nend\nf.call(1, 2)");
     assert_eq!(
         result,
-        Some(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-            vec![Object::Int(1), Object::Int(2),]
-        ))))
+        Some(Object::array(vec![Object::Int(1), Object::Int(2),]))
     );
 }
 

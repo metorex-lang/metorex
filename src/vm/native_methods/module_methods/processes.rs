@@ -410,7 +410,7 @@ impl VirtualMachine {
                 }
                 if matches!(method_name, "wait2" | "waitpid2") {
                     let pair = vec![Object::Int(pid as i64), status];
-                    return Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(pair)))));
+                    return Ok(Some(Object::array(pair)));
                 }
                 return Ok(Some(Object::Int(pid as i64)));
             }
@@ -459,14 +459,9 @@ impl VirtualMachine {
                     if pid <= 0 {
                         break;
                     }
-                    results.push(Object::Array(Rc::new(std::cell::RefCell::new(vec![
-                        Object::Int(pid as i64),
-                        status,
-                    ]))));
+                    results.push(Object::array(vec![Object::Int(pid as i64), status]));
                 }
-                return Ok(Some(Object::Array(Rc::new(std::cell::RefCell::new(
-                    results,
-                )))));
+                return Ok(Some(Object::array(results)));
             }
             _ => {}
         }

@@ -148,7 +148,7 @@ impl VirtualMachine {
                 if method_name == "bytes"
                     && !matches!(self.pending_block.view(), Some(View::Block(_)))
                 {
-                    return Ok(Some(Object::Array(Rc::new(RefCell::new(bytes)))));
+                    return Ok(Some(Object::array(bytes)));
                 }
                 let viewed = self.pending_block.take();
                 let Some(View::Block(block)) = viewed.view() else {

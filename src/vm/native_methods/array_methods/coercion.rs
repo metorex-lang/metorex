@@ -108,14 +108,14 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Vec<Object>, MetorexError> {
         if let View::Array(elements) = value.view() {
-            return Ok(elements.borrow().clone());
+            return Ok(elements.borrow().to_vec());
         }
         if self.answers_to(value, "to_ary", position)?
             && let View::Array(elements) = self
                 .send_to_object(value.clone(), "to_ary", vec![], position)?
                 .view()
         {
-            return Ok(elements.borrow().clone());
+            return Ok(elements.borrow().to_vec());
         }
         if self.answers_to(value, "each", position)? {
             let walk = self.send_to_object(
@@ -129,7 +129,7 @@ impl VirtualMachine {
             let taken =
                 self.send_to_object(walk, "first", vec![Object::Int(wanted as i64)], position)?;
             if let View::Array(elements) = taken.view() {
-                return Ok(elements.borrow().clone());
+                return Ok(elements.borrow().to_vec());
             }
             return Ok(Vec::new());
         }
@@ -153,14 +153,14 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Vec<Object>, MetorexError> {
         if let View::Array(elements) = value.view() {
-            return Ok(elements.borrow().clone());
+            return Ok(elements.borrow().to_vec());
         }
         // An instance of an Array subclass already is an Array, so its
         // elements are taken directly rather than through `to_ary`.
         if let Some(View::Array(elements)) =
             crate::vm::native_methods::array_subclass_value(value).view()
         {
-            return Ok(elements.borrow().clone());
+            return Ok(elements.borrow().to_vec());
         }
         let refuse = |vm: &mut Self| {
             let message = format!(
@@ -176,7 +176,7 @@ impl VirtualMachine {
             .send_to_object(value.clone(), "to_ary", vec![], position)?
             .view()
         {
-            View::Array(elements) => Ok(elements.borrow().clone()),
+            View::Array(elements) => Ok(elements.borrow().to_vec()),
             _ => Err(refuse(self)),
         }
     }

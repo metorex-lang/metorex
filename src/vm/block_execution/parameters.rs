@@ -469,14 +469,14 @@ impl VirtualMachine {
         position: Position,
     ) -> Result<Option<Vec<Object>>, MetorexError> {
         if let View::Array(elements) = value.view() {
-            return Ok(Some(elements.borrow().clone()));
+            return Ok(Some(elements.borrow().to_vec()));
         }
         // An Array subclass is taken apart as the Array it is, without
         // asking it to convert.
         if let Some(View::Array(elements)) =
             crate::vm::native_methods::subclasses::array_subclass_value(value).view()
         {
-            return Ok(Some(elements.borrow().clone()));
+            return Ok(Some(elements.borrow().to_vec()));
         }
         if !self.answers_conversion(value, "to_ary", position)? {
             return Ok(None);
@@ -485,7 +485,7 @@ impl VirtualMachine {
             .send_to_object(value.clone(), "to_ary", Vec::new(), position)?
             .view()
         {
-            View::Array(elements) => Ok(Some(elements.borrow().clone())),
+            View::Array(elements) => Ok(Some(elements.borrow().to_vec())),
             View::Nil => Ok(None),
             answered => {
                 let named = self.builtins().class_of(value).ruby_name();

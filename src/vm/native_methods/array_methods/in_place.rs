@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_in_place_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -33,7 +33,7 @@ impl VirtualMachine {
                     .cloned()
                     .collect();
                 let changed = kept.len() != array_rc.borrow().len();
-                *array_rc.borrow_mut() = kept;
+                *array_rc.borrow_mut() = kept.into();
                 Ok(Some(if changed {
                     receiver.clone()
                 } else {
@@ -66,9 +66,9 @@ impl VirtualMachine {
                     Some(View::Block(block)) => Some(block),
                     _ => None,
                 };
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let sorted = self.sort_elements(elements, block.cloned(), position)?;
-                *array_rc.borrow_mut() = sorted;
+                *array_rc.borrow_mut() = sorted.into();
                 Ok(Some(receiver.clone()))
             }
             "sort_by!" => {
@@ -94,7 +94,7 @@ impl VirtualMachine {
                         self.execute_block_callable(block, vec![element.clone()], position)?;
                     keyed.push((key, element));
                 }
-                *array_rc.borrow_mut() = self.sort_by_keys(keyed, position)?;
+                *array_rc.borrow_mut() = (self.sort_by_keys(keyed, position)?).into();
                 Ok(Some(receiver.clone()))
             }
             "map!" | "collect!" => {
@@ -163,7 +163,7 @@ impl VirtualMachine {
                 };
                 let unique = self.unique_live_elements(array_rc, block.cloned(), position)?;
                 let changed = unique.len() != array_rc.borrow().len();
-                *array_rc.borrow_mut() = unique;
+                *array_rc.borrow_mut() = unique.into();
                 Ok(Some(if changed {
                     receiver.clone()
                 } else {
@@ -187,10 +187,10 @@ impl VirtualMachine {
                         coerced.try_into().unwrap_or(0)
                     }
                 };
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 let rotated = rotate_elements(&elements, by);
                 if method_name == "rotate!" {
-                    *array_rc.borrow_mut() = rotated;
+                    *array_rc.borrow_mut() = rotated.into();
                     return Ok(Some(receiver.clone()));
                 }
                 Ok(Some(Object::array(rotated)))
@@ -214,21 +214,21 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let mut elements = array_rc.borrow().clone();
+                let mut elements = array_rc.borrow().to_vec();
                 for index in (1..elements.len()).rev() {
                     let swap =
                         self.random_upto(source.as_ref(), index as i64 + 1, position)? as usize;
                     elements.swap(index, swap);
                 }
                 if method_name == "shuffle!" {
-                    *array_rc.borrow_mut() = elements;
+                    *array_rc.borrow_mut() = elements.into();
                     return Ok(Some(receiver.clone()));
                 }
                 Ok(Some(Object::array(elements)))
             }
             "sample" => {
                 let (count, source) = self.sample_arguments(method_name, arguments, position)?;
-                let mut elements = array_rc.borrow().clone();
+                let mut elements = array_rc.borrow().to_vec();
                 let Some(count) = count else {
                     if elements.is_empty() {
                         return Ok(Some(Object::Nil));

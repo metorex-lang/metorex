@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_searching_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -29,7 +29,7 @@ impl VirtualMachine {
                 // program's own answers, and the row itself comes back rather
                 // than a copy of it.
                 let slot = usize::from(method_name == "rassoc");
-                let rows = array_rc.borrow().clone();
+                let rows = array_rc.borrow().to_vec();
                 for element in rows {
                     // A row that is not an Array is asked for one, and what it
                     // answers is what comes back when it matches.
@@ -58,7 +58,7 @@ impl VirtualMachine {
             "index" | "find_index" => {
                 if arguments.len() == 1 {
                     self.warn_unused_block(position)?;
-                    let elements = array_rc.borrow().clone();
+                    let elements = array_rc.borrow().to_vec();
                     for (index, element) in elements.iter().enumerate() {
                         if self.elements_equal(element, &arguments[0], position)? {
                             return Ok(Some(Object::Int(index as i64)));
@@ -106,7 +106,7 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 for element in elements {
                     if self.elements_equal(&element, &arguments[0], position)? {
                         return Ok(Some(Object::Bool(true)));
@@ -147,7 +147,7 @@ impl VirtualMachine {
                     Some(View::Block(block)) => Some(block.clone()),
                     _ => None,
                 };
-                let elements = array_rc.borrow().clone();
+                let elements = array_rc.borrow().to_vec();
                 if let Some(count) = arguments
                     .first()
                     .filter(|held| !matches!(held.view(), View::Nil))

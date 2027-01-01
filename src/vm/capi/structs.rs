@@ -39,7 +39,7 @@ fn member_symbols(count: i32, names: *const *const c_char) -> Vec<Object> {
 
 fn members_of(object: Object) -> Vec<Object> {
     match call(object, "members", Vec::new()).view() {
-        View::Array(members) => members.borrow().clone(),
+        View::Array(members) => members.borrow().to_vec(),
         _ => Vec::new(),
     }
 }
@@ -168,7 +168,7 @@ pub extern "C-unwind" fn rb_struct_getmember(instance: Value, name: Value) -> Va
 pub extern "C-unwind" fn rb_struct_initialize(instance: Value, values: Value) -> Value {
     let instance_object = to_object(instance);
     let values = match to_object(values).view() {
-        View::Array(held) => held.borrow().clone(),
+        View::Array(held) => held.borrow().to_vec(),
         _ => Vec::new(),
     };
     let is_data = call(

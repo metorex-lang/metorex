@@ -10,7 +10,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_predicate_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -148,7 +148,7 @@ impl VirtualMachine {
                         ));
                     }
                 };
-                let items = array_rc.borrow().clone();
+                let items = array_rc.borrow().to_vec();
                 let packed = self.array_pack(&items, &format, position)?;
                 let Some(buffer) = buffer else {
                     return Ok(Some(packed));
@@ -204,7 +204,7 @@ impl VirtualMachine {
                     _ => None,
                 };
                 let mut collected = Vec::new();
-                for element in array_rc.borrow().clone() {
+                for element in array_rc.borrow().to_vec() {
                     collected.push(match &block {
                         None => element,
                         Some(block) => {

@@ -310,14 +310,9 @@ def f(a, *b, c)
 end
 f(1, 2, 3, 4)
 "#);
-    use std::cell::RefCell;
-    use std::rc::Rc;
     assert_eq!(
         result,
-        Some(Object::Array(Rc::new(RefCell::new(vec![
-            Object::Int(2),
-            Object::Int(3)
-        ]))))
+        Some(Object::array(vec![Object::Int(2), Object::Int(3)]))
     );
 }
 

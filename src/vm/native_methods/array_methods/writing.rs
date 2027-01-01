@@ -8,7 +8,7 @@ impl VirtualMachine {
     pub(crate) fn call_array_writing_method(
         &mut self,
         receiver: &Object,
-        array_rc: &Rc<RefCell<Vec<Object>>>,
+        array_rc: &Rc<RefCell<crate::object::ArrayItems>>,
         method_name: &str,
         arguments: &[Object],
         position: Position,
@@ -121,15 +121,15 @@ impl VirtualMachine {
                 let replacement = match &span {
                     None => Vec::new(),
                     Some(_) => match value.view() {
-                        View::Array(elements) => elements.borrow().clone(),
+                        View::Array(elements) => elements.borrow().to_vec(),
                         _ => match crate::vm::native_methods::array_subclass_value(&value).view() {
-                            Some(View::Array(elements)) => elements.borrow().clone(),
+                            Some(View::Array(elements)) => elements.borrow().to_vec(),
                             _ if self.responds_to(&value, "to_ary") => {
                                 match self
                                     .send_to_object(value.clone(), "to_ary", vec![], position)?
                                     .view()
                                 {
-                                    View::Array(elements) => elements.borrow().clone(),
+                                    View::Array(elements) => elements.borrow().to_vec(),
                                     converted => vec![converted.to_object()],
                                 }
                             }

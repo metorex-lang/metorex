@@ -12,7 +12,7 @@ use crate::class::Class;
 use crate::error::MetorexError;
 use crate::lexer::Position;
 use crate::object::{Method, Object};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 thread_local! {
@@ -198,7 +198,7 @@ impl VirtualMachine {
             && let Some(View::NativeFunction(native_name)) = self.environment().get(name).view()
         {
             let arguments = self.evaluate_arguments(argument_exprs)?;
-            let array_arg = Object::Array(Rc::new(RefCell::new(arguments)));
+            let array_arg = Object::array(arguments);
             return self.call_native_function(native_name, vec![array_arg], position);
         }
 

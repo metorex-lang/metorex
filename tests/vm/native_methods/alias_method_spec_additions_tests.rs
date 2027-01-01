@@ -619,9 +619,7 @@ t.join
 "#);
     assert_eq!(
         result,
-        Some(Object::Array(std::rc::Rc::new(std::cell::RefCell::new(
-            vec![Object::Bool(true), Object::Bool(false)]
-        ))))
+        Some(Object::array(vec![Object::Bool(true), Object::Bool(false)]))
     );
 }
 

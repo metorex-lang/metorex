@@ -87,9 +87,7 @@ impl VirtualMachine {
                     collect_from(object_class, &mut names);
                 }
                 let names: Vec<Object> = names.into_iter().map(Object::symbol).collect();
-                return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                    names,
-                )))));
+                return Ok(Answered(Object::array(names)));
             }
             // constants(inherit = true): with inherit, include constants
             // from mixins (transitively) and the superclass chain — but not
@@ -146,9 +144,7 @@ impl VirtualMachine {
                 }
             }
             let names: Vec<Object> = names.into_iter().map(Object::symbol).collect();
-            return Ok(Answered(Object::Array(Rc::new(std::cell::RefCell::new(
-                names,
-            )))));
+            return Ok(Answered(Object::array(names)));
         }
         if method_name == "attached_object" {
             let is_singleton = class_rc.get_class_var("__singleton__").is_some();

@@ -864,7 +864,7 @@ impl VirtualMachine {
                         Object::Instance(instance)
                     })
                     .collect();
-                let array = Object::Array(Rc::new(RefCell::new(entries)));
+                let array = Object::array(entries);
                 exception.borrow_mut().backtrace_locations_array = Some(array.clone());
                 Ok(Some(array))
             }
@@ -883,7 +883,7 @@ impl VirtualMachine {
                     .iter()
                     .map(|line| Object::string(line.clone()))
                     .collect();
-                let array = Object::Array(Rc::new(RefCell::new(entries)));
+                let array = Object::array(entries);
                 exception.borrow_mut().backtrace_array = Some(array.clone());
                 Ok(Some(array))
             }

@@ -62,7 +62,7 @@ impl VirtualMachine {
         let Some(View::Array(entries)) = viewed.view() else {
             return Vec::new();
         };
-        let entries = entries.borrow().clone();
+        let entries = entries.borrow().to_vec();
         let mut directories = Vec::with_capacity(entries.len());
         for entry in entries {
             match entry.view() {

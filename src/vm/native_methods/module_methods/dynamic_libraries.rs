@@ -251,7 +251,7 @@ impl VirtualMachine {
             }
         };
         let kinds = match arguments.get(2).view() {
-            Some(View::Array(held)) => held.borrow().clone(),
+            Some(View::Array(held)) => held.borrow().to_vec(),
             _ => Vec::new(),
         };
         let answer_kind = match arguments.get(3).view() {
@@ -259,7 +259,7 @@ impl VirtualMachine {
             _ => TYPE_VOID,
         };
         let values = match arguments.get(4).view() {
-            Some(View::Array(held)) => held.borrow().clone(),
+            Some(View::Array(held)) => held.borrow().to_vec(),
             _ => Vec::new(),
         };
 
