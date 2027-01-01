@@ -4,6 +4,65 @@
 use super::*;
 use crate::object::{OptionView, View};
 
+/// Whether `receiver` is a value whose native methods only its owner's own
+/// table answers: not an instance, a class, a module, a callable, a
+/// binding, or a pattern, each of which other groups answer first.
+fn answers_from_its_owner_alone(receiver: &Object) -> bool {
+    matches!(
+        receiver.view(),
+        View::Nil
+            | View::Bool(_)
+            | View::Int(_)
+            | View::BigInt(_)
+            | View::Float(_)
+            | View::String(_)
+            | View::Symbol(_)
+            | View::Array(_)
+            | View::Dict(_)
+            | View::Set(_)
+            | View::Range { .. }
+    )
+}
+
+/// Whether Symbol defines `method_name` or takes it from Comparable.
+fn symbol_defines(method_name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            crate::vm::native_methods::core_method_names::CORE_METHODS
+                .iter()
+                .filter(|row| matches!(row.owner, "Symbol" | "Comparable"))
+                .flat_map(|row| row.public.iter().copied())
+                .collect()
+        })
+        .contains(method_name)
+}
+
+/// Whether Symbol answers `method_name` through its characters alone: a
+/// name written in letters that Symbol defines and that neither Kernel nor
+/// BasicObject does, nor Object's `to_proc`.
+fn symbol_answers_through_its_characters(method_name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            let rows = crate::vm::native_methods::core_method_names::CORE_METHODS;
+            let answered_for_any = |name: &str| {
+                rows.iter()
+                    .filter(|row| matches!(row.owner, "Kernel" | "BasicObject"))
+                    .any(|row| row.public.contains(&name) || row.private.contains(&name))
+            };
+            rows.iter()
+                .filter(|row| row.owner == "Symbol")
+                .flat_map(|row| row.public.iter().copied())
+                .filter(|name| name.starts_with(|first: char| first.is_ascii_alphabetic()))
+                .filter(|name| *name != "to_proc" && !answered_for_any(name))
+                .collect()
+        })
+        .contains(method_name)
+}
+
 impl VirtualMachine {
     /// `struct_members`, remembering a class that holds none. `Struct.new`
     /// defines the members' accessors as it records them, which moves the
@@ -186,6 +245,11 @@ impl VirtualMachine {
                 arguments,
                 position,
             );
+        }
+        // No group ahead of the owner's own table answers for a core value,
+        // but `define_singleton_method`, which works on any receiver.
+        if answers_from_its_owner_alone(receiver) && method_name != "define_singleton_method" {
+            return self.call_native_by_owner(class, receiver, method_name, arguments, position);
         }
         if let View::Binding(binding) = receiver.view()
             && let Some(answered) =
@@ -770,7 +834,19 @@ impl VirtualMachine {
             return Ok(Some(result));
         }
 
-        // Dispatch to the appropriate class-specific method implementation
+        self.call_native_by_owner(class, receiver, method_name, arguments, position)
+    }
+
+    /// The native method of the class `method_name` was found on, run for
+    /// `receiver`.
+    fn call_native_by_owner(
+        &mut self,
+        class: &Class,
+        receiver: &Object,
+        method_name: &str,
+        arguments: &[Object],
+        position: Position,
+    ) -> Result<Option<Object>, MetorexError> {
         match class.name() {
             "Object" | "Proc" | "Method" => {
                 self.call_object_method(receiver, method_name, arguments, position)
@@ -799,13 +875,17 @@ impl VirtualMachine {
                 // any other character is written in UTF-8. A symbol in an
                 // encoding that is not ASCII-compatible keeps its encoding
                 // whatever it spells.
-                let ascii_compatible =
-                    crate::vm::native_methods::string_methods::wide_encoding(text.encoding_name())
+                let named_in = || {
+                    let ascii_compatible =
+                        crate::vm::native_methods::string_methods::wide_encoding(
+                            text.encoding_name(),
+                        )
                         .is_none();
-                let named_in = if ascii_compatible && text.as_str().is_ascii() {
-                    "US-ASCII".to_string()
-                } else {
-                    text.encoding_name().to_string()
+                    if ascii_compatible && text.as_str().is_ascii() {
+                        "US-ASCII".to_string()
+                    } else {
+                        text.encoding_name().to_string()
+                    }
                 };
                 match method_name {
                     // `name` answers one frozen string per symbol, where
@@ -814,16 +894,14 @@ impl VirtualMachine {
                         let slot = format!("__symbol_name_{}", text.as_str());
                         let held = self.memoized_text(&slot, &text.as_str());
                         if let View::String(made) = held.view() {
-                            made.set_encoding(named_in.clone());
+                            made.set_encoding(named_in());
                             made.freeze();
                         }
                         return Ok(Some(held));
                     }
                     "id2name" | "to_s" => {
-                        let spelled = crate::object::StringValue::with_encoding(
-                            text.to_text(),
-                            named_in.clone(),
-                        );
+                        let spelled =
+                            crate::object::StringValue::with_encoding(text.to_text(), named_in());
                         // A name standing for the bytes an encoding spells it
                         // with keeps standing for them.
                         if text.holds_bytes() {
@@ -840,7 +918,7 @@ impl VirtualMachine {
                     }
                     "encoding" => {
                         let named = Object::String(Rc::new(
-                            crate::object::StringValue::with_encoding(text.to_text(), named_in),
+                            crate::object::StringValue::with_encoding(text.to_text(), named_in()),
                         ));
                         return self.call_string_method(&named, method_name, arguments, position);
                     }
@@ -858,19 +936,16 @@ impl VirtualMachine {
                     }
                     _ => {}
                 }
-                if let Some(result) =
-                    self.call_object_method(receiver, method_name, arguments, position)?
+                if !symbol_answers_through_its_characters(method_name)
+                    && let Some(result) =
+                        self.call_object_method(receiver, method_name, arguments, position)?
                 {
                     return Ok(Some(result));
                 }
                 // Only the names Symbol defines or takes from Comparable are
                 // answered through its characters, so `-@` and the rest of
                 // String's are not.
-                let symbol_defines = crate::vm::native_methods::core_method_names::CORE_METHODS
-                    .iter()
-                    .filter(|row| matches!(row.owner, "Symbol" | "Comparable"))
-                    .any(|row| row.public.contains(&method_name));
-                if !symbol_defines {
+                if !symbol_defines(method_name) {
                     return Ok(None);
                 }
                 let as_string = Object::String(Rc::clone(text));

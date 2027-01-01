@@ -8,7 +8,9 @@ class Account
     @balance = balance
   end
 
-  def deposit(amount, note = nil) = @balance += amount
+  def deposit(amount, note = noted = nil) = @balance += amount
+
+  def quote(amount, via = :teller) = amount
 
   def tag(**options) = options.size
 
@@ -35,6 +37,7 @@ end
 
 account = Account.new(10)
 3.times { account.deposit(5) }
+3.times { account.quote(5, :atm) }
 3.times { account.balance }
 3.times { account.label(currency: "USD") }
 3.times { account.fee(**{ rate: 2 }) }

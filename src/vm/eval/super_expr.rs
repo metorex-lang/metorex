@@ -90,6 +90,36 @@ impl VirtualMachine {
         answered
     }
 
+    /// Run `super` for `receiver`, an instance backed by a core value,
+    /// from the native methods of `core`, the core class it reached, and
+    /// past them from the first ancestor above `core` that defines the name.
+    fn super_into_native(
+        &mut self,
+        core: &Rc<Class>,
+        receiver: Object,
+        method_name: &str,
+        evaluated_args: Vec<Object>,
+        position: Position,
+    ) -> Result<Object, MetorexError> {
+        if let Some(result) =
+            self.call_native_method(core, &receiver, method_name, &evaluated_args, position)?
+        {
+            return Ok(result);
+        }
+        if let Some((owner, method)) = walk_ancestors(core)
+            .iter()
+            .skip(1)
+            .find_map(|held| {
+                held.find_own_method(method_name)
+                    .map(|found| (Rc::clone(held), found))
+            })
+            .filter(|(_, method)| !method.is_undefined)
+        {
+            return self.invoke_method(owner, method, receiver, evaluated_args, position);
+        }
+        self.super_past_every_ancestor(method_name, evaluated_args, position)
+    }
+
     fn super_from_running_method(
         &mut self,
         arguments: &SuperArguments,
@@ -471,18 +501,27 @@ impl VirtualMachine {
                 .map_or(0, |owner| Rc::as_ptr(owner) as usize),
             frame: current_frame.into_boxed_str(),
         });
+        let backed = || {
+            crate::vm::native_methods::subclasses::subclass_backing(&Object::Instance(Rc::clone(
+                &instance,
+            )))
+            .is_some()
+        };
         if let Some(key) = &cache_key
             && let Some((owner, method)) = cached_super(key, instance_class, &running_owner)
+            && (method.is_some() || backed())
         {
             let evaluated_args = self.super_arguments(arguments, &super_block, position)?;
             drop(instance_borrowed);
-            return self.invoke_method(
-                owner,
-                method,
-                Object::Instance(Rc::clone(&instance)),
-                evaluated_args,
-                position,
-            );
+            let receiver = Object::Instance(Rc::clone(&instance));
+            return match method {
+                Some(method) => {
+                    self.invoke_method(owner, method, receiver, evaluated_args, position)
+                }
+                None => {
+                    self.super_into_native(&owner, receiver, &method_name, evaluated_args, position)
+                }
+            };
         }
         let mut chain = Vec::new();
         let class_ancestors = self.super_ancestors(instance_class);
@@ -545,10 +584,7 @@ impl VirtualMachine {
         // defining class brings in, OR on a class/module further up.
         // A Hash, Array, or String subclass's instance answers what its core
         // class writes natively, from that class's place in the chain.
-        let backed = crate::vm::native_methods::subclasses::subclass_backing(&Object::Instance(
-            Rc::clone(&instance),
-        ))
-        .is_some();
+        let backed = backed();
         let mut native_at: Option<Rc<Class>> = None;
         let next_in_chain: Option<(Rc<Class>, Rc<crate::object::Method>)> = {
             let mut found = None;
@@ -588,33 +624,22 @@ impl VirtualMachine {
             found
         };
         if let Some(core) = native_at {
+            if let Some(key) = cache_key
+                && refined_at.is_none()
+            {
+                remember_super(key, instance_class, &cached_owner, &core, None);
+            }
             let evaluated_args = self.super_arguments(arguments, &super_block, position)?;
             drop(instance_borrowed);
             let receiver = Object::Instance(Rc::clone(&instance));
-            if let Some(result) =
-                self.call_native_method(&core, &receiver, &method_name, &evaluated_args, position)?
-            {
-                return Ok(result);
-            }
-            if let Some((owner, method)) = walk_ancestors(&core)
-                .iter()
-                .skip(1)
-                .find_map(|held| {
-                    held.find_own_method(&method_name)
-                        .map(|m| (Rc::clone(held), m))
-                })
-                .filter(|(_, method)| !method.is_undefined)
-            {
-                return self.invoke_method(owner, method, receiver, evaluated_args, position);
-            }
-            return self.super_past_every_ancestor(&method_name, evaluated_args, position);
+            return self.super_into_native(&core, receiver, &method_name, evaluated_args, position);
         }
         if let Some((owner, method)) = next_in_chain {
             if let Some(key) = cache_key
                 && refined_at.is_none()
                 && !method.is_undefined
             {
-                remember_super(key, instance_class, &cached_owner, &owner, &method);
+                remember_super(key, instance_class, &cached_owner, &owner, Some(&method));
             }
             let evaluated_args = self.super_arguments(arguments, &super_block, position)?;
             drop(instance_borrowed);
@@ -1596,14 +1621,15 @@ struct SuperKey {
     frame: Box<str>,
 }
 
-/// The method a `super` reached, kept while no method table or mixin chain
-/// has changed since.
+/// The method a `super` reached, or None when it reached the native
+/// methods of the core class it was reached in, kept while no method table
+/// or mixin chain has changed since.
 struct SuperAnswer {
     class: std::rc::Weak<Class>,
     owner: Option<std::rc::Weak<Class>>,
     state: u64,
     reached_in: Rc<Class>,
-    method: Rc<crate::object::Method>,
+    method: Option<Rc<crate::object::Method>>,
 }
 
 thread_local! {
@@ -1617,7 +1643,7 @@ fn cached_super(
     key: &SuperKey,
     class: &Rc<Class>,
     owner: &Option<Rc<Class>>,
-) -> Option<(Rc<Class>, Rc<crate::object::Method>)> {
+) -> Option<(Rc<Class>, Option<Rc<crate::object::Method>>)> {
     SUPER_ANSWERS.with(|answers| {
         let answers = answers.borrow();
         let answer = answers.get(key)?;
@@ -1626,7 +1652,7 @@ fn cached_super(
         let held_owner = answer.owner.as_ref().and_then(std::rc::Weak::upgrade);
         let same_owner = held_owner.as_ref().map(Rc::as_ptr) == owner.as_ref().map(Rc::as_ptr);
         (same_class && same_owner && answer.state == crate::class::method_state())
-            .then(|| (Rc::clone(&answer.reached_in), Rc::clone(&answer.method)))
+            .then(|| (Rc::clone(&answer.reached_in), answer.method.clone()))
     })
 }
 
@@ -1636,7 +1662,7 @@ fn remember_super(
     class: &Rc<Class>,
     owner: &Option<Rc<Class>>,
     reached_in: &Rc<Class>,
-    method: &Rc<crate::object::Method>,
+    method: Option<&Rc<crate::object::Method>>,
 ) {
     SUPER_ANSWERS.with(|answers| {
         answers.borrow_mut().insert(
@@ -1646,7 +1672,7 @@ fn remember_super(
                 owner: owner.as_ref().map(Rc::downgrade),
                 state: crate::class::method_state(),
                 reached_in: Rc::clone(reached_in),
-                method: Rc::clone(method),
+                method: method.cloned(),
             },
         );
     });

@@ -1,4 +1,5 @@
-//! A call of a method written in Ruby with only required parameters, which
+//! A call of a method written in Ruby that fills every positional
+//! parameter it declares, whose defaults then never run, and which
 //! no refinement, native method, stub, trace, or coverage count stands in
 //! front of, enters the body without the checks for them. A method
 //! `define_method` made from a block enters so when its body holds its
@@ -7,8 +8,8 @@
 
 use super::call_frame::{UnrecordedBody, line_opened_on};
 use super::method_execution::{
-    frame_names_for, known_native_miss, native_answer_follows_class, of_the_core_library,
-    returned_to,
+    backs_a_core_value, frame_names_for, known_native_miss, native_answer_follows_class,
+    of_the_core_library, returned_to,
 };
 use super::param_binding::{PassedKeywords, bind_params};
 use super::utils::position_to_location;
@@ -24,7 +25,8 @@ use std::rc::Rc;
 
 /// Whether what `method` is lets a call of it enter plainly, whatever it is
 /// called with: a body written in the program, outside the core library,
-/// taking only required positional and keyword parameters, and carrying
+/// taking positional parameters, optional ones included, and keyword
+/// parameters, with no default assigning a local, and carrying
 /// nothing a block, an alias, or a bound `Method` gives it.
 fn plain(method: &Method) -> bool {
     plain_refusal(method).is_none()
@@ -55,8 +57,11 @@ fn plain_refusal(method: &Method) -> Option<&'static str> {
         (provenance.captured_constant_home.is_some(), "constant home"),
         (method.receiver().is_some(), "receiver"),
         (
-            !signature.default_parameters.is_empty(),
-            "optional parameters",
+            signature
+                .default_parameters
+                .iter()
+                .any(|(_, default)| !crate::ast::collect_assigned_locals_in(default).is_empty()),
+            "default assigning a local",
         ),
         (signature.variadic_param.is_some(), "rest parameter"),
         (signature.block_parameter.is_some(), "block parameter"),
@@ -210,6 +215,7 @@ impl VirtualMachine {
                 crate::class::method_state(),
                 native_answer_follows_class(class, receiver),
             )
+            && !(method.body.opens_in_the_program() && backs_a_core_value(receiver))
         {
             return Some(NATIVE_MAY_ANSWER);
         }

@@ -1724,7 +1724,7 @@ fn ancestors_answer_nothing_natively(class: &std::rc::Rc<crate::class::Class>) -
     false
 }
 
-fn backs_a_core_value(receiver: &crate::object::Object) -> bool {
+pub(super) fn backs_a_core_value(receiver: &crate::object::Object) -> bool {
     matches!(receiver.view(), crate::object::View::Instance(_))
         && crate::vm::native_methods::subclasses::subclass_backing(receiver).is_some()
 }

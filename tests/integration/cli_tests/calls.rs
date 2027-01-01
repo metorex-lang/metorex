@@ -242,3 +242,52 @@ fn a_hash_subclass_reads_and_writes_through_super_with_its_keys_downcased() {
     let (printed, _) = run_counted("hash_subclass_super_reads");
     assert_eq!(printed, "1000\n{\"x-trace\" => \"abc\"}\n\"abc\"\nnil\n");
 }
+
+#[test]
+fn a_call_filling_every_optional_parameter_enters_plainly_and_one_leaving_a_default_does_not() {
+    let (printed, report) = run_counted("optional_parameter_calls");
+    assert_eq!(
+        printed,
+        concat!(
+            "before:2\n",
+            "other:2\n",
+            "[1, 5, 3]\n",
+            "[1, 2, 3]\n",
+            "[4, :given, nil]\n",
+            "[4, :default, :default]\n",
+            "1560\n",
+            "13\n",
+            "4\n",
+            "wrong number of arguments (given 0, expected 1..2)\n",
+        )
+    );
+    assert!(!report.contains("Endpoint#counted, "), "{report}");
+    assert!(
+        report.contains("Endpoint#run_filters, argument count"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Endpoint#noted, default assigning a local"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_symbol_answers_its_character_methods_and_the_object_methods_it_shares() {
+    let (printed, _) = run_counted("symbol_character_calls");
+    assert_eq!(
+        printed,
+        concat!(
+            "22\n",
+            "[6, 16]\n",
+            ":BEFORE\n",
+            "true\n",
+            "false\n",
+            "\"SHOUT\"\n",
+            "true\n",
+            "\":before\"\n",
+            "true\n",
+            ":beforf\n",
+        )
+    );
+}

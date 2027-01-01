@@ -110,6 +110,12 @@ impl VirtualMachine {
                 // missing key reads as, which is what Ruby asks before it
                 // falls back to the default value or block.
                 let found = self.hash_find_key(dict_rc, &arguments[0], position)?;
+                let stored = found
+                    .as_ref()
+                    .and_then(|slot| dict_rc.borrow().get(slot.as_str()).cloned());
+                if let Some(value) = stored {
+                    return Ok(Some(value));
+                }
                 if found.is_none()
                     && let Some((owner, method)) = self.lookup_method(receiver, "default")
                     && !method.is_undefined

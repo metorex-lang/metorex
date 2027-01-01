@@ -49,7 +49,8 @@ standard error at exit:
 - each kind of instruction executed, with its count
 - the calls of methods written in Ruby that took the general entry rather
   than the plain one, counted by the first thing that kept them from it
-  (`optional parameters`, `rest parameter`, `no body` for a stub standing
+  (`argument count` for a call leaving an optional parameter to its
+  default, `rest parameter`, `no body` for a stub standing
   for a native method, `native method may answer`, and the others), then
   the 100 methods most often entered that way, each with its reason
 - the 100 most frequent call paths, each written `caller -> callee`, with the

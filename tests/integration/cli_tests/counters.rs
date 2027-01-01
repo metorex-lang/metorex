@@ -347,17 +347,28 @@ fn general_entries_report() -> String {
 fn counters_report_each_method_entered_without_the_plain_entry_by_reason() {
     let report = general_entries_report();
     let expected = [
-        "Account#deposit, optional parameters",
+        "Account#deposit, default assigning a local",
         "Account#fee, keywords in a Hash",
         "Account#label, argument count",
         "Account#label, keywords to a method declaring none",
         "Account#label, native method may answer: found on another class or a singleton",
         "NilClass#missing_value, native method may answer: not an instance",
-        "Ledger#total, native method may answer: no miss recorded",
     ];
     for label in expected {
         assert_eq!(counted(&report, label)[0], 3, "{label}");
     }
+}
+
+#[test]
+fn a_call_filling_every_optional_parameter_takes_the_plain_entry() {
+    let report = general_entries_report();
+    assert!(!report.contains("Account#quote"), "{report}");
+}
+
+#[test]
+fn a_method_the_program_writes_on_a_hash_subclass_takes_the_plain_entry() {
+    let report = general_entries_report();
+    assert!(!report.contains("Ledger#total"), "{report}");
 }
 
 #[test]
