@@ -11,7 +11,7 @@ pub(crate) use crate::object::{BlockStatement, Object};
 pub(in crate::vm) use crate::vm::utils::*;
 pub(crate) use crate::vm::{CallFrame, ControlFlow, VirtualMachine};
 
-mod parameters;
+pub(crate) mod parameters;
 mod receivers;
 mod returns;
 mod running;

@@ -728,11 +728,11 @@ impl BodyFrame {
     pub fn bind_block_parameters(
         &mut self,
         names: &[String],
-        values: Vec<Object>,
+        values: &mut Vec<Object>,
         spares: &mut FrameSpares,
     ) {
         let named = self.named.get_mut();
-        for (name, value) in names.iter().zip(values) {
+        for (name, value) in names.iter().zip(values.drain(..)) {
             note_bound(name);
             let cell = cell_holding(&mut spares.cells, value);
             let mut key = spares.names.pop().unwrap_or_default();
@@ -1540,7 +1540,7 @@ impl Scope {
     /// Whether `name` is among the variables held by name. A map of one is
     /// read here, as `IndexMap` compares its one key with a call of `memcmp`
     /// where a block's lone parameter is a byte or two long.
-    fn holds_variable(&self, name: &str) -> bool {
+    pub(crate) fn holds_variable(&self, name: &str) -> bool {
         match self.variables.first() {
             Some((held, _)) if self.variables.len() == 1 => same_name(held, name),
             _ => self.variables.contains_key(name),

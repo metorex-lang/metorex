@@ -348,6 +348,8 @@ impl VirtualMachine {
             written_within,
             unit: shared.unit.clone(),
             captured_refinements,
+            frame_scoping: Default::default(),
+            closed_over_places: Default::default(),
         });
         *shared.origin.borrow_mut() = Some(Rc::clone(&made));
         made

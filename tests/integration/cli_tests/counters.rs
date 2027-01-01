@@ -393,3 +393,34 @@ fn slicing_the_rest_of_a_long_array_shares_its_elements_rather_than_copying_them
         .unwrap_or_else(|| panic!("no byte count in {line:?}"));
     assert!(bytes < 50_000_000, "{bytes} bytes");
 }
+
+#[test]
+fn walking_a_long_array_allocates_nothing_per_block_call_and_first_n_copies_only_what_it_answers() {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let output = metorex_cmd()
+        .current_dir(manifest_dir)
+        .env("METOREX_COUNTERS", "1")
+        .arg(format!(
+            "{manifest_dir}/tests/_examples/array_methods/walks_without_copying.rb"
+        ))
+        .output()
+        .expect("failed to execute");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "29999700000\n59999400\n1200\n[0, 2, 4]\n"
+    );
+    let report = String::from_utf8(output.stderr).unwrap();
+    let line = report
+        .lines()
+        .find(|line| line.starts_with("heap allocations: "))
+        .unwrap_or_else(|| panic!("no heap allocation line in:\n{report}"));
+    let mut counts = line
+        .trim_start_matches("heap allocations: ")
+        .split(|character: char| !character.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse::<u64>().unwrap());
+    let (allocations, bytes) = (counts.next().unwrap(), counts.next().unwrap());
+    assert!(allocations < 1_000_000, "{allocations} allocations");
+    assert!(bytes < 50_000_000, "{bytes} bytes");
+}

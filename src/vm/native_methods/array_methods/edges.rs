@@ -36,8 +36,8 @@ impl VirtualMachine {
                         position,
                     ));
                 }
-                let elements = array_rc.borrow().to_vec();
                 let Some(argument) = arguments.first() else {
+                    let elements = array_rc.borrow();
                     let element = match method_name {
                         "first" => elements.first(),
                         _ => elements.last(),
@@ -61,6 +61,7 @@ impl VirtualMachine {
                         position,
                     ));
                 }
+                let elements = array_rc.borrow();
                 let count = (count as usize).min(elements.len());
                 let taken = match method_name {
                     "first" => elements[..count].to_vec(),

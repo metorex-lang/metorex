@@ -99,3 +99,21 @@ fn a_block_literal_runs_again_after_locals_are_first_assigned_below_it() {
     let output = run_example("blocks/block_literal_after_new_locals.rb");
     assert_eq!(output, "[[0, 1, 2], 2, 2]\n");
 }
+
+#[test]
+fn a_block_reads_and_writes_its_parameters_and_closed_over_locals_alike_on_every_call() {
+    let output = run_example("blocks/closed_over_and_parameters.rb");
+    assert_eq!(
+        output,
+        concat!(
+            "6\n:outer\n38\n6\n8\n7\n[10, 1, 20, 2]\nnil\n1\n5\n:called\n",
+            "[[:a, 1], [:b, 2]]\n[1, 0, 9]\n3\n3\n5\n3\n[1, 2]\n6\n"
+        )
+    );
+}
+
+#[test]
+fn a_block_with_a_call_of_300_arguments_reads_its_parameter_and_closed_over_local() {
+    let output = run_example("blocks/block_with_a_wide_call.rb");
+    assert_eq!(output, "90303\n");
+}

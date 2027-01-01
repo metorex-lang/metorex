@@ -86,9 +86,7 @@ impl VirtualMachine {
         }
         .entered_at(position.line as usize, position.column as usize)
         .nested_in_a_block(depth)
-        .written_in_scope(block.written_in.clone())
-        .owned_by(block.defining_owner.clone())
-        .owned_by_class(block.defining_class.clone())
+        .scoped(block.frame_scoping())
         .with_source_file(self.frames_file());
         // The body runs in the file the block was written in, which is what a
         // backtrace entry for a call made from here has to name.
@@ -198,11 +196,7 @@ impl VirtualMachine {
             // `redo` runs the block's body again over the same arguments.
             'again: loop {
                 {
-                    let ran = self.run_compiled_unit(
-                        Some(&block.unit),
-                        block.body(),
-                        crate::vm::units::UnitKind::Plain,
-                    );
+                    let ran = self.run_block_unit(block);
                     let flow = match ran {
                         // A `redo` inside a `begin` that has an ensure clause
                         // arrives as an unwinding signal once the clause ran.
@@ -391,9 +385,7 @@ impl VirtualMachine {
         }
         .entered_at(position.line as usize, position.column as usize)
         .nested_in_a_block(depth)
-        .written_in_scope(block.written_in.clone())
-        .owned_by(block.defining_owner.clone())
-        .owned_by_class(block.defining_class.clone())
+        .scoped(block.frame_scoping())
         .with_source_file(self.frames_file());
         self.call_stack_push(frame);
         self.environment_mut()
@@ -435,11 +427,7 @@ impl VirtualMachine {
                     // which are already bound in this scope.
                     loop {
                         {
-                            let ran = self.run_compiled_unit(
-                                Some(&block.unit),
-                                block.body(),
-                                crate::vm::units::UnitKind::Plain,
-                            );
+                            let ran = self.run_block_unit(block);
                             let flow = match ran {
                                 Err(MetorexError::BlockRedo { .. }) => continue,
                                 // A `break` raised by a C function called from

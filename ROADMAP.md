@@ -413,8 +413,15 @@ The README's table has 86 rows. Metorex is slower than CRuby on 85 of them, with
     - [x] A range slice holds the source's elements with its start and end, either array copies its own range before its first write, and the collector walks shared elements once
       - Acceptance: the parent's acceptance
     - Measured: hexapdf runs in 14.75s at 17.8× CRuby, from 17.82s at 20.5×, and peaks at 863 MB, from about 5 GB
-  - [ ] An Array method that reads its elements while calling back into Ruby, as `each`, `map`, `first(n)`, and `select` do, reads them through storage shared with the array rather than a copy of every element
-    - Acceptance: an example calling `each`, `map`, `select`, and `first(2)` on a 100,000-element array 300 times each prints what CRuby prints and allocates under 50 MB in all
+  - [x] A block called once per element makes no heap allocation per call, and reads its parameters and the locals it closed over without looking their names up, and `first(n)` and `last(n)` copy only the elements they answer
+    - Acceptance: `tests/_examples/array_methods/walks_without_copying.rb`, which calls a block that adds to a closed-over local 600,000 times and takes `first(2)` and `last(2)` of a 100,000-element array 300 times each, prints what CRuby prints and makes under 1,000,000 heap allocations and under 50 MB in all
+    - [x] `first(n)` and `last(n)` read the array after coercing the count and copy only the elements they answer
+      - Acceptance: `first(2)` and `last(2)` of a 100,000-element array 300 times each allocate under 50 MB in all
+    - [x] A block call keeps its frame's scope fields without a box of their own, and `each`, `map`, and `select` hand the block its element without a list per call
+      - Acceptance: the full suite passes, and a block call from `each` makes no heap allocation
+    - [x] A block body holds its parameters and the closed-over locals it assigns by place, with the cell of each closed-over local found once per block rather than by name on each call
+      - Acceptance: the parent's acceptance, and `Captures::get_index_of` and `Environment::get` are absent below the block in the example's profile
+    - Measured: a block adding to a closed-over local runs 30 million calls in 5.4s, from 6.9s, with no heap allocation per call, from two. hexapdf runs at 16.7× CRuby, from 17.8×, and grape at 24.1×, from about 25×
 - [ ] Rails: activerecord, erubi-rails, railsbench, lobsters, and shipit take no more than CRuby's time and peak at no more than CRuby's
   - [x] With a profiler's job registered, a statement writes for `rb_profile_frames` only the frames that changed since the last one, and the line of each, without making a name, a path, or a definition line for a frame written before, and a call-stack entry reads its call line without parsing it
     - Acceptance: `tests/_examples/c_extensions/c_profiling.rb` prints what it printed, and `write_running_frame` makes no frame names, paths, or definition lines for depths below the first changed one

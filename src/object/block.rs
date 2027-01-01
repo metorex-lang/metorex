@@ -199,6 +199,13 @@ pub struct BlockOrigin {
     /// The refinements in force where the block was written, which its body
     /// sees wherever it runs. None when no `using` was in force there.
     pub captured_refinements: Option<Rc<Vec<crate::vm::core::RefinementEntry>>>,
+    /// What the frames the block runs in carry of where it was written,
+    /// made the first time one is entered.
+    pub(crate) frame_scoping: std::cell::OnceCell<Option<Rc<crate::vm::call_frame::Scoping>>>,
+    /// Where among the names a block closed over each local its body
+    /// assigns sits, with the identity of those names, found the first time
+    /// the body runs with them.
+    pub(crate) closed_over_places: crate::vm::units::ClosedOverPlaces,
 }
 
 impl std::ops::Deref for BlockStatement {
@@ -271,7 +278,22 @@ impl BlockOrigin {
             written_within: no_places(),
             unit: Default::default(),
             captured_refinements: None,
+            frame_scoping: Default::default(),
+            closed_over_places: Default::default(),
         }
+    }
+
+    /// What a frame running the block carries of where it was written.
+    pub(crate) fn frame_scoping(&self) -> Option<Rc<crate::vm::call_frame::Scoping>> {
+        self.frame_scoping
+            .get_or_init(|| {
+                crate::vm::CallFrame::block_scoping(
+                    self.written_in.as_ref(),
+                    self.defining_owner.as_ref(),
+                    self.defining_class.as_ref(),
+                )
+            })
+            .clone()
     }
 }
 

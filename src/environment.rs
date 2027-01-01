@@ -452,6 +452,59 @@ impl Environment {
         self.read_captures(|captured, _| read(captured))
     }
 
+    /// The identity of the names the body execution stands in closed over,
+    /// with where among them each of `names` sits that the body does not
+    /// bind itself.
+    pub fn closed_over_places<'name>(
+        &self,
+        names: impl Iterator<Item = &'name str>,
+    ) -> Option<(u64, Rc<[Option<u32>]>)> {
+        self.read_captures(|captured, binds| {
+            let places = names
+                .map(|name| {
+                    (!binds(name))
+                        .then(|| captured.get_index_of(name))
+                        .flatten()
+                        .map(|at| at as u32)
+                })
+                .collect();
+            Some((captured.identity(), places))
+        })
+    }
+
+    /// The identity of the names the body execution stands in closed over,
+    /// with the cell at each of `places` that holds no method, function,
+    /// class, or module, handed to `found` with the place's index.
+    pub fn closed_over_cells(
+        &self,
+        places: &[Option<u32>],
+        mut found: impl FnMut(usize, Rc<RefCell<Object>>),
+    ) -> Option<u64> {
+        self.read_captured(|captured| {
+            for (index, place) in places.iter().enumerate() {
+                let Some((_, cell)) = place.and_then(|at| captured.get_index(at as usize)) else {
+                    continue;
+                };
+                if !crate::scope::names_a_definition(&cell.borrow()) {
+                    found(index, Rc::clone(cell));
+                }
+            }
+            Some(captured.identity())
+        })
+    }
+
+    /// The cell the body execution stands in binds `name` to itself, when
+    /// it holds no method, function, class, or module.
+    pub fn bound_cell(&self, name: &str) -> Option<Rc<RefCell<Object>>> {
+        let binds = match self.bare_frame() {
+            Some(frame) => frame.binds(name) && !frame.binds_apart(name),
+            None => self.current_scope_ref().borrow().holds_variable(name),
+        };
+        let cell = self.get_ref(name).filter(|_| binds)?;
+        let holds_a_definition = crate::scope::names_a_definition(&cell.borrow());
+        (!holds_a_definition).then_some(cell)
+    }
+
     /// `read` of the names the body execution stands in closed over, with
     /// whether that body binds a name itself.
     fn read_captures<T>(
@@ -650,13 +703,13 @@ impl Environment {
     /// Bind each of a block's `names` to the value in its place among
     /// `values`, as `define_named` binds them. Only a block's body runs in
     /// a bare frame when its parameters are bound.
-    pub fn bind_block_parameters(&mut self, names: &[String], values: Vec<Object>) {
+    pub fn bind_block_parameters(&mut self, names: &[String], values: &mut Vec<Object>) {
         if let Some((frame, spares)) = self.bare_frame_mut() {
             frame.bind_block_parameters(names, values, spares);
             return;
         }
         let mut scope = self.current_scope_ref().borrow_mut();
-        for (name, value) in names.iter().zip(values) {
+        for (name, value) in names.iter().zip(values.drain(..)) {
             scope.define_named(name, value);
         }
     }

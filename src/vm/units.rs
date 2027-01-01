@@ -98,6 +98,10 @@ pub fn compile(body: &[Statement], kind: UnitKind) -> Compiled {
     compile_with_parameters(body, kind, &[], LocalsInRegisters::None)
 }
 
+/// Where among the names a block closed over each local its body assigns
+/// sits, by slot, with the identity of those names.
+pub(crate) type ClosedOverPlaces = RefCell<Option<(u64, Rc<[Option<u32>]>)>>;
+
 /// Which of a method body's locals may be held in registers when nothing
 /// reads one by name.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -214,6 +218,37 @@ impl crate::vm::VirtualMachine {
             return self.run_statements_alone(body);
         }
         self.run_compiled(&compiled, || first_position(body))
+    }
+
+    /// Run `block`'s body through what it compiled to, as
+    /// `run_compiled_unit` does, with its parameters bound by name read as
+    /// locals, and those and the locals the block closed over that the body
+    /// assigns read and written through their cells from the start.
+    pub(crate) fn run_block_unit(
+        &mut self,
+        block: &crate::object::BlockStatement,
+    ) -> Result<ControlFlow, MetorexError> {
+        use crate::callable::Callable;
+        let compiled = block.unit.compiled(|| {
+            let parameters: Vec<String> = block
+                .binding_parameters()
+                .iter()
+                .filter(|name| crate::vm::block_execution::parameters::is_plain_name(name))
+                .cloned()
+                .collect();
+            self.compile_body_with_parameters(
+                block.body(),
+                UnitKind::Plain,
+                &parameters,
+                LocalsInRegisters::None,
+            )
+        });
+        match &*compiled {
+            Compiled::Unit(unit) => self.run_block_unit_flow(unit, &block.closed_over_places),
+            Compiled::Refused(_) => {
+                self.run_compiled_unit(Some(&block.unit), block.body(), UnitKind::Plain)
+            }
+        }
     }
 
     /// Run each of `body`'s statements alone, in turn, answering how the

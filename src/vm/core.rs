@@ -744,6 +744,9 @@ pub struct VirtualMachine {
     /// Emptied run states, kept for the next units run to fill again rather
     /// than allocate.
     pub(crate) spare_run_states: Vec<crate::vm::bytecode_runner::RunState>,
+    /// Emptied argument lists a block was handed and bound one to one,
+    /// kept for the next block call to fill rather than allocate.
+    pub(crate) spare_block_arguments: Vec<Vec<Object>>,
     /// `frames_file` for code that names no source file, made for the
     /// current file and dropped when the current file or its reported
     /// spelling changes.
@@ -1124,6 +1127,7 @@ impl VirtualMachine {
             spare_refinement_scopes: Vec::new(),
             spare_registers: Vec::new(),
             spare_run_states: Vec::new(),
+            spare_block_arguments: Vec::new(),
             frames_path_held: None,
             def_scope_stack: Vec::new(),
             patterns_built_once: std::collections::HashMap::new(),

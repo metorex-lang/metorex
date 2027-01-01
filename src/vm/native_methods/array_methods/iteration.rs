@@ -47,7 +47,7 @@ impl VirtualMachine {
                 let mut index = 0;
                 while let Some(element) = element_at(array_rc, index) {
                     index += 1;
-                    let args = vec![element];
+                    let args = self.block_arguments_of(element);
                     match self.execute_block_with_control_flow(block, args, position)? {
                         crate::vm::ControlFlow::Next
                         | crate::vm::ControlFlow::Value(_)
@@ -104,7 +104,8 @@ impl VirtualMachine {
                 let mut index = 0;
                 while let Some(element) = element_at(array_rc, index) {
                     index += 1;
-                    let value = self.execute_block_callable(block, vec![element], position)?;
+                    let arguments = self.block_arguments_of(element);
+                    let value = self.execute_block_callable(block, arguments, position)?;
                     results.push(value);
                 }
                 Ok(Some(Object::array(results)))
@@ -140,8 +141,8 @@ impl VirtualMachine {
                 let mut index = 0;
                 while let Some(element) = element_at(array_rc, index) {
                     index += 1;
-                    let value =
-                        self.execute_block_callable(block, vec![element.clone()], position)?;
+                    let arguments = self.block_arguments_of(element.clone());
+                    let value = self.execute_block_callable(block, arguments, position)?;
                     let is_truthy = !matches!(value.view(), View::Bool(false) | View::Nil);
                     if is_truthy != reject {
                         results.push(element);

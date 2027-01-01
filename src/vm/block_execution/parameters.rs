@@ -143,6 +143,31 @@ pub(crate) fn bind_group_names(
 /// Bind a running block's `params` to `arguments`, into the block's frame
 /// when each takes the argument in its place.
 #[inline(always)]
+/// Bind each of `arguments` to the parameter in its place, keeping the
+/// emptied list for the next block call.
+fn bind_one_to_one(vm: &mut VirtualMachine, params: &[String], mut arguments: Vec<Object>) {
+    vm.environment_mut()
+        .bind_block_parameters(params, &mut arguments);
+    vm.pending_block = None;
+    if vm.spare_block_arguments.len() < SPARE_BLOCK_ARGUMENT_LISTS {
+        arguments.clear();
+        vm.spare_block_arguments.push(arguments);
+    }
+}
+
+/// How many emptied argument lists the machine keeps for block calls.
+const SPARE_BLOCK_ARGUMENT_LISTS: usize = 16;
+
+impl VirtualMachine {
+    /// A list holding `element` alone, to hand a block, from the lists
+    /// earlier block calls emptied when there is one.
+    pub(crate) fn block_arguments_of(&mut self, element: Object) -> Vec<Object> {
+        let mut arguments = self.spare_block_arguments.pop().unwrap_or_default();
+        arguments.push(element);
+        arguments
+    }
+}
+
 pub(crate) fn bind_block_arguments(
     vm: &mut VirtualMachine,
     params: &[String],
@@ -150,9 +175,7 @@ pub(crate) fn bind_block_arguments(
     arguments: Vec<Object>,
 ) -> Result<(), MetorexError> {
     if binds_one_to_one(params, defaults, &arguments) {
-        vm.environment_mut()
-            .bind_block_parameters(params, arguments);
-        vm.pending_block = None;
+        bind_one_to_one(vm, params, arguments);
         return Ok(());
     }
     bind_block_params(vm, params, defaults, arguments, Position::new(0, 0, 0))
@@ -166,9 +189,7 @@ pub(crate) fn bind_block_params(
     position: Position,
 ) -> Result<(), MetorexError> {
     if binds_one_to_one(params, defaults, &arguments) {
-        vm.environment_mut()
-            .bind_block_parameters(params, arguments);
-        vm.pending_block = None;
+        bind_one_to_one(vm, params, arguments);
         return Ok(());
     }
     // A keyword declared without a default has to be given, and a call that
@@ -451,7 +472,7 @@ fn bind_positional_params(
 
 /// Whether a block parameter is a plain name, rather than a group, a splat,
 /// or the name an implicit or numbered parameter binds.
-fn is_plain_name(param: &str) -> bool {
+pub(crate) fn is_plain_name(param: &str) -> bool {
     !param.is_empty()
         && param
             .chars()

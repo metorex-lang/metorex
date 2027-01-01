@@ -7,7 +7,7 @@ mod begin_rescue;
 mod block_execution;
 pub(crate) mod block_reuse;
 pub(crate) mod bytecode_runner;
-mod call_frame;
+pub(crate) mod call_frame;
 pub(crate) mod capi;
 mod class_execution;
 mod control_flow;

@@ -153,6 +153,69 @@ impl VirtualMachine {
         ran
     }
 
+    /// Run a block body compiled to `unit`, as `run_unit_flow` does, with
+    /// each local it assigns that the block closed over held in its slot
+    /// from the start, and each other local it assigns reserved in the
+    /// scope first. A parameter the body reads as a local is held in its
+    /// slot from the start too.
+    pub(crate) fn run_block_unit_flow(
+        &mut self,
+        unit: &Unit,
+        kept_places: &crate::vm::units::ClosedOverPlaces,
+    ) -> Result<ControlFlow, MetorexError> {
+        let mut state = self.spare_run_states.pop().unwrap_or_default();
+        state.cells.resize(unit.locals.len(), None);
+        state.unhoisted.resize(unit.locals.len(), 0);
+        state.errors.resize_with(unit.error_slots, || None);
+        let depth = self.environment().current_depth() + 1;
+        let assigned = unit.parameter_slots_from.unwrap_or(unit.locals.len());
+        if assigned > 0 {
+            let kept = kept_places.borrow().clone();
+            let seeded = |places: &[Option<u32>], state: &mut RunState| {
+                self.environment().closed_over_cells(places, |slot, cell| {
+                    state.cells[slot] = Some(cell);
+                    state.unhoisted[slot] = depth;
+                })
+            };
+            let seeded_with = kept.and_then(|(identity, places)| {
+                (seeded(&places, &mut state) == Some(identity)).then_some(())
+            });
+            if seeded_with.is_none() {
+                state.cells[..assigned].fill(None);
+                state.unhoisted[..assigned].fill(0);
+                let found = self
+                    .environment()
+                    .closed_over_places(unit.locals[..assigned].iter().map(|local| &*local.text));
+                if let Some((_, places)) = &found {
+                    seeded(places, &mut state);
+                }
+                *kept_places.borrow_mut() = found;
+            }
+            for (slot, local) in unit.locals[..assigned].iter().enumerate() {
+                if state.cells[slot].is_none()
+                    && self
+                        .environment()
+                        .assignment_introduces_a_local(&local.text)
+                {
+                    self.environment_mut().hoist(&local.text);
+                }
+            }
+        }
+        for (slot, local) in unit.locals.iter().enumerate().skip(assigned) {
+            state.cells[slot] = self.environment().bound_cell(&local.text);
+        }
+        let ran = self.run_unit_flow_with(unit, &mut state);
+        state.cells.clear();
+        state.unhoisted.clear();
+        state.arguments.clear();
+        state.routes.clear();
+        state.errors.clear();
+        if self.spare_run_states.len() < SPARE_REGISTER_LISTS {
+            self.spare_run_states.push(state);
+        }
+        ran
+    }
+
     /// Run the body of a method entered plainly, compiled to `unit`, as
     /// `run_unit_flow` does, with the run state, the registers, and the
     /// statement mark a continuation jumps back to taken once for the call.

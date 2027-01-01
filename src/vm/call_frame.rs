@@ -76,7 +76,7 @@ pub struct CallFrame {
     block_depth: u32,
     /// Where the code a frame other than a plain call's was written, when
     /// it says.
-    scoping: Option<Box<Scoping>>,
+    scoping: Option<Rc<Scoping>>,
     /// The scope that was current when the frame was pushed.
     entering_scope: Option<crate::environment::Standing>,
     /// What the running-code record of a plain method entered without one
@@ -87,7 +87,7 @@ pub struct CallFrame {
 /// Where the code a frame runs was written, which a block frame and some
 /// others carry and a plain call's frame reads from its method.
 #[derive(Debug, Clone, Default)]
-struct Scoping {
+pub(crate) struct Scoping {
     /// The scope the block this frame runs was written in, for a block frame.
     written_in: Option<Rc<str>>,
     /// The class path of the module the running method was defined in, for
@@ -210,12 +210,35 @@ impl CallFrame {
     /// the scoping only for a value to hold.
     fn set_scoping<T>(&mut self, value: Option<T>, field: fn(&mut Scoping) -> &mut Option<T>) {
         match (&mut self.scoping, value) {
-            (Some(scoping), value) => *field(scoping) = value,
+            (Some(scoping), value) => *field(Rc::make_mut(scoping)) = value,
             (None, None) => {}
             (scoping @ None, Some(value)) => {
-                *field(scoping.get_or_insert_with(Box::default)) = Some(value);
+                *field(Rc::make_mut(scoping.get_or_insert_with(Rc::default))) = Some(value);
             }
         }
+    }
+
+    /// The scoping a frame for a block with these places would carry,
+    /// made once for the block's frames to share.
+    pub(crate) fn block_scoping(
+        written_in: Option<&Rc<str>>,
+        owner_path: Option<&Rc<str>>,
+        owner_class: Option<&Rc<crate::class::Class>>,
+    ) -> Option<Rc<Scoping>> {
+        (written_in.is_some() || owner_path.is_some() || owner_class.is_some()).then(|| {
+            Rc::new(Scoping {
+                written_in: written_in.cloned(),
+                owner_path: owner_path.cloned(),
+                owner_class: owner_class.cloned(),
+                label: None,
+            })
+        })
+    }
+
+    /// Carry `scoping` as the frame's, in place of what it held.
+    pub(crate) fn scoped(mut self, scoping: Option<Rc<Scoping>>) -> Self {
+        self.scoping = scoping;
+        self
     }
 
     /// Name the frame in backtraces by `label` when there is one.
