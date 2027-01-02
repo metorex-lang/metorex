@@ -231,7 +231,10 @@ fn a_lean_body_takes_keywords_in_any_order_names_itself_in_a_backtrace_and_retur
                 [\"divided by 0\", \"Sums#divide\"]\n\
                 10\n\
                 [[:through, 10]]\n\
-                42\n";
+                42\n\
+                \"Sums.halve\"\n\
+                4\n\
+                [[:through, 4]]\n";
     assert_eq!(interpreted, pass.repeat(2));
     assert_eq!(compiled, interpreted);
 }

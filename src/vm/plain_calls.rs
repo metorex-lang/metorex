@@ -8,8 +8,8 @@
 
 use super::call_frame::{UnrecordedBody, line_opened_on};
 use super::method_execution::{
-    backs_a_core_value, frame_names_for, known_native_miss, native_answer_follows_class,
-    of_the_core_library, returned_to,
+    backs_a_core_value, frame_names_for, known_native_miss, native_miss_class, of_the_core_library,
+    returned_to,
 };
 use super::param_binding::{PassedKeywords, bind_params};
 use super::utils::position_to_location;
@@ -25,8 +25,9 @@ use std::rc::Rc;
 
 /// Whether what `method` is lets a call of it enter plainly, whatever it is
 /// called with: a body written in the program, outside the core library,
-/// taking positional parameters, optional ones included, and keyword
-/// parameters, with no default assigning a local, and carrying
+/// taking positional parameters, optional ones included, keyword
+/// parameters, and a block parameter, with no default assigning a local,
+/// and carrying
 /// nothing a block, an alias, or a bound `Method` gives it.
 fn plain(method: &Method) -> bool {
     plain_refusal(method).is_none()
@@ -64,7 +65,6 @@ fn plain_refusal(method: &Method) -> Option<&'static str> {
             "default assigning a local",
         ),
         (signature.variadic_param.is_some(), "rest parameter"),
-        (signature.block_parameter.is_some(), "block parameter"),
         (
             signature.keyword_rest_parameter.is_some(),
             "keyword rest parameter",
@@ -97,14 +97,15 @@ const NOT_PLAIN: &str = "not plain";
 
 /// Why the native methods were not known to leave a call on `receiver`,
 /// found on `class`, unanswered.
-fn native_answer_refusal(class: &Rc<Class>, receiver: &Object) -> &'static str {
-    if !matches!(receiver.view(), View::Instance(_)) {
-        return "native method may answer: not an instance";
+fn native_answer_refusal(receiver: &Object) -> &'static str {
+    match receiver.view() {
+        View::Class(_) | View::Module(_) => "native method may answer: no miss recorded",
+        View::Instance(_) if native_miss_class(receiver).is_none() => {
+            "native method may answer: methods of its own"
+        }
+        View::Instance(_) => "native method may answer: no miss recorded",
+        _ => "native method may answer: not an instance",
     }
-    if !native_answer_follows_class(class, receiver) {
-        return "native method may answer: found on another class or a singleton";
-    }
-    "native method may answer: no miss recorded"
 }
 
 /// The refusal `plain_entry_refusal` answers when a native method may
@@ -117,13 +118,15 @@ fn made_from_a_block(method: &Method) -> bool {
 }
 
 /// Whether a body `define_method` was handed, compiled to `unit`, enters
-/// plainly: it holds its parameters in registers, takes no keywords, makes
+/// plainly: it holds its parameters in registers, takes no keywords and no
+/// block parameter, makes
 /// no call by name, and neither defines, assigns a constant, yields, calls
 /// `super`, nor redoes, each of which reads the frame the block was
 /// written in.
 fn block_body_enters_plainly(method: &Method, unit: &Unit) -> bool {
     let form = unit.plain_form();
     method.signature.keyword_parameters.is_empty()
+        && method.signature.block_parameter.is_none()
         && form
             .local_registers
             .as_ref()
@@ -150,19 +153,18 @@ fn stands_on_a_plain_object(receiver: &Object, object_class: &Rc<Class>) -> bool
 }
 
 impl VirtualMachine {
-    /// Whether this call of `method`, found on `class` for `receiver`, can
+    /// Whether this call of `method` on `receiver` can
     /// enter plainly: nothing watches calls, no refinement is active, the
     /// native methods have no answer for it, and the arguments
     /// fill its parameters as they are.
     pub(super) fn enters_plainly(
         &self,
-        class: &Rc<Class>,
         method: &Method,
         receiver: &Object,
         arguments: &[Object],
         passed: Option<&PassedKeywords>,
     ) -> bool {
-        self.plain_entry_refusal(class, method, receiver, arguments, passed)
+        self.plain_entry_refusal(method, receiver, arguments, passed)
             .is_none()
     }
 
@@ -170,7 +172,6 @@ impl VirtualMachine {
     /// report it under, or None when nothing does.
     pub(super) fn plain_entry_refusal(
         &self,
-        class: &Rc<Class>,
         method: &Method,
         receiver: &Object,
         arguments: &[Object],
@@ -208,13 +209,7 @@ impl VirtualMachine {
             return Some("trace or coverage");
         }
         if !stands_on_a_plain_object(receiver, &self.object_class)
-            && !known_native_miss(
-                class,
-                method,
-                None,
-                crate::class::method_state(),
-                native_answer_follows_class(class, receiver),
-            )
+            && !known_native_miss(method, receiver, crate::class::method_state())
             && !(method.body.opens_in_the_program() && backs_a_core_value(receiver))
         {
             return Some(NATIVE_MAY_ANSWER);
@@ -226,16 +221,15 @@ impl VirtualMachine {
     /// the counters report it under.
     pub(super) fn general_entry_reason(
         &self,
-        class: &Rc<Class>,
         method: &Method,
         receiver: &Object,
         arguments: &[Object],
         passed: Option<&PassedKeywords>,
     ) -> &'static str {
-        let refusal = self.plain_entry_refusal(class, method, receiver, arguments, passed);
+        let refusal = self.plain_entry_refusal(method, receiver, arguments, passed);
         match refusal.expect("a call taking the general entry was refused the plain one") {
             NOT_PLAIN => plain_refusal(method).unwrap_or("block body"),
-            NATIVE_MAY_ANSWER => native_answer_refusal(class, receiver),
+            NATIVE_MAY_ANSWER => native_answer_refusal(receiver),
             reason => reason,
         }
     }
@@ -316,7 +310,8 @@ impl VirtualMachine {
             native_calls_before: std::mem::take(&mut self.native_calls_running),
         };
         let frame_file = self.frames_file();
-        let mut frame = CallFrame::method_named_later(Rc::clone(&method), class)
+        let on_a_module = made_on_a_module(&receiver);
+        let mut frame = CallFrame::method_named_later(Rc::clone(&method), class, on_a_module)
             .entered_at(position.line as usize, position.column as usize)
             .with_source_file(frame_file)
             .unrecorded(Some(unrecorded));
@@ -324,6 +319,7 @@ impl VirtualMachine {
         self.call_stack.push(frame);
         let compiled = self.method_compiled(&method);
         let block = self.pending_block.take().filter(|_| !from_a_block);
+        let bound_block = bound_block(&method, &block);
         let layout = match compiled {
             Compiled::Unit(unit) => unit.frame_layout.as_ref(),
             Compiled::Refused(_) => None,
@@ -346,9 +342,19 @@ impl VirtualMachine {
                     .enumerate()
                     .all(|(at, source)| *source == Some(at)) =>
             {
-                self.run_with_keywords_declared_order(&method, compiled, &arguments, passed)
+                self.run_with_keywords_declared_order(
+                    &method,
+                    compiled,
+                    &arguments,
+                    passed,
+                    bound_block,
+                )
             }
-            _ => self.run_plain_method_body(&method, compiled, &arguments),
+            _ => {
+                let mut arguments = arguments;
+                arguments.extend(bound_block);
+                self.run_plain_method_body(&method, compiled, &arguments)
+            }
         };
         if let Err(error) = &result {
             self.trace_error_leaving_frame(error);
@@ -437,16 +443,13 @@ impl VirtualMachine {
         let Ok(value) = &result else {
             return result;
         };
-        let class = self
-            .call_stack
-            .last()
-            .and_then(CallFrame::plain_class)
-            .cloned()
-            .expect("a lean call's entry");
+        let frame = self.call_stack.last().expect("a lean call's entry");
+        let on_a_module = frame.plain_on_a_module();
+        let class = frame.plain_class().cloned().expect("a lean call's entry");
         match self.fire_method_event(
             "return",
             crate::vm::tracepoint::TracedMethod {
-                name: &frame_names_for(method, &class, &method.name, false).0,
+                name: &frame_names_for(method, &class, &method.name, on_a_module).0,
                 method,
                 found_on: &class,
                 receiver: &receiver,
@@ -461,17 +464,19 @@ impl VirtualMachine {
 
     /// Run `method`'s body with the keywords `passed` names written into
     /// the registers after the positional arguments, in the order the
-    /// method declares them.
+    /// method declares them, and the block its block parameter binds, when
+    /// it declares one, after them.
     fn run_with_keywords_declared_order(
         &mut self,
         method: &Method,
         compiled: &Compiled,
         arguments: &[Object],
         passed: &PassedKeywords,
+        bound_block: Option<Object>,
     ) -> Result<Object, MetorexError> {
         let positional_end = arguments.len() - passed.count;
         let keywords = &arguments[positional_end..];
-        let mut declared = Vec::with_capacity(arguments.len());
+        let mut declared = Vec::with_capacity(arguments.len() + 1);
         declared.extend_from_slice(&arguments[..positional_end]);
         declared.extend(
             passed
@@ -480,6 +485,7 @@ impl VirtualMachine {
                 .flatten()
                 .map(|at| keywords[*at].clone()),
         );
+        declared.extend(bound_block);
         self.run_plain_method_body(method, compiled, &declared)
     }
 
@@ -521,10 +527,12 @@ impl VirtualMachine {
             );
         }
         let frame_file = self.frames_file();
-        let mut frame = CallFrame::method_named_later(Rc::clone(&method), Rc::clone(&class))
-            .entered_at(position.line as usize, position.column as usize)
-            .with_source_file(frame_file)
-            .unrecorded(unrecorded);
+        let on_a_module = made_on_a_module(&receiver);
+        let mut frame =
+            CallFrame::method_named_later(Rc::clone(&method), Rc::clone(&class), on_a_module)
+                .entered_at(position.line as usize, position.column as usize)
+                .with_source_file(frame_file)
+                .unrecorded(unrecorded);
         frame.entered_from(self.environment.standing());
         self.call_stack.push(frame);
         if unrecorded.is_none() {
@@ -538,7 +546,7 @@ impl VirtualMachine {
             && let Err(error) = self.fire_method_event(
                 "return",
                 crate::vm::tracepoint::TracedMethod {
-                    name: &frame_names_for(&method, &class, &method.name, false).0,
+                    name: &frame_names_for(&method, &class, &method.name, on_a_module).0,
                     method: &method,
                     found_on: &class,
                     receiver: traced_receiver,
@@ -575,7 +583,7 @@ impl VirtualMachine {
         self.user_def_nesting = self.user_def_nesting.saturating_sub(1);
         let finished = result.map_err(|error| {
             error.with_stack_frame(StackFrame::new(
-                frame_names_for(&method, &class, &method.name, false)
+                frame_names_for(&method, &class, &method.name, on_a_module)
                     .1
                     .to_string(),
                 position_to_location(position),
@@ -646,6 +654,7 @@ impl VirtualMachine {
         // block was written in.
         let from_a_block = entry.from_a_block;
         let block = self.pending_block.take().filter(|_| !from_a_block);
+        let bound_block = bound_block(method, &block);
         let layout = match compiled {
             Compiled::Unit(unit) => unit.frame_layout.as_ref(),
             Compiled::Refused(_) => None,
@@ -707,25 +716,21 @@ impl VirtualMachine {
                 bind_params(self, &method.parameters, positional, &[], &[], &None)?;
             }
             if keywords_in_registers && let Some(passed) = &passed {
-                let keywords = &arguments[positional_end..];
                 let in_declared_order = passed
                     .sources
                     .iter()
                     .enumerate()
                     .all(|(at, source)| *source == Some(at));
-                if in_declared_order {
+                if in_declared_order && bound_block.is_none() {
                     return self.run_plain_method_body(method, compiled, &arguments);
                 }
-                let mut declared = Vec::with_capacity(arguments.len());
-                declared.extend_from_slice(positional);
-                declared.extend(
-                    passed
-                        .sources
-                        .iter()
-                        .flatten()
-                        .map(|at| keywords[*at].clone()),
+                return self.run_with_keywords_declared_order(
+                    method,
+                    compiled,
+                    &arguments,
+                    passed,
+                    bound_block,
                 );
-                return self.run_plain_method_body(method, compiled, &declared);
             }
             if let Some(passed) = &passed {
                 self.bind_passed_keywords(
@@ -734,6 +739,15 @@ impl VirtualMachine {
                     &arguments[positional_end..],
                 )
                 .map_err(|error| self.keyword_error_in_callee(error, method))?;
+            }
+            if let (Some(name), Some(value)) = (&method.signature.block_parameter, bound_block) {
+                if in_registers && passed.is_none() {
+                    let mut with_block = Vec::with_capacity(positional.len() + 1);
+                    with_block.extend_from_slice(positional);
+                    with_block.push(value);
+                    return self.run_plain_method_body(method, compiled, &with_block);
+                }
+                self.environment_mut().define(name.clone(), value);
             }
             self.run_plain_method_body(method, compiled, positional)
         })();
@@ -769,6 +783,22 @@ impl VirtualMachine {
         }
         (returned_to(frame, result), traced_receiver)
     }
+}
+
+/// Whether a call on `receiver` is made on a class or module itself, which
+/// names its frame with a dot.
+fn made_on_a_module(receiver: &Object) -> bool {
+    matches!(receiver.view(), View::Class(_) | View::Module(_))
+}
+
+/// What `method`'s block parameter binds when it declares one: the call's
+/// block, or nil for a call without one.
+fn bound_block(method: &Method, block: &Option<Object>) -> Option<Object> {
+    method
+        .signature
+        .block_parameter
+        .is_some()
+        .then(|| block.clone().unwrap_or(Object::Nil))
 }
 
 /// The frame id a body run without one hands `returned_to`, which no `return`

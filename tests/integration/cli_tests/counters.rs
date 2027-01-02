@@ -351,7 +351,7 @@ fn counters_report_each_method_entered_without_the_plain_entry_by_reason() {
         "Account#fee, keywords in a Hash",
         "Account#label, argument count",
         "Account#label, keywords to a method declaring none",
-        "Account#label, native method may answer: found on another class or a singleton",
+        "Account#label, native method may answer: methods of its own",
         "NilClass#missing_value, native method may answer: not an instance",
     ];
     for label in expected {
@@ -363,6 +363,13 @@ fn counters_report_each_method_entered_without_the_plain_entry_by_reason() {
 fn a_call_filling_every_optional_parameter_takes_the_plain_entry() {
     let report = general_entries_report();
     assert!(!report.contains("Account#quote"), "{report}");
+}
+
+#[test]
+fn a_method_reached_by_super_on_a_module_and_a_class_method_take_the_plain_entry() {
+    let report = general_entries_report();
+    assert!(!report.contains("Stamped#stamp"), "{report}");
+    assert!(!report.contains("Account.open"), "{report}");
 }
 
 #[test]

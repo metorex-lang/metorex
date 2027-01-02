@@ -273,6 +273,32 @@ fn a_call_filling_every_optional_parameter_enters_plainly_and_one_leaving_a_defa
 }
 
 #[test]
+fn a_method_declaring_a_block_parameter_enters_plainly_and_binds_the_block_or_nil() {
+    let (printed, report) = run_counted("block_parameter_calls");
+    assert_eq!(
+        printed,
+        concat!(
+            "80\n",
+            "2\n",
+            "4\n",
+            "\"no missing\"\n",
+            "1\n",
+            "[NilClass, false]\n",
+            "[Proc, true]\n",
+            "13\n",
+            "11\n",
+            "30\n",
+            ":replaced\n",
+            "-4\n",
+            "2\n",
+            "\"wrong number of arguments (given 0, expected 1)\"\n",
+        )
+    );
+    assert!(!report.contains("Reader#read, "), "{report}");
+    assert!(!report.contains("Reader#scaled, "), "{report}");
+}
+
+#[test]
 fn a_symbol_answers_its_character_methods_and_the_object_methods_it_shares() {
     let (printed, _) = run_counted("symbol_character_calls");
     assert_eq!(

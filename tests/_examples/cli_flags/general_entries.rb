@@ -23,8 +23,17 @@ module Audited
   def audited = :audited
 end
 
+module Stamped
+  def stamp = :stamped
+end
+
 class Account
   include Audited
+  include Stamped
+
+  def self.open(balance) = new(balance)
+
+  def stamp = super
 end
 
 class NilClass
@@ -42,6 +51,8 @@ account = Account.new(10)
 3.times { account.label(currency: "USD") }
 3.times { account.fee(**{ rate: 2 }) }
 3.times { account.audited }
+3.times { account.stamp }
+3.times { Account.open(1) }
 3.times { nil.missing_value }
 ledger = Ledger.new
 3.times { ledger.total }

@@ -220,8 +220,8 @@ impl VirtualMachine {
             && let [named] = arguments.as_slice()
             && let View::Symbol(name) = named.view()
             && !self.any_refinement_active()
-            && let Some((class, method)) = self.lookup_method(&receiver, &name.as_str())
-            && let Some(answer) = self.sent_reader_answer(&class, &method, &receiver)
+            && let Some((_, method)) = self.lookup_method(&receiver, &name.as_str())
+            && let Some(answer) = self.sent_reader_answer(&method, &receiver)
         {
             return Ok(answer);
         }

@@ -174,12 +174,13 @@ impl VirtualMachine {
             Some(method) => method,
             None => {
                 let method = own_method_reached(site, &class)?;
-                self.note_native_miss_by_name(&class, &method, receiver);
+                self.note_native_miss_by_name(&method, receiver);
                 method
             }
         };
         let arguments = &registers[base + 1..base + 1 + site.argument_count];
-        let enters = self.enters_plainly(&class, &method, receiver, arguments, None)
+        let enters = self.enters_plainly(&method, receiver, arguments, None)
+            && method.signature.block_parameter.is_none()
             && method
                 .body_facts
                 .yields_only(|| match &*self.compiled_method(&method) {

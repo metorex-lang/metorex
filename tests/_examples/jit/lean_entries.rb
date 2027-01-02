@@ -12,6 +12,14 @@ class Sums
   end
 
   define_method(:doubled) { |value| value * 2 }
+
+  def self.halve(numerator, denominator)
+    numerator / denominator
+  end
+
+  def self.through(value)
+    yield value
+  end
 end
 
 sums = Sums.new
@@ -32,4 +40,13 @@ end
   trace.disable
   p returns
   p sums.doubled(21)
+  begin
+    Sums.halve(1, 0)
+  rescue ZeroDivisionError => error
+    p error.backtrace_locations[1].label
+  end
+  returns.clear
+  p Sums.through(3) { |value| trace.enable; value + 1 }
+  trace.disable
+  p returns
 end

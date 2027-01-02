@@ -54,6 +54,7 @@ enum Naming {
     Later {
         method: Rc<crate::object::Method>,
         class: Rc<crate::class::Class>,
+        on_a_module: bool,
         made: OnceCell<Box<(Rc<str>, FrameKind)>>,
     },
 }
@@ -149,16 +150,19 @@ impl CallFrame {
         }
     }
 
-    /// Create a frame for a call of `method` found on `class`, named the
-    /// first time a backtrace or anything else reads its name.
+    /// Create a frame for a call of `method` found on `class`, made on a
+    /// class or module itself when `on_a_module` says so, named the first
+    /// time a backtrace or anything else reads its name.
     pub fn method_named_later(
         method: Rc<crate::object::Method>,
         class: Rc<crate::class::Class>,
+        on_a_module: bool,
     ) -> Self {
         Self {
             naming: Naming::Later {
                 method,
                 class,
+                on_a_module,
                 made: OnceCell::new(),
             },
             location: None,
@@ -177,6 +181,7 @@ impl CallFrame {
             Naming::Later {
                 method,
                 class,
+                on_a_module,
                 made,
             } => {
                 let (name, kind) = &**made.get_or_init(|| {
@@ -184,7 +189,7 @@ impl CallFrame {
                         method,
                         class,
                         &method.name,
-                        false,
+                        *on_a_module,
                     );
                     Box::new((name, FrameKind::Method { callee, defined }))
                 });
@@ -316,6 +321,17 @@ impl CallFrame {
             Naming::Later { class, .. } => Some(class),
             Naming::Made(..) => None,
         }
+    }
+
+    /// Whether a plain call's frame was made on a class or module itself.
+    pub(crate) fn plain_on_a_module(&self) -> bool {
+        matches!(
+            self.naming,
+            Naming::Later {
+                on_a_module: true,
+                ..
+            }
+        )
     }
 
     /// Return the frame name.

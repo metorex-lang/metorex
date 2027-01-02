@@ -57,23 +57,18 @@ impl VirtualMachine {
                 .is_none_or(|written| written.filename.is_none());
         let answered = if traced_as_c {
             self.invoke_native_stub(class, method, receiver, arguments, position)
-        } else if self.enters_plainly(&class, &method, &receiver, &arguments, passed.as_ref()) {
+        } else if self.enters_plainly(&method, &receiver, &arguments, passed.as_ref()) {
             self.program_call_pending = false;
             self.enter_plain(class, method, receiver, arguments, passed, position)
         } else if arguments.is_empty()
             && passed.is_none()
-            && let Some(value) = self.sent_reader_answer(&class, &method, &receiver)
+            && let Some(value) = self.sent_reader_answer(&method, &receiver)
         {
             Ok(value)
         } else {
             if let Some((_, callee, _)) = &counted {
-                let reason = self.general_entry_reason(
-                    &class,
-                    &method,
-                    &receiver,
-                    &arguments,
-                    passed.as_ref(),
-                );
+                let reason =
+                    self.general_entry_reason(&method, &receiver, &arguments, passed.as_ref());
                 crate::vm::counters::count_general_entry(reason, callee);
             }
             self.invoke_method_unguarded(class, method, receiver, arguments, passed, position)
@@ -94,7 +89,7 @@ impl VirtualMachine {
         passed: Option<PassedKeywords>,
         position: Position,
     ) -> Result<Object, MetorexError> {
-        if self.enters_plainly(&class, &method, &receiver, &arguments, passed.as_ref()) {
+        if self.enters_plainly(&method, &receiver, &arguments, passed.as_ref()) {
             self.invoke_plain_method(class, method, receiver, arguments, passed, position)
         } else {
             self.invoke_method_passing(class, method, receiver, arguments, passed, position)
@@ -401,12 +396,7 @@ impl VirtualMachine {
     /// on `class`, is a reader of one instance variable that the native
     /// methods were already found to answer nothing for, while nothing
     /// watches calls run. None leaves the call to `invoke_method`.
-    pub(crate) fn sent_reader_answer(
-        &self,
-        class: &Rc<Class>,
-        method: &Method,
-        receiver: &Object,
-    ) -> Option<Object> {
+    pub(crate) fn sent_reader_answer(&self, method: &Method, receiver: &Object) -> Option<Object> {
         if method.is_undefined
             || method.provenance.c_function.is_some()
             || method.provenance.bound_self.is_some()
@@ -420,19 +410,7 @@ impl VirtualMachine {
         {
             return None;
         }
-        let called_on_module = match receiver.view() {
-            View::Class(held) | View::Module(held) => Some(Rc::clone(held)),
-            _ => None,
-        };
-        let follows_class = native_answer_follows_class(class, receiver);
-        let state = crate::class::method_state();
-        if !known_native_miss(
-            class,
-            method,
-            called_on_module.as_ref(),
-            state,
-            follows_class,
-        ) {
+        if !known_native_miss(method, receiver, crate::class::method_state()) {
             return None;
         }
         let variable = crate::vm::jit::attributes::plain_reader(method)?;
@@ -488,21 +466,8 @@ impl VirtualMachine {
         // wrote is decided by its class and the method state, so a name
         // they had no answer for is not looked up again until either
         // changes. A debug build looks again and checks the answer.
-        let follows_class = native_answer_follows_class(&class, &receiver);
-        // What they answer a class or module itself is decided by that
-        // class or module and the method state.
-        let called_on_module = match receiver.view() {
-            View::Class(held) | View::Module(held) => Some(Rc::clone(held)),
-            _ => None,
-        };
         let state = crate::class::method_state();
-        let known_miss = known_native_miss(
-            &class,
-            &method,
-            called_on_module.as_ref(),
-            state,
-            follows_class,
-        );
+        let known_miss = known_native_miss(&method, &receiver, state);
         if !known_miss || cfg!(debug_assertions) {
             let answered = self.answered_natively_first(
                 &class,
@@ -519,15 +484,7 @@ impl VirtualMachine {
                 return Ok(result);
             }
             if crate::class::method_state() == state {
-                match &called_on_module {
-                    Some(module) => method
-                        .native_miss
-                        .record(module, state | crate::object::NativeMiss::CALLED_ON_MODULE),
-                    None if follows_class && ancestors_answer_nothing_natively(&class) => {
-                        method.native_miss.record(&class, state);
-                    }
-                    None => {}
-                }
+                record_native_miss(&method, &receiver, state);
             }
         }
 
@@ -1650,56 +1607,59 @@ impl VirtualMachine {
     /// without a call having asked them: what they answer follows from
     /// `class`, whose ancestors below Object are the program's own, and
     /// none of the names Object answers is `method`'s.
-    pub(crate) fn note_native_miss_by_name(
-        &self,
-        class: &Rc<Class>,
-        method: &Method,
-        receiver: &Object,
-    ) {
-        if native_answer_follows_class(class, receiver)
-            && ancestors_answer_nothing_natively(class)
+    pub(crate) fn note_native_miss_by_name(&self, method: &Method, receiver: &Object) {
+        if let Some(class) = native_miss_class(receiver)
+            && ancestors_answer_nothing_natively(&class)
             && !self.answers_natively(receiver, &method.name)
         {
             method
                 .native_miss
-                .record(class, crate::class::method_state());
+                .record(&class, crate::class::method_state());
         }
     }
 }
 
-pub(super) fn known_native_miss(
-    class: &Rc<Class>,
-    method: &Method,
-    called_on_module: Option<&Rc<Class>>,
-    state: u64,
-    follows_class: bool,
-) -> bool {
-    match called_on_module {
-        Some(module) => method
+pub(super) fn known_native_miss(method: &Method, receiver: &Object, state: u64) -> bool {
+    match receiver.view() {
+        View::Class(held) | View::Module(held) => method
             .native_miss
-            .recorded(module, state | crate::object::NativeMiss::CALLED_ON_MODULE),
-        None => follows_class && method.native_miss.recorded(class, state),
+            .recorded(held, state | crate::object::NativeMiss::CALLED_ON_MODULE),
+        _ => native_miss_class(receiver)
+            .is_some_and(|class| method.native_miss.recorded(&class, state)),
     }
 }
 
-/// Whether an object is an instance of a String, Array, Set, Hash, or Regexp
-/// subclass, which holds the value it stands for in an instance variable.
-/// Whether what the native methods answer `receiver` by a name follows from
-/// `class` and the method state alone: `receiver` is an instance of `class`
-/// with no methods of its own, and `class` is one the program wrote directly
-/// under Object, so nothing about the instance stands for a core value.
-pub(super) fn native_answer_follows_class(
-    class: &std::rc::Rc<crate::class::Class>,
-    receiver: &crate::object::Object,
-) -> bool {
-    let crate::object::View::Instance(instance) = receiver.view() else {
-        return false;
+/// Record that the native methods answered nothing by `method`'s name for
+/// `receiver` under the method state `state`, when what they answer it
+/// follows from its class, or from the class or module it is.
+fn record_native_miss(method: &Method, receiver: &Object, state: u64) {
+    match receiver.view() {
+        View::Class(held) | View::Module(held) => method
+            .native_miss
+            .record(held, state | crate::object::NativeMiss::CALLED_ON_MODULE),
+        _ => {
+            if let Some(class) = native_miss_class(receiver)
+                && ancestors_answer_nothing_natively(&class)
+            {
+                method.native_miss.record(&class, state);
+            }
+        }
+    }
+}
+
+/// The class what the native methods answer `receiver` by a name follows
+/// from, with the method state: its own class, when `receiver` is an
+/// instance with no methods of its own whose class is no singleton class,
+/// whichever class or module the method called on it was found on.
+pub(super) fn native_miss_class(receiver: &Object) -> Option<Rc<Class>> {
+    let View::Instance(instance) = receiver.view() else {
+        return None;
     };
     let instance = instance.borrow();
-    std::rc::Rc::ptr_eq(&instance.class, class)
-        && !instance.has_singleton_methods()
+    (!instance.has_singleton_methods()
         && !instance.has_singleton_class()
-        && !class.is_singleton_class()
+        && !instance.class.is_singleton_class())
+    .then(|| Rc::clone(&instance.class))
 }
 
 /// Whether `class` and its superclasses below Object are classes of the
@@ -1724,6 +1684,8 @@ fn ancestors_answer_nothing_natively(class: &std::rc::Rc<crate::class::Class>) -
     false
 }
 
+/// Whether an object is an instance of a String, Array, Set, Hash, or Regexp
+/// subclass, which holds the value it stands for in an instance variable.
 pub(super) fn backs_a_core_value(receiver: &crate::object::Object) -> bool {
     matches!(receiver.view(), crate::object::View::Instance(_))
         && crate::vm::native_methods::subclasses::subclass_backing(receiver).is_some()
