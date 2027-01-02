@@ -141,6 +141,24 @@ fn machine_code_calls_what_a_bare_name_names_after_the_method_or_a_local_of_its_
 }
 
 #[test]
+fn machine_code_calls_a_bare_name_on_the_self_a_block_closed_over() {
+    let (interpreted, compiled) = interpreted_and_compiled("bare_calls_in_blocks");
+    assert_eq!(
+        interpreted,
+        "[200, \"ok\"]\n2000\n[:top_level, :top_level]\n"
+    );
+    assert_eq!(compiled, interpreted);
+    let (_, report) = run_example("jit/bare_calls_in_blocks.rb", &[]);
+    let left: Vec<&str> = report
+        .lines()
+        .skip_while(|line| !line.starts_with("bare names machine code left to the interpreter: "))
+        .take_while(|line| !line.is_empty())
+        .filter(|line| line.contains("Endpoint"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
 fn machine_code_calls_what_a_built_in_value_answers_after_a_method_of_its_name_is_written() {
     let (interpreted, compiled) = interpreted_and_compiled("native_calls");
     assert_eq!(interpreted, "[3]\n[99]\n[3]\n[-1]\n[4]\n");

@@ -1554,6 +1554,12 @@ impl Scope {
     }
 
     /// The cell a block closed over for `name`, when this scope runs one.
+    /// The `self` this scope closed over, when it closed over one.
+    pub fn captured_receiver(&self) -> Option<Object> {
+        let captured = self.captured.as_ref()?;
+        captured.receiver().map(|cell| cell.borrow().clone())
+    }
+
     fn captured_ref(&self, name: &str) -> Option<&Rc<RefCell<Object>>> {
         self.captured.as_ref().and_then(|held| held.get(name))
     }

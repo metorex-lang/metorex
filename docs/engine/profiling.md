@@ -53,6 +53,11 @@ standard error at exit:
   default, `rest parameter`, `no body` for a stub standing
   for a native method, `native method may answer`, and the others), then
   the 100 methods most often entered that way, each with its reason
+- the bare names machine code left to the interpreter to read, neither as a
+  call its site kept nor as a local the block closed over, then the 100 most
+  frequent, each written with the class of the `self` it was read in. A
+  local the compiler could not place in a register, a native method, and a
+  call on a receiver other than an instance are read this way
 - the 100 most frequent call paths, each written `caller -> callee`, with the
   number of calls and the heap allocations made while those calls ran. A
   method of a class or module itself is written `Name.method`, and a method

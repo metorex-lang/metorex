@@ -2,8 +2,9 @@
 //! standard error at exit: each kind of instruction executed, each call by the method it was made from and the method it reached with
 //! the heap allocations made while it ran, every heap allocation, each
 //! block a literal built once the program started, each literal handed to a method unmade, the units the JIT compiled and the runs of their
-//! machine code that went back to the interpreter, and each library
-//! metorex carries that was parsed from its source.
+//! machine code that went back to the interpreter, each bare name machine
+//! code left to the interpreter to read, and each library metorex carries
+//! that was parsed from its source.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
@@ -30,6 +31,7 @@ struct Counts {
     instructions: HashMap<&'static str, u64>,
     general_entries: HashMap<&'static str, u64>,
     general_entry_methods: HashMap<String, HashMap<&'static str, u64>>,
+    bare_names_left: HashMap<String, u64>,
     calls: HashMap<String, CallCount>,
     libraries_parsed: Vec<String>,
 }
@@ -196,6 +198,18 @@ pub fn count_general_entry(reason: &'static str, callee: &str) {
     });
 }
 
+/// Count a read of the bare name `name` that machine code left to the
+/// interpreter, reading it neither as a call it kept nor as a closed-over
+/// local, under the class of the `self` it was read in.
+pub fn count_bare_name_left(class: &str, name: &str) {
+    with_counts(|counts| {
+        *counts
+            .bare_names_left
+            .entry(format!("{class} {name}"))
+            .or_default() += 1;
+    });
+}
+
 /// How many heap allocations this run has made so far.
 pub fn allocations_so_far() -> u64 {
     ALLOCATIONS.load(Ordering::Relaxed)
@@ -296,6 +310,15 @@ pub fn report(out: &mut dyn Write) {
     rows.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
     for (method, count) in rows.into_iter().take(CALL_PATHS_REPORTED) {
         text.push_str(&format!("{count:>14}  {method}\n"));
+    }
+    let total: u64 = counts.bare_names_left.values().sum();
+    text.push_str(&format!(
+        "\nbare names machine code left to the interpreter: {total}, the {CALL_PATHS_REPORTED} most frequent by the class of self\n"
+    ));
+    let mut rows: Vec<_> = counts.bare_names_left.iter().collect();
+    rows.sort_by(|left, right| right.1.cmp(left.1).then(left.0.cmp(right.0)));
+    for (name, count) in rows.into_iter().take(CALL_PATHS_REPORTED) {
+        text.push_str(&format!("{count:>14}  {name}\n"));
     }
     let total: u64 = counts.calls.values().map(|held| held.calls).sum();
     text.push_str(&format!(

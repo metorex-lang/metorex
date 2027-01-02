@@ -1533,7 +1533,26 @@ fn read_bare_name(
     match vm.step_bare_call(site, run, at) {
         Some(ran) => ran,
         None if vm.read_closed_over(site, run, at) => Ok(Next::Step),
-        None => vm.step_get_identifier(run, at),
+        None => {
+            if crate::vm::counters::enabled() {
+                count_bare_name_left(vm, run, at);
+            }
+            vm.step_get_identifier(run, at)
+        }
+    }
+}
+
+/// Count the read of the bare name at `at` that machine code leaves to the
+/// interpreter.
+#[cold]
+fn count_bare_name_left(vm: &VirtualMachine, run: &UnitRun, at: usize) {
+    let unit = run.unit();
+    if let Instruction::GetIdentifier { name, .. } = unit.instructions[at] {
+        let class = vm.builtins().class_of(&vm.current_self());
+        crate::vm::counters::count_bare_name_left(
+            class.name(),
+            &unit.names[usize::from(name)].text,
+        );
     }
 }
 
